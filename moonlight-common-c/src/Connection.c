@@ -46,41 +46,41 @@ static atomic_uint_fast64_t CaptureTimingClockRttUs;
 
 // Capture-timing snapshot writers are serialized by connection lifecycle or the ControlStream mutex.
 static void beginCaptureTimingStateUpdate(void) {
-    atomic_fetch_add_explicit(&CaptureTimingStateSequence, 1, memory_order_acq_rel);
+    atomic_fetch_add_explicit(&CaptureTimingStateSequence, 1, memory_order_seq_cst);
 }
 
 static void endCaptureTimingStateUpdate(void) {
-    atomic_fetch_add_explicit(&CaptureTimingStateSequence, 1, memory_order_release);
+    atomic_fetch_add_explicit(&CaptureTimingStateSequence, 1, memory_order_seq_cst);
 }
 
 void LiSetCaptureTimingSupported(bool supported) {
     beginCaptureTimingStateUpdate();
-    atomic_store_explicit(&CaptureTimingSupported, supported, memory_order_relaxed);
+    atomic_store_explicit(&CaptureTimingSupported, supported, memory_order_seq_cst);
     if (!supported) {
-        atomic_store_explicit(&CaptureTimingClockValid, false, memory_order_relaxed);
-        atomic_store_explicit(&CaptureTimingLastSampleTimeUs, 0, memory_order_relaxed);
-        atomic_store_explicit(&CaptureTimingClockOffsetUs, 0, memory_order_relaxed);
-        atomic_store_explicit(&CaptureTimingClockRttUs, 0, memory_order_relaxed);
+        atomic_store_explicit(&CaptureTimingClockValid, false, memory_order_seq_cst);
+        atomic_store_explicit(&CaptureTimingLastSampleTimeUs, 0, memory_order_seq_cst);
+        atomic_store_explicit(&CaptureTimingClockOffsetUs, 0, memory_order_seq_cst);
+        atomic_store_explicit(&CaptureTimingClockRttUs, 0, memory_order_seq_cst);
     }
     endCaptureTimingStateUpdate();
 }
 
 void LiResetCaptureTimingSyncState(void) {
     beginCaptureTimingStateUpdate();
-    atomic_store_explicit(&CaptureTimingClockValid, false, memory_order_relaxed);
-    atomic_store_explicit(&CaptureTimingLastSampleTimeUs, 0, memory_order_relaxed);
-    atomic_store_explicit(&CaptureTimingClockOffsetUs, 0, memory_order_relaxed);
-    atomic_store_explicit(&CaptureTimingClockRttUs, 0, memory_order_relaxed);
+    atomic_store_explicit(&CaptureTimingClockValid, false, memory_order_seq_cst);
+    atomic_store_explicit(&CaptureTimingLastSampleTimeUs, 0, memory_order_seq_cst);
+    atomic_store_explicit(&CaptureTimingClockOffsetUs, 0, memory_order_seq_cst);
+    atomic_store_explicit(&CaptureTimingClockRttUs, 0, memory_order_seq_cst);
     endCaptureTimingStateUpdate();
 }
 
 void LiUpdateCaptureTimingSyncState(bool valid, int64_t clockOffsetUs,
                                     uint64_t clockRttUs, uint64_t sampleTimeUs) {
     beginCaptureTimingStateUpdate();
-    atomic_store_explicit(&CaptureTimingClockOffsetUs, valid ? clockOffsetUs : 0, memory_order_relaxed);
-    atomic_store_explicit(&CaptureTimingClockRttUs, valid ? clockRttUs : 0, memory_order_relaxed);
-    atomic_store_explicit(&CaptureTimingLastSampleTimeUs, valid ? sampleTimeUs : 0, memory_order_relaxed);
-    atomic_store_explicit(&CaptureTimingClockValid, valid, memory_order_relaxed);
+    atomic_store_explicit(&CaptureTimingClockOffsetUs, valid ? clockOffsetUs : 0, memory_order_seq_cst);
+    atomic_store_explicit(&CaptureTimingClockRttUs, valid ? clockRttUs : 0, memory_order_seq_cst);
+    atomic_store_explicit(&CaptureTimingLastSampleTimeUs, valid ? sampleTimeUs : 0, memory_order_seq_cst);
+    atomic_store_explicit(&CaptureTimingClockValid, valid, memory_order_seq_cst);
     endCaptureTimingStateUpdate();
 }
 
@@ -99,17 +99,17 @@ bool LiGetCaptureTimingInfo(PCAPTURE_TIMING_INFO info) {
     }
 
     for (;;) {
-        sequenceBefore = atomic_load_explicit(&CaptureTimingStateSequence, memory_order_acquire);
+        sequenceBefore = atomic_load_explicit(&CaptureTimingStateSequence, memory_order_seq_cst);
         if (sequenceBefore & 1) {
             continue;
         }
 
-        supported = atomic_load_explicit(&CaptureTimingSupported, memory_order_relaxed);
-        valid = atomic_load_explicit(&CaptureTimingClockValid, memory_order_relaxed);
-        clockOffsetUs = atomic_load_explicit(&CaptureTimingClockOffsetUs, memory_order_relaxed);
-        clockRttUs = atomic_load_explicit(&CaptureTimingClockRttUs, memory_order_relaxed);
-        sampleTimeUs = atomic_load_explicit(&CaptureTimingLastSampleTimeUs, memory_order_relaxed);
-        sequenceAfter = atomic_load_explicit(&CaptureTimingStateSequence, memory_order_acquire);
+        supported = atomic_load_explicit(&CaptureTimingSupported, memory_order_seq_cst);
+        valid = atomic_load_explicit(&CaptureTimingClockValid, memory_order_seq_cst);
+        clockOffsetUs = atomic_load_explicit(&CaptureTimingClockOffsetUs, memory_order_seq_cst);
+        clockRttUs = atomic_load_explicit(&CaptureTimingClockRttUs, memory_order_seq_cst);
+        sampleTimeUs = atomic_load_explicit(&CaptureTimingLastSampleTimeUs, memory_order_seq_cst);
+        sequenceAfter = atomic_load_explicit(&CaptureTimingStateSequence, memory_order_seq_cst);
         if (sequenceBefore == sequenceAfter && !(sequenceAfter & 1)) {
             break;
         }
