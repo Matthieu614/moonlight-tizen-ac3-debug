@@ -157,11 +157,6 @@ typedef struct _DECODE_UNIT {
     // Receive time of first buffer in microseconds.
     uint64_t receiveTimeUs;
 
-    // Host capture timestamp in microseconds, using the host's monotonic clock.
-    // Zero means the host did not provide a capture timestamp for this frame.
-    // This value is not directly comparable to client timestamps until clock offset is known.
-    uint64_t hostCaptureTimeUs;
-
     // Time the frame was fully assembled and queued for the video decoder to process.
     // This is also approximately the same time as the final packet was received, so
     // enqueueTimeUs - receiveTimeUs is the time taken to receive the frame. At the
@@ -196,6 +191,12 @@ typedef struct _DECODE_UNIT {
     // Note: This is not currently parsed from the actual bitstream, so if your
     // client has access to a bitstream parser, prefer that over this field.
     uint8_t colorspace;
+
+    // Host capture timestamp in microseconds, using the host's monotonic clock.
+    // Zero means the host did not provide a capture timestamp for this frame.
+    // This value is not directly comparable to client timestamps until clock offset is known.
+    // Kept at the end to preserve the offsets of all existing public fields.
+    uint64_t hostCaptureTimeUs;
 } DECODE_UNIT, *PDECODE_UNIT;
 
 // Specifies that the audio stream should be encoded in stereo (default)
