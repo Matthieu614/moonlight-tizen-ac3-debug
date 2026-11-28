@@ -1076,7 +1076,7 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
     hasSessionId = false;
     Ac3AudioOffered = false;
     Eac3AudioOffered = false;
-    CaptureTimingSupported = false;
+    LiSetCaptureTimingSupported(false);
     Ac3AudioAcceptSent = false;
     Eac3AudioAcceptSent = false;
     Ac3AudioNegotiated = false;
@@ -1289,9 +1289,11 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
         // Opt in to capture timing only when the host advertises the exact supported value.
         {
             int captureTimingValue;
-            CaptureTimingSupported =
+            // Capture timing probes use the Gen 5+ ENet control transport. Do not
+            // negotiate the extension on legacy TCP control sessions.
+            LiSetCaptureTimingSupported(AppVersionQuad[0] >= 5 &&
                 parseSdpAttributeToInt(response.payload, "x-ss-video.captureTiming", &captureTimingValue) &&
-                captureTimingValue == 1;
+                captureTimingValue == 1);
         }
 
         // Look for the Sunshine feature flags in the SDP attributes
