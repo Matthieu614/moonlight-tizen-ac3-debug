@@ -150,8 +150,6 @@ static CAPTURE_TIMING_REQUEST captureTimingRequests[CAPTURE_TIMING_REQUEST_HISTO
 static unsigned int nextCaptureTimingRequest;
 static CAPTURE_TIMING_SAMPLE captureTimingSamples[CAPTURE_TIMING_SAMPLE_HISTORY_SIZE];
 static unsigned int nextCaptureTimingSample;
-static atomic_bool captureTimingClockValid;
-static uint64_t lastCaptureTimingSampleUs;
 static uint64_t firstFrameTimeMs;
 
 static atomic_uint lastEnetRtt;
@@ -408,10 +406,7 @@ int initializeControlStream(void) {
     memset(captureTimingSamples, 0, sizeof(captureTimingSamples));
     nextCaptureTimingRequest = 0;
     nextCaptureTimingSample = 0;
-    lastCaptureTimingSampleUs = 0;
-    atomic_store_explicit(&captureTimingClockValid, false, memory_order_relaxed);
-    atomic_store_explicit(&CaptureTimingClockOffsetUs, 0, memory_order_relaxed);
-    atomic_store_explicit(&CaptureTimingClockRttUs, 0, memory_order_relaxed);
+    LiResetCaptureTimingSyncState();
     usePeriodicPing = APP_VERSION_AT_LEAST(7, 1, 415);
     encryptionCtx = PltCreateCryptoContext(0);
     decryptionCtx = PltCreateCryptoContext(CTRL_CHANNEL_COUNT);
@@ -1036,7 +1031,8 @@ static void sendCaptureTimingRequest(void) {
     BYTE_BUFFER byteBuffer;
     uint64_t sendTimeUs;
 
-    if (!CaptureTimingSupported || AppVersionQuad[0] < 5 || peer == NULL) {
+    if (!atomic_load_explicit(&CaptureTimingSupported, memory_order_acquire) ||
+            AppVersionQuad[0] < 5 || peer == NULL) {
         return;
     }
 
@@ -1051,14 +1047,13 @@ static void sendCaptureTimingRequest(void) {
 
     // Invalidate a stale synchronization estimate even if the host stops replying.
     PltLockMutex(&captureTimingMutex);
-    if (lastCaptureTimingSampleUs == 0 ||
-            sendTimeUs < lastCaptureTimingSampleUs ||
-            sendTimeUs - lastCaptureTimingSampleUs > CAPTURE_TIMING_SAMPLE_WINDOW_US) {
-        atomic_store_explicit(&captureTimingClockValid, false, memory_order_release);
-        atomic_store_explicit(&CaptureTimingClockOffsetUs, 0, memory_order_relaxed);
-        atomic_store_explicit(&CaptureTimingClockRttUs, 0, memory_order_relaxed);
-        memset(captureTimingSamples, 0, sizeof(captureTimingSamples));
-        lastCaptureTimingSampleUs = 0;
+    {
+        uint64_t lastSampleTimeUs = atomic_load_explicit(&CaptureTimingLastSampleTimeUs, memory_order_relaxed);
+        if (lastSampleTimeUs == 0 || sendTimeUs < lastSampleTimeUs ||
+                sendTimeUs - lastSampleTimeUs > CAPTURE_TIMING_SAMPLE_WINDOW_US) {
+            LiResetCaptureTimingSyncState();
+            memset(captureTimingSamples, 0, sizeof(captureTimingSamples));
+        }
     }
     PltUnlockMutex(&captureTimingMutex);
 
@@ -1468,7 +1463,7 @@ static void processCaptureTimingReply(PNVCTL_ENET_PACKET_HEADER_V1 ctlHdr, int p
     unsigned int i;
     bool matchedRequest = false;
 
-    if (!CaptureTimingSupported ||
+    if (!atomic_load_explicit(&CaptureTimingSupported, memory_order_acquire) ||
             packetLength != (int)(sizeof(*ctlHdr) + 3 * sizeof(uint64_t))) {
         return;
     }
@@ -1536,16 +1531,11 @@ static void processCaptureTimingReply(PNVCTL_ENET_PACKET_HEADER_V1 ctlHdr, int p
         }
     }
 
-    lastCaptureTimingSampleUs = clientReceiveTimeUs;
     if (bestRoundTripUs != UINT64_MAX) {
-        atomic_store_explicit(&CaptureTimingClockOffsetUs, bestClockOffsetUs, memory_order_relaxed);
-        atomic_store_explicit(&CaptureTimingClockRttUs, bestRoundTripUs, memory_order_relaxed);
-        atomic_store_explicit(&captureTimingClockValid, true, memory_order_release);
+        LiUpdateCaptureTimingSyncState(true, bestClockOffsetUs, bestRoundTripUs, clientReceiveTimeUs);
     }
     else {
-        atomic_store_explicit(&captureTimingClockValid, false, memory_order_release);
-        atomic_store_explicit(&CaptureTimingClockOffsetUs, 0, memory_order_relaxed);
-        atomic_store_explicit(&CaptureTimingClockRttUs, 0, memory_order_relaxed);
+        LiResetCaptureTimingSyncState();
     }
     PltUnlockMutex(&captureTimingMutex);
 }
