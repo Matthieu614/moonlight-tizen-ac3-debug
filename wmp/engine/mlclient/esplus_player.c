@@ -176,7 +176,18 @@ volatile int esplus_performance_stats_enabled;
 static uint64_t s_last_video_pts_ms, s_last_audio_pts_ms;
 static uint64_t s_last_video_t; /* monotonic time of newest accepted video packet */
 static volatile int s_need_idr;
-static int s_catchup_done, s_catchup_hits;
+typedef enum {
+    CATCHUP_IDLE = 0,
+    CATCHUP_PENDING,
+    CATCHUP_COMPLETED,
+    CATCHUP_FAILED
+} catchup_state_e;
+
+#define CATCHUP_SEEK_TIMEOUT_MS 12000
+
+static volatile int s_catchup_state;
+static uint64_t s_catchup_started_ms;
+static int s_catchup_hits;
 static uint64_t s_stream_clock_origin_ns;
 static uint64_t s_fps_t0;
 static uint32_t s_fps_sub0;
@@ -385,6 +396,17 @@ void esplus_sample_tick(uint64_t now_ms)
     int diag_playback_clock = 0;
     pthread_mutex_lock(&s_lock);
     if (s_pl && __atomic_load_n(&s_started, __ATOMIC_ACQUIRE)) {
+        /* The completion watchdog must not depend on playback-clock reads. */
+        if (__atomic_load_n(&s_catchup_state, __ATOMIC_ACQUIRE) == CATCHUP_PENDING &&
+            now_ms >= s_catchup_started_ms &&
+            now_ms - s_catchup_started_ms >= CATCHUP_SEEK_TIMEOUT_MS) {
+            int expected = CATCHUP_PENDING;
+            if (__atomic_compare_exchange_n(&s_catchup_state, &expected,
+                    CATCHUP_FAILED, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+                MLT("catchup: seek_done timeout after %u ms; operation failed",
+                    CATCHUP_SEEK_TIMEOUT_MS);
+            }
+        }
         /* Playback-clock availability is detected independently of the
          * selected stream-registration family; FPS remains measurable either way. */
         if ((__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE) ||
@@ -403,25 +425,54 @@ void esplus_sample_tick(uint64_t now_ms)
                 int32_t lead = esplus_stats.depth_ms + (fresh ? (int32_t)age : 0);
                 if (play > 0 && fresh) nudge(lead, now_ms);
             }
-            /* Two consecutive deep samples trigger one flushing seek to the
-             * newest accepted video PTS; a single transient spike is ignored. */
-            if (esplus_cfg.catchup_ms > 0 && !s_catchup_done && play > 0) {
-                if (esplus_stats.depth_ms > esplus_cfg.catchup_ms)
-                    ++s_catchup_hits;
-                else
-                    s_catchup_hits = 0;
-                if (s_catchup_hits >= 2) {
-                    int seek_rc;
-                    s_catchup_done = 1; /* never loop if the native seek fails */
-                    seek_rc = wmp_esplus_adapter_seek(&s_adapter, s_last_video_pts_ms);
-                    (void)seek_rc;
-                    MLT("catchup: depth=%dms seek=%llu ms raw=%d",
-                        esplus_stats.depth_ms,
-                        (unsigned long long)s_last_video_pts_ms, seek_rc);
-                    nudge_reset();
-                    s_tick_prev_ms = 0;
-                    __atomic_store_n(&s_need_idr, 1, __ATOMIC_RELEASE);
-                    request_idr = 1;
+            /*
+             * Catch-up is a single asynchronous operation. Only IDLE may
+             * start it; PENDING waits for seek_done, and COMPLETED/FAILED
+             * are terminal for this player instance.
+             */
+            if (esplus_cfg.catchup_ms > 0 && play > 0) {
+                int catchup_state = __atomic_load_n(&s_catchup_state, __ATOMIC_ACQUIRE);
+
+                if (catchup_state == CATCHUP_IDLE) {
+                    if (esplus_stats.depth_ms > esplus_cfg.catchup_ms)
+                        ++s_catchup_hits;
+                    else
+                        s_catchup_hits = 0;
+
+                    if (s_catchup_hits >= 2) {
+                        int seek_raw = INT_MIN;
+                        int accepted;
+
+                        /*
+                         * Publish PENDING before entering ESPlus: seek_done
+                         * may be delivered synchronously from seek().
+                         */
+                        s_catchup_started_ms = now_ms;
+                        __atomic_store_n(&s_catchup_state, CATCHUP_PENDING,
+                                         __ATOMIC_RELEASE);
+                        accepted = wmp_esplus_adapter_seek(
+                            &s_adapter, s_last_video_pts_ms, &seek_raw);
+
+                        if (!accepted) {
+                            int expected = CATCHUP_PENDING;
+                            (void)__atomic_compare_exchange_n(&s_catchup_state,
+                                &expected, CATCHUP_FAILED, 0,
+                                __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+                            MLT("catchup: seek rejected depth=%dms pts=%llu ms raw=%d state=%d",
+                                esplus_stats.depth_ms,
+                                (unsigned long long)s_last_video_pts_ms,
+                                seek_raw,
+                                __atomic_load_n(&s_catchup_state, __ATOMIC_ACQUIRE));
+                        } else {
+                            MLT("catchup: seek accepted depth=%dms pts=%llu ms raw=%d; awaiting seek_done",
+                                esplus_stats.depth_ms,
+                                (unsigned long long)s_last_video_pts_ms, seek_raw);
+                            nudge_reset();
+                            s_tick_prev_ms = 0;
+                            __atomic_store_n(&s_need_idr, 1, __ATOMIC_RELEASE);
+                            request_idr = 1;
+                        }
+                    }
                 }
             }
             s_tick_prev_ms = now_ms;
@@ -645,7 +696,23 @@ static void on_buffer(wmp_esplus_stream_e stream, wmp_esplus_buffer_status_e sta
     else if (status == WMP_ESPLUS_BUFFER_STATUS_OVERRUN)
         __atomic_fetch_add(&esplus_stats.overruns, 1, __ATOMIC_RELAXED);
 }
-static void on_seek_done(void *context) { (void)context; }
+static void on_seek_done(void *context)
+{
+    int expected = CATCHUP_PENDING;
+
+    if (context && (unsigned)(uintptr_t)context !=
+        __atomic_load_n(&s_player_generation, __ATOMIC_ACQUIRE)) {
+        MLT_DIAG("ignoring seek_done callback from retired ESPlus instance");
+        return;
+    }
+
+    if (__atomic_compare_exchange_n(&s_catchup_state, &expected,
+            CATCHUP_COMPLETED, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        MLT("catchup: seek_done received; operation completed");
+    } else {
+        MLT_DIAG("ignoring seek_done callback with catchup state=%d", expected);
+    }
+}
 static void on_eos(void *context) { (void)context; }
 static void on_conflict(void *context)
 {
@@ -736,7 +803,9 @@ int esplus_create_open(void)
     s_last_video_pts_ms = s_last_audio_pts_ms = 0;
     s_last_video_t = 0;
     __atomic_store_n(&s_need_idr, 0, __ATOMIC_RELEASE);
-    s_catchup_done = s_catchup_hits = 0;
+    __atomic_store_n(&s_catchup_state, CATCHUP_IDLE, __ATOMIC_RELEASE);
+    s_catchup_started_ms = 0;
+    s_catchup_hits = 0;
     s_fps_t0 = 0;
     nudge_reset();
     s_tick_prev_ms = 0;
@@ -1429,7 +1498,9 @@ static void esplus_close_internal(void)
     s_last_video_pts_ms = s_last_audio_pts_ms = 0;
     s_last_video_t = 0;
     __atomic_store_n(&s_need_idr, 0, __ATOMIC_RELEASE);
-    s_catchup_done = s_catchup_hits = 0;
+    __atomic_store_n(&s_catchup_state, CATCHUP_IDLE, __ATOMIC_RELEASE);
+    s_catchup_started_ms = 0;
+    s_catchup_hits = 0;
     s_fps_t0 = 0;
     nudge_reset(); s_tick_prev_ms = 0;
     __atomic_store_n(&s_auto_nudge, 0, __ATOMIC_RELAXED);
