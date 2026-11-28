@@ -186,6 +186,7 @@ typedef enum {
 #define CATCHUP_SEEK_TIMEOUT_MS 12000
 
 static volatile int s_catchup_state;
+static volatile int s_catchup_completion_handled;
 static uint64_t s_catchup_started_ms;
 static int s_catchup_hits;
 static uint64_t s_stream_clock_origin_ns;
@@ -407,6 +408,19 @@ void esplus_sample_tick(uint64_t now_ms)
                     CATCHUP_SEEK_TIMEOUT_MS);
             }
         }
+        /*
+         * Do not reset nudge or request a fresh IDR on mere acceptance.
+         * Perform those recovery actions once, after seek_done confirms the
+         * asynchronous seek has completed.
+         */
+        if (__atomic_load_n(&s_catchup_state, __ATOMIC_ACQUIRE) == CATCHUP_COMPLETED &&
+            !__atomic_exchange_n(&s_catchup_completion_handled, 1, __ATOMIC_ACQ_REL)) {
+            nudge_reset();
+            s_tick_prev_ms = 0;
+            __atomic_store_n(&s_need_idr, 1, __ATOMIC_RELEASE);
+            request_idr = 1;
+            MLT("catchup: completion handled; requesting IDR");
+        }
         /* Playback-clock availability is detected independently of the
          * selected stream-registration family; FPS remains measurable either way. */
         if ((__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE) ||
@@ -467,10 +481,6 @@ void esplus_sample_tick(uint64_t now_ms)
                             MLT("catchup: seek accepted depth=%dms pts=%llu ms raw=%d; awaiting seek_done",
                                 esplus_stats.depth_ms,
                                 (unsigned long long)s_last_video_pts_ms, seek_raw);
-                            nudge_reset();
-                            s_tick_prev_ms = 0;
-                            __atomic_store_n(&s_need_idr, 1, __ATOMIC_RELEASE);
-                            request_idr = 1;
                         }
                     }
                 }
@@ -804,6 +814,7 @@ int esplus_create_open(void)
     s_last_video_t = 0;
     __atomic_store_n(&s_need_idr, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&s_catchup_state, CATCHUP_IDLE, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_catchup_completion_handled, 0, __ATOMIC_RELEASE);
     s_catchup_started_ms = 0;
     s_catchup_hits = 0;
     s_fps_t0 = 0;
@@ -1499,6 +1510,7 @@ static void esplus_close_internal(void)
     s_last_video_t = 0;
     __atomic_store_n(&s_need_idr, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&s_catchup_state, CATCHUP_IDLE, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_catchup_completion_handled, 0, __ATOMIC_RELEASE);
     s_catchup_started_ms = 0;
     s_catchup_hits = 0;
     s_fps_t0 = 0;
