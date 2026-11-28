@@ -1033,6 +1033,7 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
     hasSessionId = false;
     Ac3AudioOffered = false;
     Eac3AudioOffered = false;
+    CaptureTimingSupported = false;
     Ac3AudioAcceptSent = false;
     Eac3AudioAcceptSent = false;
     Ac3AudioNegotiated = false;
@@ -1240,6 +1241,14 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
         ReferenceFrameInvalidationSupported = strstr(response.payload, "x-nv-video[0].refPicInvalidation") != NULL;
         if (!ReferenceFrameInvalidationSupported) {
             Limelog("Reference frame invalidation is not supported by this host\n");
+        }
+
+        // Opt in to capture timing only when the host advertises the exact supported value.
+        {
+            int captureTimingValue;
+            CaptureTimingSupported =
+                parseSdpAttributeToInt(response.payload, "x-ss-video.captureTiming", &captureTimingValue) &&
+                captureTimingValue == 1;
         }
 
         // Look for the Sunshine feature flags in the SDP attributes
