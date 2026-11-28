@@ -1785,13 +1785,22 @@ namespace MoonlightWmpHost
                                 SendStatsUpdateIfEnabled(appId, remotePort,
                                     FormatStats(request, stats, streamInfo, opusSoftwareDecodeAverageUs,
                                         _engine.GetRequestedAudioQuality(), _engine.GetHostReportedAudioQuality()));
+                                var captureTiming = new EngineApi.CaptureTimingInfo();
+                                captureTiming.StructSize = Marshal.SizeOf(typeof(EngineApi.CaptureTimingInfo));
+                                if (_engine.GetCaptureTimingInfo(ref captureTiming) != 0)
+                                    captureTiming = new EngineApi.CaptureTimingInfo();
                                 string graphMessage = "GraphMsg: " +
                                     streamInfo.NetworkRttMs.ToString(CultureInfo.InvariantCulture) + "," +
                                     streamInfo.NetworkVarianceMs.ToString(CultureInfo.InvariantCulture) + "," +
                                     streamInfo.VideoDroppedFramesInterval.ToString(CultureInfo.InvariantCulture) + "," +
                                     streamInfo.AudioFecRecovered.ToString(CultureInfo.InvariantCulture) + "," +
                                     streamInfo.AudioFecFailed.ToString(CultureInfo.InvariantCulture) + "," +
-                                    streamInfo.AudioFecOutOfOrder.ToString(CultureInfo.InvariantCulture);
+                                    streamInfo.AudioFecOutOfOrder.ToString(CultureInfo.InvariantCulture) + "," +
+                                    captureTiming.Supported.ToString(CultureInfo.InvariantCulture) + "," +
+                                    captureTiming.SampleCount.ToString(CultureInfo.InvariantCulture) + "," +
+                                    captureTiming.MinLatencyUs.ToString(CultureInfo.InvariantCulture) + "," +
+                                    captureTiming.MaxLatencyUs.ToString(CultureInfo.InvariantCulture) + "," +
+                                    captureTiming.AverageLatencyUs.ToString(CultureInfo.InvariantCulture);
                                 SendStatsEventIfEnabled(appId, remotePort, graphMessage, null);
                                 if (streamInfo.HostLatencyMaxTenthsMs != 0)
                                 {
