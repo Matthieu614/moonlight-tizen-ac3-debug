@@ -51,10 +51,20 @@ extern SS_PING VideoPingPayload;
 extern uint32_t ControlConnectData;
 
 extern uint32_t SunshineFeatureFlags;
-extern bool CaptureTimingSupported;
-// Estimated host-minus-client monotonic clock offset and best observed synchronization RTT, in microseconds.
+#define CAPTURE_TIMING_SYNC_VALIDITY_US 2000000ULL
+
+extern atomic_bool CaptureTimingSupported;
+extern atomic_bool CaptureTimingClockValid;
+extern atomic_uint_fast64_t CaptureTimingLastSampleTimeUs;
+// Snapshot sequence protects readers from observing fields from different updates.
+extern atomic_uint_fast64_t CaptureTimingStateSequence;
 extern atomic_int_fast64_t CaptureTimingClockOffsetUs;
 extern atomic_uint_fast64_t CaptureTimingClockRttUs;
+
+void LiSetCaptureTimingSupported(bool supported);
+void LiResetCaptureTimingSyncState(void);
+void LiUpdateCaptureTimingSyncState(bool valid, int64_t clockOffsetUs,
+                                    uint64_t clockRttUs, uint64_t sampleTimeUs);
 
 // Encryption flags shared by Sunshine and Moonlight in RTSP
 #define SS_ENC_CONTROL_V2 0x01
