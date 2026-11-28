@@ -70,6 +70,10 @@ typedef struct _VIDEO_STATS {
   uint16_t maxHostProcessingLatency;
   uint32_t totalHostProcessingLatency;
   uint32_t framesWithHostProcessingLatency;
+  uint64_t minCaptureTimingLatencyUs;
+  uint64_t maxCaptureTimingLatencyUs;
+  uint64_t totalCaptureTimingLatencyUs;
+  uint32_t framesWithCaptureTimingLatency;
   uint32_t totalReassemblyTime;
   uint32_t totalDecodeTime;
   uint32_t totalPacerTime;
