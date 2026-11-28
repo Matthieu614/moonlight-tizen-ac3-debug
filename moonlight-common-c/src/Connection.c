@@ -113,7 +113,7 @@ bool LiGetCaptureTimingInfo(PCAPTURE_TIMING_INFO info) {
         }
     }
 
-    nowUs = PltGetMicroseconds();
+    nowUs = sampleTimeUs != 0 ? PltGetMicroseconds() : 0;
     info->supported = supported;
     info->sampleAgeUs = (sampleTimeUs != 0 && nowUs >= sampleTimeUs) ? nowUs - sampleTimeUs : 0;
     info->synchronized = supported && valid && sampleTimeUs != 0 &&
