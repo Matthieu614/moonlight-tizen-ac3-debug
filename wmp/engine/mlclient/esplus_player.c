@@ -417,9 +417,7 @@ void esplus_sample_tick(uint64_t now_ms)
             !__atomic_exchange_n(&s_catchup_completion_handled, 1, __ATOMIC_ACQ_REL)) {
             nudge_reset();
             s_tick_prev_ms = 0;
-            __atomic_store_n(&s_need_idr, 1, __ATOMIC_RELEASE);
-            request_idr = 1;
-            MLT("catchup: completion handled; requesting IDR");
+            MLT("catchup: completion handled; nudge baseline reset");
         }
         /* Playback-clock availability is detected independently of the
          * selected stream-registration family; FPS remains measurable either way. */
@@ -481,6 +479,13 @@ void esplus_sample_tick(uint64_t now_ms)
                             MLT("catchup: seek accepted depth=%dms pts=%llu ms raw=%d; awaiting seek_done",
                                 esplus_stats.depth_ms,
                                 (unsigned long long)s_last_video_pts_ms, seek_raw);
+                            /*
+                             * A fresh keyframe may be needed for ESPlus to
+                             * finish the seek. Request it after acceptance,
+                             * but do not treat that request as completion.
+                             */
+                            __atomic_store_n(&s_need_idr, 1, __ATOMIC_RELEASE);
+                            request_idr = 1;
                         }
                     }
                 }
