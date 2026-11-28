@@ -504,7 +504,7 @@ static bool CalculateCaptureTimingLatencyUs(uint64_t hostTimestampUs,
     // Avoid negating INT64_MIN directly.
     const uint64_t offsetMagnitudeUs =
       static_cast<uint64_t>(-(hostMinusClientOffsetUs + 1)) + 1;
-    if (hostTimestampUs > UINT64_MAX - offsetMagnitudeUs) {
+    if (hostTimestampUs > std::numeric_limits<uint64_t>::max() - offsetMagnitudeUs) {
       return false;
     }
     hostTimestampOnClientClockUs = hostTimestampUs + offsetMagnitudeUs;
@@ -1464,7 +1464,7 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
       }
       m_ActiveWndVideoStats.maxCaptureTimingLatencyUs =
         MAX(m_ActiveWndVideoStats.maxCaptureTimingLatencyUs, captureTimingLatencyUs);
-      if (UINT64_MAX - m_ActiveWndVideoStats.totalCaptureTimingLatencyUs >= captureTimingLatencyUs) {
+      if (std::numeric_limits<uint64_t>::max() - m_ActiveWndVideoStats.totalCaptureTimingLatencyUs >= captureTimingLatencyUs) {
         m_ActiveWndVideoStats.totalCaptureTimingLatencyUs += captureTimingLatencyUs;
         m_ActiveWndVideoStats.framesWithCaptureTimingLatency++;
       }
@@ -1549,7 +1549,7 @@ void MoonlightInstance::AddVideoStats(VIDEO_STATS& src, VIDEO_STATS& dst) {
     }
     dst.maxCaptureTimingLatencyUs =
       MAX(dst.maxCaptureTimingLatencyUs, src.maxCaptureTimingLatencyUs);
-    if (UINT64_MAX - dst.totalCaptureTimingLatencyUs >= src.totalCaptureTimingLatencyUs) {
+    if (std::numeric_limits<uint64_t>::max() - dst.totalCaptureTimingLatencyUs >= src.totalCaptureTimingLatencyUs) {
       dst.totalCaptureTimingLatencyUs += src.totalCaptureTimingLatencyUs;
       dst.framesWithCaptureTimingLatency += src.framesWithCaptureTimingLatency;
     }
