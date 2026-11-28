@@ -1012,7 +1012,7 @@ bool parseSdpAttributeToInt(const char* payload, const char* name, int* val) {
     // SDP attributes are line-oriented. Match the complete attribute name at
     // the beginning of an "a=" line, rather than matching a substring.
     while (line != NULL && *line != '\0') {
-        const char* lineEnd = strpbrk(line, "\\r\\n");
+        const char* lineEnd = strpbrk(line, "\r\n");
         const char* end = lineEnd != NULL ? lineEnd : line + strlen(line);
         const char* attribute = line;
 
@@ -1027,7 +1027,7 @@ bool parseSdpAttributeToInt(const char* payload, const char* name, int* val) {
             long parsedValue;
 
             attribute += nameLength + 1;
-            while (attribute < end && (*attribute == ' ' || *attribute == '\\t')) {
+            while (attribute < end && (*attribute == ' ' || *attribute == '\t')) {
                 attribute++;
             }
 
@@ -1038,7 +1038,7 @@ bool parseSdpAttributeToInt(const char* payload, const char* name, int* val) {
                 return false;
             }
 
-            while (valueEnd < end && (*valueEnd == ' ' || *valueEnd == '\\t')) {
+            while (valueEnd < end && (*valueEnd == ' ' || *valueEnd == '\t')) {
                 valueEnd++;
             }
 
@@ -1056,7 +1056,7 @@ bool parseSdpAttributeToInt(const char* payload, const char* name, int* val) {
         }
 
         line = lineEnd + 1;
-        if (*lineEnd == '\\r' && *line == '\\n') {
+        if (*lineEnd == '\r' && *line == '\n') {
             line++;
         }
     }
