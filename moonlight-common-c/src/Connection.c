@@ -38,11 +38,11 @@ SS_PING VideoPingPayload;
 uint32_t ControlConnectData;
 uint32_t SunshineFeatureFlags;
 atomic_bool CaptureTimingSupported;
-atomic_bool CaptureTimingClockValid;
-atomic_uint_fast64_t CaptureTimingLastSampleTimeUs;
-atomic_uint_fast64_t CaptureTimingStateSequence;
-atomic_int_fast64_t CaptureTimingClockOffsetUs;
-atomic_uint_fast64_t CaptureTimingClockRttUs;
+static atomic_bool CaptureTimingClockValid;
+static atomic_uint_fast64_t CaptureTimingLastSampleTimeUs;
+static atomic_uint_fast64_t CaptureTimingStateSequence;
+static atomic_int_fast64_t CaptureTimingClockOffsetUs;
+static atomic_uint_fast64_t CaptureTimingClockRttUs;
 
 // Capture-timing snapshot writers are serialized by connection lifecycle or the ControlStream mutex.
 static void beginCaptureTimingStateUpdate(void) {
