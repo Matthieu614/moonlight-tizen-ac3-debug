@@ -359,6 +359,7 @@ function stopStreamAfterMediaPipelineError() {
 // Rolling one-minute history for the performance statistics graph.
 var performanceStatsGraphSamples = [];
 var performanceStatsHostLatencyLatest = null;
+var performanceStatsCaptureTimingSupported = null;
 var performanceStatsPendingFirstReveal = false;
 var performanceStatsInitialSnapshotReady = false;
 var performanceStatsSnapshotComplete = false;
@@ -399,6 +400,7 @@ const PERFORMANCE_STATS_GRAPH_COLORS = {
 function resetPerformanceStatsGraph() {
   performanceStatsGraphSamples.length = 0;
   performanceStatsHostLatencyLatest = null;
+  performanceStatsCaptureTimingSupported = null;
   performanceStatsPendingFirstReveal = false;
   performanceStatsInitialSnapshotReady = false;
   performanceStatsSnapshotComplete = false;
@@ -566,8 +568,9 @@ function ensurePerformanceStatsOverlayElements() {
   var textElement = container.querySelector('.performance-stats-text');
   var canvas = container.querySelector('#performance-stats-graph');
   var hostCanvas = container.querySelector('#performance-stats-host-graph');
+  var captureCanvas = container.querySelector('#performance-stats-capture-graph');
   var encryptionStatus = container.querySelector('#performanceStatsEncryptionStatus');
-  if (!textElement || !canvas || !hostCanvas || !encryptionStatus) {
+  if (!textElement || !canvas || !hostCanvas || !captureCanvas || !encryptionStatus) {
     var previousText = textElement ? textElement.textContent : container.textContent;
     container.textContent = '';
 
@@ -593,6 +596,15 @@ function ensurePerformanceStatsOverlayElements() {
     hostCanvas.style.height = PERFORMANCE_STATS_GRAPH_HEIGHT + 'px';
     hostCanvas.style.marginTop = '16px';
 
+    captureCanvas = document.createElement('canvas');
+    captureCanvas.id = 'performance-stats-capture-graph';
+    captureCanvas.setAttribute('role', 'img');
+    captureCanvas.setAttribute('aria-label', t('Host-to-client arrival latency (ms)'));
+    captureCanvas.style.display = 'none';
+    captureCanvas.style.width = '100%';
+    captureCanvas.style.height = PERFORMANCE_STATS_GRAPH_HEIGHT + 'px';
+    captureCanvas.style.marginTop = '16px';
+
     encryptionStatus = document.createElement('div');
     encryptionStatus.id = 'performanceStatsEncryptionStatus';
     encryptionStatus.className = 'stream-encryption-status performance-stats-encryption-status';
@@ -610,8 +622,9 @@ function ensurePerformanceStatsOverlayElements() {
     encryptionStatus.appendChild(encryptionIcon);
     encryptionStatus.appendChild(encryptionMessage);
     container.appendChild(textElement);
-    container.appendChild(canvas);
     container.appendChild(hostCanvas);
+    container.appendChild(captureCanvas);
+    container.appendChild(canvas);
     container.appendChild(encryptionStatus);
   }
 
@@ -675,7 +688,14 @@ function ensurePerformanceStatsOverlayElements() {
     renderStreamEncryptionStatus(currentStreamEncryptionStatus, ['performanceStatsEncryptionStatus']);
   }
 
-  return { container: container, text: textElement, canvas: canvas, hostCanvas: hostCanvas, encryptionStatus: encryptionStatus };
+  return {
+    container: container,
+    text: textElement,
+    canvas: canvas,
+    hostCanvas: hostCanvas,
+    captureCanvas: captureCanvas,
+    encryptionStatus: encryptionStatus
+  };
 }
 
 
@@ -844,6 +864,20 @@ function parsePerformanceStatsGraphSample(message) {
   if (values.length < 3 || !values.every(Number.isFinite)) return null;
 
   // Audio FEC fields are optional and remain unavailable when not supplied.
+  var captureTimingSupported = values.length >= 11 && values[6] === 1;
+  if (values.length >= 11) {
+    performanceStatsCaptureTimingSupported = captureTimingSupported;
+  }
+
+  var captureTimingCount = values.length >= 11 ? Math.max(0, values[7]) : 0;
+  var captureTiming = captureTimingSupported && captureTimingCount > 0
+    ? {
+      min: Math.max(0, values[8]) / 1000,
+      max: Math.max(0, values[9]) / 1000,
+      avg: Math.max(0, values[10]) / 1000
+    }
+    : null;
+
   return {
     rtt: Math.max(0, values[0]),
     variance: Math.max(0, values[1]),
@@ -857,7 +891,8 @@ function parsePerformanceStatsGraphSample(message) {
         max: performanceStatsHostLatencyLatest.max,
         avg: performanceStatsHostLatencyLatest.avg
       }
-      : null
+      : null,
+    captureTiming: captureTiming
   };
 }
 
@@ -884,6 +919,7 @@ function handlePerformanceStatsGraphMessage(message) {
     appendPerformanceStatsGraphSample(sample);
     drawPerformanceStatsGraph();
     drawHostProcessingLatencyGraph();
+    drawCaptureTimingLatencyGraph();
   } catch (error) {
     console.warn('[messages.js] Unable to render performance statistics graph:', error);
   }
@@ -929,6 +965,7 @@ function handlePerformanceStatsSnapshotComplete(message) {
     appendPerformanceStatsGraphSample(snapshot.graphSample);
     drawPerformanceStatsGraph();
     drawHostProcessingLatencyGraph();
+    drawCaptureTimingLatencyGraph();
 
     performanceStatsInitialSnapshotReady = true;
     revealPerformanceStatsOverlayWhenReady();
@@ -1052,6 +1089,123 @@ function drawHostProcessingLatencyGraph() {
       } else {
         context.moveTo(x, y);
       }
+      hasPreviousPoint = true;
+    });
+
+    context.stroke();
+  });
+}
+
+const PERFORMANCE_STATS_CAPTURE_GRAPH_SERIES = [
+  { key: 'min', color: '#4fc3f7', label: 'Minimum' },
+  { key: 'max', color: '#ff7043', label: 'Maximum' },
+  { key: 'avg', color: '#c084fc', label: 'Average' }
+];
+
+function drawCaptureTimingLatencyGraph() {
+  var elements = ensurePerformanceStatsOverlayElements();
+  if (!elements) return;
+
+  var canvas = elements.captureCanvas;
+  if (performanceStatsCaptureTimingSupported !== true) {
+    canvas.style.display = 'none';
+    return;
+  }
+  canvas.style.display = 'block';
+
+  var containerStyle = window.getComputedStyle ? window.getComputedStyle(elements.container) : null;
+  var horizontalPadding = containerStyle
+    ? (parseFloat(containerStyle.paddingLeft) || 0) + (parseFloat(containerStyle.paddingRight) || 0)
+    : 0;
+  var availableWidth = Math.round(elements.container.clientWidth - horizontalPadding);
+  var measuredWidth = Math.round(canvas.getBoundingClientRect().width || 0);
+  var width = Math.max(300, availableWidth, measuredWidth);
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== PERFORMANCE_STATS_GRAPH_HEIGHT) canvas.height = PERFORMANCE_STATS_GRAPH_HEIGHT;
+
+  var context = canvas.getContext('2d');
+  if (!context) return;
+
+  var height = PERFORMANCE_STATS_GRAPH_HEIGHT;
+  context.clearRect(0, 0, width, height);
+  context.textBaseline = 'middle';
+  context.font = '12px sans-serif';
+  context.fillStyle = 'rgba(255,255,255,0.95)';
+  var graphTitle = t('Host-to-client arrival latency (ms)');
+  context.fillText(graphTitle, 4, 9);
+
+  var legendX = 4 + context.measureText(graphTitle).width + 14;
+  PERFORMANCE_STATS_CAPTURE_GRAPH_SERIES.forEach(function(item) {
+    var label = t(item.label);
+    context.fillStyle = item.color;
+    context.fillRect(legendX, 5, 8, 8);
+    context.fillStyle = 'rgba(255,255,255,0.92)';
+    context.fillText(label, legendX + 12, 9);
+    legendX += 22 + context.measureText(label).width;
+  });
+
+  var values = [];
+  performanceStatsGraphSamples.forEach(function(sample) {
+    if (!sample.captureTiming) return;
+    PERFORMANCE_STATS_CAPTURE_GRAPH_SERIES.forEach(function(series) {
+      var value = sample.captureTiming[series.key];
+      if (Number.isFinite(value)) values.push(value);
+    });
+  });
+  if (values.length === 0) {
+    context.font = '12px sans-serif';
+    context.fillStyle = 'rgba(255,255,255,0.8)';
+    context.fillText(t('Waiting for clock synchronization'), 4, 84);
+    return;
+  }
+
+  values.sort(function(a, b) { return a - b; });
+  var percentileIndex = Math.max(0, Math.ceil(values.length * 0.95) - 1);
+  var percentileLatency = values[percentileIndex];
+  var scaleMaximum = Math.max(5, Math.ceil((percentileLatency * 1.2) / 5) * 5);
+
+  var plotLeft = 34;
+  var plotRight = width - 4;
+  var plotTop = 35;
+  var plotBottom = 149;
+  var plotHeight = plotBottom - plotTop;
+  var plotWidth = Math.max(1, plotRight - plotLeft);
+  var midpointLatency = Math.round(scaleMaximum / 2);
+
+  context.font = '10px sans-serif';
+  context.fillStyle = 'rgba(255,255,255,0.85)';
+  context.fillText(String(scaleMaximum), 2, plotTop);
+  context.fillText(String(midpointLatency), 8, plotTop + plotHeight / 2);
+  context.fillText('0', 14, plotBottom);
+
+  context.strokeStyle = 'rgba(255,255,255,0.20)';
+  context.lineWidth = 1;
+  [plotTop + 0.5, plotTop + plotHeight / 2 + 0.5, plotBottom + 0.5].forEach(function(y) {
+    context.beginPath();
+    context.moveTo(plotLeft, y);
+    context.lineTo(plotRight, y);
+    context.stroke();
+  });
+
+  var slotWidth = plotWidth / PERFORMANCE_STATS_GRAPH_SECONDS;
+  var firstSlot = PERFORMANCE_STATS_GRAPH_SECONDS - performanceStatsGraphSamples.length;
+  PERFORMANCE_STATS_CAPTURE_GRAPH_SERIES.forEach(function(series) {
+    context.beginPath();
+    context.strokeStyle = series.color;
+    context.lineWidth = 2;
+    var hasPreviousPoint = false;
+
+    performanceStatsGraphSamples.forEach(function(sample, index) {
+      if (!sample.captureTiming || !Number.isFinite(sample.captureTiming[series.key])) {
+        hasPreviousPoint = false;
+        return;
+      }
+
+      var value = Math.max(0, Math.min(scaleMaximum, sample.captureTiming[series.key]));
+      var x = plotLeft + (firstSlot + index + 0.5) * slotWidth;
+      var y = plotBottom - (value / scaleMaximum) * plotHeight;
+      if (hasPreviousPoint) context.lineTo(x, y);
+      else context.moveTo(x, y);
       hasPreviousPoint = true;
     });
 
