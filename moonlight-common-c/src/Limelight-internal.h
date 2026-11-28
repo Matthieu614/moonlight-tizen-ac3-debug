@@ -52,6 +52,7 @@ extern uint32_t ControlConnectData;
 
 extern uint32_t SunshineFeatureFlags;
 extern bool CaptureTimingSupported;
+// Estimated host-minus-client monotonic clock offset and best observed synchronization RTT, in microseconds.
 extern atomic_int_fast64_t CaptureTimingClockOffsetUs;
 extern atomic_uint_fast64_t CaptureTimingClockRttUs;
 
