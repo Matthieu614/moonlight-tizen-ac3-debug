@@ -485,6 +485,39 @@ static bool s_PerformanceStatsCollecting = false;
 // Fixed-size writable buffer used by FormatVideoStats().
 static std::string s_StatString(2048, '\0');
 
+static bool CalculateCaptureTimingLatencyUs(uint64_t hostTimestampUs,
+                                            uint64_t clientTimestampUs,
+                                            int64_t hostMinusClientOffsetUs,
+                                            uint64_t* latencyUs) {
+  if (latencyUs == nullptr || hostTimestampUs == 0) {
+    return false;
+  }
+
+  uint64_t hostTimestampOnClientClockUs;
+  if (hostMinusClientOffsetUs >= 0) {
+    const uint64_t offsetUs = static_cast<uint64_t>(hostMinusClientOffsetUs);
+    if (hostTimestampUs < offsetUs) {
+      return false;
+    }
+    hostTimestampOnClientClockUs = hostTimestampUs - offsetUs;
+  } else {
+    // Avoid negating INT64_MIN directly.
+    const uint64_t offsetMagnitudeUs =
+      static_cast<uint64_t>(-(hostMinusClientOffsetUs + 1)) + 1;
+    if (hostTimestampUs > UINT64_MAX - offsetMagnitudeUs) {
+      return false;
+    }
+    hostTimestampOnClientClockUs = hostTimestampUs + offsetMagnitudeUs;
+  }
+
+  if (clientTimestampUs < hostTimestampOnClientClockUs) {
+    return false;
+  }
+
+  *latencyUs = clientTimestampUs - hostTimestampOnClientClockUs;
+  return true;
+}
+
 static VIDEO_STATS m_ActiveWndVideoStats;
 static VIDEO_STATS m_LastWndVideoStats;
 static VIDEO_STATS m_GlobalVideoStats;
@@ -1123,6 +1156,24 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
   // Collect overlay-specific metrics only while the performance statistics are enabled.
   const bool collectPerformanceStats =
     g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed);
+
+  // Measure only the interval from the host-provided processing timestamp to
+  // entry into this renderer callback. This is not decode-completion or display latency.
+  bool captureTimingLatencyValid = false;
+  uint64_t captureTimingLatencyUs = 0;
+  if (collectPerformanceStats && decodeUnit->hostCaptureTimeUs != 0) {
+    CAPTURE_TIMING_INFO captureTimingInfo = {};
+    if (LiGetCaptureTimingInfo(&captureTimingInfo) &&
+        captureTimingInfo.supported && captureTimingInfo.synchronized) {
+      const uint64_t clientTimestampUs = LiGetMicroseconds();
+      captureTimingLatencyValid = CalculateCaptureTimingLatencyUs(
+        decodeUnit->hostCaptureTimeUs,
+        clientTimestampUs,
+        captureTimingInfo.clockOffsetUs,
+        &captureTimingLatencyUs);
+    }
+  }
+
   if (collectPerformanceStats && !s_PerformanceStatsCollecting) {
     // Start with a clean measurement window when statistics are enabled mid-stream.
     memset(&m_ActiveWndVideoStats, 0, sizeof(m_ActiveWndVideoStats));
@@ -1337,16 +1388,31 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
         }
       }
 
-      // Send interval-only audio FEC activity beside each corresponding RTT sample.
-      char graphMessage[128];
+      // Send interval-only audio FEC activity and the optional capture-timing
+      // window beside each corresponding RTT sample.
+      CAPTURE_TIMING_INFO captureTimingInfo = {};
+      const bool captureTimingSupported =
+        LiGetCaptureTimingInfo(&captureTimingInfo) && captureTimingInfo.supported;
+      const uint64_t captureTimingAverageUs =
+        lastTwoWndStats.framesWithCaptureTimingLatency > 0
+          ? lastTwoWndStats.totalCaptureTimingLatencyUs /
+            lastTwoWndStats.framesWithCaptureTimingLatency
+          : 0;
+      char graphMessage[256];
       const int graphMessageLength = snprintf(
-        graphMessage, sizeof(graphMessage), "GraphMsg: %u,%u,%u,%u,%u,%u",
+        graphMessage, sizeof(graphMessage),
+        "GraphMsg: %u,%u,%u,%u,%u,%u,%u,%u,%llu,%llu,%llu",
         lastTwoWndStats.lastRtt,
         lastTwoWndStats.lastRttVariance,
         m_ActiveWndVideoStats.networkDroppedFrames,
         s_AudioFecWindowStats.recoveredPackets,
         s_AudioFecWindowStats.failedBlocks,
-        s_AudioFecWindowStats.outOfOrderPackets
+        s_AudioFecWindowStats.outOfOrderPackets,
+        captureTimingSupported ? 1u : 0u,
+        lastTwoWndStats.framesWithCaptureTimingLatency,
+        static_cast<unsigned long long>(lastTwoWndStats.minCaptureTimingLatencyUs),
+        static_cast<unsigned long long>(lastTwoWndStats.maxCaptureTimingLatencyUs),
+        static_cast<unsigned long long>(captureTimingAverageUs)
       );
       if (graphMessageLength > 0 && graphMessageLength < (int)sizeof(graphMessage)) {
         PostToJs(graphMessage);
@@ -1362,6 +1428,7 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
         lastTwoWndStats.networkDroppedFrames > 0 ||
         lastTwoWndStats.lastRtt > 0 ||
         lastTwoWndStats.framesWithHostProcessingLatency > 0 ||
+        lastTwoWndStats.framesWithCaptureTimingLatency > 0 ||
         audioBytesReceived > 0;
       PostToJs(std::string("StatsSnapshotMsg: ") + (hasStatisticsValues ? "1" : "0"));
 
@@ -1389,6 +1456,20 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     m_ActiveWndVideoStats.maxHostProcessingLatency =
       MAX(m_ActiveWndVideoStats.maxHostProcessingLatency, decodeUnit->frameHostProcessingLatency);
     m_ActiveWndVideoStats.totalHostProcessingLatency += decodeUnit->frameHostProcessingLatency;
+
+    if (captureTimingLatencyValid) {
+      if (m_ActiveWndVideoStats.framesWithCaptureTimingLatency == 0 ||
+          captureTimingLatencyUs < m_ActiveWndVideoStats.minCaptureTimingLatencyUs) {
+        m_ActiveWndVideoStats.minCaptureTimingLatencyUs = captureTimingLatencyUs;
+      }
+      m_ActiveWndVideoStats.maxCaptureTimingLatencyUs =
+        MAX(m_ActiveWndVideoStats.maxCaptureTimingLatencyUs, captureTimingLatencyUs);
+      if (UINT64_MAX - m_ActiveWndVideoStats.totalCaptureTimingLatencyUs >= captureTimingLatencyUs) {
+        m_ActiveWndVideoStats.totalCaptureTimingLatencyUs += captureTimingLatencyUs;
+        m_ActiveWndVideoStats.framesWithCaptureTimingLatency++;
+      }
+    }
+
     m_ActiveWndVideoStats.receivedFrames++;
     m_ActiveWndVideoStats.totalFrames++;
   }
@@ -1460,6 +1541,19 @@ void MoonlightInstance::AddVideoStats(VIDEO_STATS& src, VIDEO_STATS& dst) {
   dst.maxHostProcessingLatency = MAX(dst.maxHostProcessingLatency, src.maxHostProcessingLatency);
   dst.totalHostProcessingLatency += src.totalHostProcessingLatency;
   dst.framesWithHostProcessingLatency += src.framesWithHostProcessingLatency;
+
+  if (src.framesWithCaptureTimingLatency > 0) {
+    if (dst.framesWithCaptureTimingLatency == 0 ||
+        src.minCaptureTimingLatencyUs < dst.minCaptureTimingLatencyUs) {
+      dst.minCaptureTimingLatencyUs = src.minCaptureTimingLatencyUs;
+    }
+    dst.maxCaptureTimingLatencyUs =
+      MAX(dst.maxCaptureTimingLatencyUs, src.maxCaptureTimingLatencyUs);
+    if (UINT64_MAX - dst.totalCaptureTimingLatencyUs >= src.totalCaptureTimingLatencyUs) {
+      dst.totalCaptureTimingLatencyUs += src.totalCaptureTimingLatencyUs;
+      dst.framesWithCaptureTimingLatency += src.framesWithCaptureTimingLatency;
+    }
+  }
 
   uint32_t rtt = 0;
   uint32_t rttVariance = 0;
