@@ -46,6 +46,7 @@ static uint64_t syntheticPtsBaseUs;
 static uint16_t frameHostProcessingLatency;
 static uint64_t firstPacketReceiveTimeUs;
 static uint64_t firstPacketPresentationTime;
+static uint64_t firstPacketHostCaptureTimeUs;
 static uint32_t firstPacketRtpTimestamp;
 static bool dropStatePending;
 static atomic_bool idrFrameProcessed;
@@ -100,6 +101,7 @@ void initializeVideoDepacketizer(int pktSize) {
     frameHostProcessingLatency = 0;
     firstPacketReceiveTimeUs = 0;
     firstPacketPresentationTime = 0;
+    firstPacketHostCaptureTimeUs = 0;
     firstPacketRtpTimestamp = 0;
     lastPacketPayloadLength = 0;
     dropStatePending = false;
@@ -515,6 +517,7 @@ static void reassembleFrame(int frameNumber, bool frameIsLTR) {
             qdu->decodeUnit.frameNumber = frameNumber;
             qdu->decodeUnit.frameHostProcessingLatency = frameHostProcessingLatency;
             qdu->decodeUnit.receiveTimeUs = firstPacketReceiveTimeUs;
+            qdu->decodeUnit.hostCaptureTimeUs = firstPacketHostCaptureTimeUs;
             qdu->decodeUnit.presentationTimeUs = firstPacketPresentationTime;
             qdu->decodeUnit.rtpTimestamp = firstPacketRtpTimestamp;
             qdu->decodeUnit.enqueueTimeUs = PltGetMicroseconds();
@@ -948,6 +951,7 @@ static void processRtpPayloadLocked(PNV_VIDEO_PACKET videoPacket, int length,
         }
 
         firstPacketRtpTimestamp = rtpTimestamp;
+        firstPacketHostCaptureTimeUs = 0;
     }
 
     lastPacketInStream = streamPacketIndex;
@@ -1066,6 +1070,29 @@ static void processRtpPayloadLocked(PNV_VIDEO_PACKET videoPacket, int length,
         else {
             // Other versions don't have a frame header at all
             frameHeaderSize = 0;
+        }
+
+        // Negotiated capture timing adds an 8-byte host-monotonic timestamp
+        // immediately after the base 8-byte short frame header. Keep the
+        // existing version-specific header length and account for the extra
+        // field separately so legacy sessions retain their original layout.
+        if (CaptureTimingSupported) {
+            const uint32_t baseShortHeaderSize = 8;
+            const uint32_t captureTimestampSize = sizeof(uint64_t);
+            BYTE_BUFFER bb;
+
+            if (frameHeaderSize < baseShortHeaderSize ||
+                    currentPos.length < frameHeaderSize + captureTimestampSize) {
+                Limelog("Missing negotiated capture timestamp in frame %u header\n", frameIndex);
+                goto corruptFrame;
+            }
+
+            BbInitializeWrappedBuffer(&bb, currentPos.data,
+                                      currentPos.offset + baseShortHeaderSize,
+                                      captureTimestampSize, BYTE_ORDER_LITTLE);
+            BbGet64(&bb, &firstPacketHostCaptureTimeUs);
+
+            frameHeaderSize += captureTimestampSize;
         }
 
         LC_ASSERT_VT(currentPos.length >= frameHeaderSize);
