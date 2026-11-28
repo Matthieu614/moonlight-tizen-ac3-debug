@@ -192,8 +192,8 @@ typedef struct _DECODE_UNIT {
     // client has access to a bitstream parser, prefer that over this field.
     uint8_t colorspace;
 
-    // Host capture timestamp in microseconds, using the host's monotonic clock.
-    // Zero means the host did not provide a capture timestamp for this frame.
+    // Host-provided frame timestamp in microseconds, using the host's monotonic clock.
+    // The host currently supplies its frame processing timestamp when available; zero means absent.
     // This value is not directly comparable to client timestamps until clock offset is known.
     // Kept at the end to preserve the offsets of all existing public fields.
     uint64_t hostCaptureTimeUs;
