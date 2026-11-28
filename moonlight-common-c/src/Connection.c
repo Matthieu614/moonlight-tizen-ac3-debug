@@ -56,12 +56,10 @@ static void endCaptureTimingStateUpdate(void) {
 void LiSetCaptureTimingSupported(bool supported) {
     beginCaptureTimingStateUpdate();
     atomic_store_explicit(&CaptureTimingSupported, supported, memory_order_seq_cst);
-    if (!supported) {
-        atomic_store_explicit(&CaptureTimingClockValid, false, memory_order_seq_cst);
-        atomic_store_explicit(&CaptureTimingLastSampleTimeUs, 0, memory_order_seq_cst);
-        atomic_store_explicit(&CaptureTimingClockOffsetUs, 0, memory_order_seq_cst);
-        atomic_store_explicit(&CaptureTimingClockRttUs, 0, memory_order_seq_cst);
-    }
+    atomic_store_explicit(&CaptureTimingClockValid, false, memory_order_seq_cst);
+    atomic_store_explicit(&CaptureTimingLastSampleTimeUs, 0, memory_order_seq_cst);
+    atomic_store_explicit(&CaptureTimingClockOffsetUs, 0, memory_order_seq_cst);
+    atomic_store_explicit(&CaptureTimingClockRttUs, 0, memory_order_seq_cst);
     endCaptureTimingStateUpdate();
 }
 
