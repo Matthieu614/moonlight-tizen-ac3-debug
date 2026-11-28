@@ -238,7 +238,10 @@ void LiStopConnection(void) {
         Limelog("done\n");
     }
     LC_ASSERT(stage == STAGE_NONE);
-    
+
+    // The public snapshot must not report a negotiated session after teardown.
+    LiSetCaptureTimingSupported(false);
+
     if (RemoteAddrString != NULL) {
         free(RemoteAddrString);
         RemoteAddrString = NULL;
