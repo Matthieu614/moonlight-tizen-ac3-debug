@@ -168,9 +168,9 @@ int wmp_esplus_adapter_has_playing_time(const wmp_esplus_adapter_t *adapter);
 int wmp_esplus_adapter_get_playing_time(
     wmp_esplus_adapter_t *adapter, uint64_t *playing_time_ms);
 int wmp_esplus_adapter_has_seek(const wmp_esplus_adapter_t *adapter);
-/* Returns the native esplusplayer_seek() result; -1 means unavailable/invalid adapter. */
+/* Returns 1 when accepted, 0 when rejected/unavailable; raw native result is optional. */
 int wmp_esplus_adapter_seek(
-    wmp_esplus_adapter_t *adapter, uint64_t playing_time_ms);
+    wmp_esplus_adapter_t *adapter, uint64_t playing_time_ms, int *raw_status);
 /* Returns Samsung's static error description, or NULL when the optional API is absent. */
 const char *wmp_esplus_adapter_get_error_string(
     const wmp_esplus_adapter_t *adapter, int error);
