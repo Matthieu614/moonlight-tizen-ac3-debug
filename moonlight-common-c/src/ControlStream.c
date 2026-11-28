@@ -25,6 +25,9 @@ typedef struct _NVCTL_ENET_PACKET_HEADER_V2 {
 } NVCTL_ENET_PACKET_HEADER_V2, *PNVCTL_ENET_PACKET_HEADER_V2;
 
 #define AES_GCM_TAG_LENGTH 16
+#define CAPTURE_TIMING_REQUEST_PTYPE 0x5510
+#define CAPTURE_TIMING_REPLY_PTYPE 0x5511
+#define CAPTURE_TIMING_REQUEST_INTERVAL_US 100000ULL
 typedef struct _NVCTL_ENCRYPTED_PACKET_HEADER {
     unsigned short encryptedHeaderType; // Always LE 0x0001
     unsigned short length; // sizeof(seq) + 16 byte tag + secondary header and data
@@ -125,6 +128,7 @@ static uint64_t intervalStartTimeMs;
 static int lastIntervalLossPercentage;
 static int lastConnectionStatusUpdate;
 static uint32_t currentEnetSequenceNumber;
+static uint64_t lastCaptureTimingRequestUs;
 static uint64_t firstFrameTimeMs;
 
 static atomic_uint lastEnetRtt;
@@ -375,6 +379,9 @@ int initializeControlStream(void) {
     lastConnectionStatusUpdate = CONN_STATUS_OKAY;
     firstFrameTimeMs = 0;
     currentEnetSequenceNumber = 0;
+    lastCaptureTimingRequestUs = 0;
+    atomic_store_explicit(&CaptureTimingClockOffsetUs, 0, memory_order_relaxed);
+    atomic_store_explicit(&CaptureTimingClockRttUs, 0, memory_order_relaxed);
     usePeriodicPing = APP_VERSION_AT_LEAST(7, 1, 415);
     encryptionCtx = PltCreateCryptoContext(0);
     decryptionCtx = PltCreateCryptoContext(CTRL_CHANNEL_COUNT);
@@ -829,8 +836,8 @@ static bool sendMessageEnet(short ptype, unsigned int paylen, const void* payloa
         return false;
     }
 
-    // Only send reliable packets to GFE
-    if (!IS_SUNSHINE()) {
+    // Only send reliable packets to GFE, except the negotiated capture clock probe.
+    if (!IS_SUNSHINE() && ptype != CAPTURE_TIMING_REQUEST_PTYPE) {
         flags = ENET_PACKET_FLAG_RELIABLE;
     }
 
@@ -987,6 +994,35 @@ static bool sendMessageEnet(short ptype, unsigned int paylen, const void* payloa
     }
 
     return true;
+}
+
+// Send an unsequenced clock probe only after the host explicitly negotiated capture timing.
+static void sendCaptureTimingRequest(void) {
+    char payload[sizeof(uint64_t)];
+    BYTE_BUFFER byteBuffer;
+    uint64_t sendTimeUs;
+
+    if (!CaptureTimingSupported || AppVersionQuad[0] < 5 || peer == NULL) {
+        return;
+    }
+
+    sendTimeUs = PltGetMicroseconds();
+    if (lastCaptureTimingRequestUs != 0 &&
+            sendTimeUs - lastCaptureTimingRequestUs < CAPTURE_TIMING_REQUEST_INTERVAL_US) {
+        return;
+    }
+
+    BbInitializeWrappedBuffer(&byteBuffer, payload, 0, sizeof(payload), BYTE_ORDER_LITTLE);
+    BbPut64(&byteBuffer, sendTimeUs);
+
+    if (sendMessageEnet(CAPTURE_TIMING_REQUEST_PTYPE, sizeof(payload), payload,
+                        CTRL_CHANNEL_GENERIC, ENET_PACKET_FLAG_UNSEQUENCED, false)) {
+        lastCaptureTimingRequestUs = sendTimeUs;
+    }
+    else {
+        // This is an optional measurement channel. A failed probe must not terminate streaming.
+        Limelog("Capture timing: failed to send clock synchronization request\n");
+    }
 }
 
 static bool sendMessageTcp(short ptype, unsigned short paylen, const void* payload) {
@@ -1309,6 +1345,59 @@ static void queueAsyncCallback(PNVCTL_ENET_PACKET_HEADER_V1 ctlHdr, int packetLe
     }
 }
 
+// Process a 0x5511 reply. All timestamps are unsigned little-endian microseconds.
+static void processCaptureTimingReply(PNVCTL_ENET_PACKET_HEADER_V1 ctlHdr, int packetLength) {
+    BYTE_BUFFER byteBuffer;
+    uint64_t clientSendTimeUs;
+    uint64_t hostReceiveTimeUs;
+    uint64_t hostSendTimeUs;
+    uint64_t clientReceiveTimeUs;
+    uint64_t clientElapsedUs;
+    uint64_t hostElapsedUs;
+    uint64_t roundTripUs;
+    int64_t clockOffsetUs;
+    uint64_t bestRoundTripUs;
+
+    if (!CaptureTimingSupported ||
+            packetLength != (int)(sizeof(*ctlHdr) + 3 * sizeof(uint64_t))) {
+        return;
+    }
+
+    BbInitializeWrappedBuffer(&byteBuffer, (char*)ctlHdr, sizeof(*ctlHdr),
+                              packetLength - sizeof(*ctlHdr), BYTE_ORDER_LITTLE);
+    BbGet64(&byteBuffer, &clientSendTimeUs);
+    BbGet64(&byteBuffer, &hostReceiveTimeUs);
+    BbGet64(&byteBuffer, &hostSendTimeUs);
+
+    clientReceiveTimeUs = PltGetMicroseconds();
+
+    // Reject malformed samples and replies that cannot describe a non-negative network RTT.
+    if (clientSendTimeUs == 0 || hostReceiveTimeUs == 0 ||
+            clientReceiveTimeUs < clientSendTimeUs ||
+            hostSendTimeUs < hostReceiveTimeUs) {
+        return;
+    }
+
+    clientElapsedUs = clientReceiveTimeUs - clientSendTimeUs;
+    hostElapsedUs = hostSendTimeUs - hostReceiveTimeUs;
+    if (hostElapsedUs > clientElapsedUs) {
+        return;
+    }
+
+    roundTripUs = clientElapsedUs - hostElapsedUs;
+
+    // Positive values mean the host monotonic clock is ahead of the client clock.
+    clockOffsetUs = (((int64_t)hostReceiveTimeUs - (int64_t)clientSendTimeUs) +
+                     ((int64_t)hostSendTimeUs - (int64_t)clientReceiveTimeUs)) / 2;
+
+    // Retain the lowest-RTT sample; it is least affected by network queueing.
+    bestRoundTripUs = atomic_load_explicit(&CaptureTimingClockRttUs, memory_order_relaxed);
+    if (bestRoundTripUs == 0 || roundTripUs < bestRoundTripUs) {
+        atomic_store_explicit(&CaptureTimingClockOffsetUs, clockOffsetUs, memory_order_relaxed);
+        atomic_store_explicit(&CaptureTimingClockRttUs, roundTripUs, memory_order_release);
+    }
+}
+
 static void controlReceiveThreadFunc(void* context) {
     int err;
 
@@ -1498,6 +1587,14 @@ static void controlReceiveThreadFunc(void* context) {
 
             // All below codepaths must free ctlHdr!!!
 
+            // Capture clock replies are unsequenced auxiliary packets, not normal control messages.
+            // Consume them here so they never reach the regular callback/termination dispatch.
+            if (ctlHdr->type == CAPTURE_TIMING_REPLY_PTYPE) {
+                processCaptureTimingReply(ctlHdr, packetLength);
+                free(ctlHdr);
+                continue;
+            }
+
             // Process HDR data immediately to update global HDR enabled state and HDR metadata.
             // The actual client callback will be invoked in the async callback thread.
             if (ctlHdr->type == packetTypes[IDX_HDR_INFO]) {
@@ -1636,6 +1733,8 @@ static void lossStatsThreadFunc(void* context) {
         BbPut32(&byteBuffer, 0); // Timestamp?
 
         while (!PltIsThreadInterrupted(&lossStatsThread)) {
+            sendCaptureTimingRequest();
+
             // For Sunshine servers, send the more detailed per-frame FEC messages
             if (IS_SUNSHINE()) {
                 PQUEUED_FRAME_FEC_STATUS queuedFrameStatus;
@@ -1696,6 +1795,8 @@ static void lossStatsThreadFunc(void* context) {
         }
 
         while (!PltIsThreadInterrupted(&lossStatsThread)) {
+            sendCaptureTimingRequest();
+
             // Construct the payload
             BbInitializeWrappedBuffer(&byteBuffer, lossStatsPayload, 0, payloadLengths[IDX_LOSS_STATS], BYTE_ORDER_LITTLE);
             BbPut32(&byteBuffer, 0);
