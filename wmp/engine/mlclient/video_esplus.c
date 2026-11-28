@@ -494,6 +494,52 @@ static int VidDecSetup(int videoFormat, int width, int height,
     return rc;
 }
 
+static int capture_timing_latency_us(uint64_t host_timestamp_us,
+                                     uint64_t client_timestamp_us,
+                                     int64_t host_minus_client_offset_us,
+                                     uint64_t *latency_us)
+{
+    uint64_t host_timestamp_on_client_clock_us;
+    if (!latency_us || host_timestamp_us == 0) return 0;
+    if (host_minus_client_offset_us >= 0) {
+        uint64_t offset_us = (uint64_t)host_minus_client_offset_us;
+        if (host_timestamp_us < offset_us) return 0;
+        host_timestamp_on_client_clock_us = host_timestamp_us - offset_us;
+    } else {
+        uint64_t offset_magnitude_us = (uint64_t)(-(host_minus_client_offset_us + 1)) + 1;
+        if (host_timestamp_us > UINT64_MAX - offset_magnitude_us) return 0;
+        host_timestamp_on_client_clock_us = host_timestamp_us + offset_magnitude_us;
+    }
+    if (client_timestamp_us < host_timestamp_on_client_clock_us) return 0;
+    *latency_us = client_timestamp_us - host_timestamp_on_client_clock_us;
+    return 1;
+}
+
+static void atomic_add_u64_saturating(volatile uint64_t *target, uint64_t value)
+{
+    uint64_t current = __atomic_load_n(target, __ATOMIC_RELAXED);
+    for (;;) {
+        uint64_t next = UINT64_MAX - current < value ? UINT64_MAX : current + value;
+        if (__atomic_compare_exchange_n(target, &current, next, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+            return;
+    }
+}
+
+static void record_capture_timing_latency(uint64_t latency_us)
+{
+    uint64_t current;
+    atomic_add_u64_saturating(&esplus_stats.capture_timing_window_total_us, latency_us);
+    current = __atomic_load_n(&esplus_stats.capture_timing_window_min_us, __ATOMIC_RELAXED);
+    while (latency_us < current && !__atomic_compare_exchange_n(
+        &esplus_stats.capture_timing_window_min_us, &current, latency_us, 0,
+        __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
+    current = __atomic_load_n(&esplus_stats.capture_timing_window_max_us, __ATOMIC_RELAXED);
+    while (latency_us > current && !__atomic_compare_exchange_n(
+        &esplus_stats.capture_timing_window_max_us, &current, latency_us, 0,
+        __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
+    __atomic_fetch_add(&esplus_stats.capture_timing_window_count, 1, __ATOMIC_RELAXED);
+}
+
 static int VidDecSubmit(PDECODE_UNIT du)
 {
     wmp_esplus_packet_t packet;
@@ -519,6 +565,17 @@ static int VidDecSubmit(PDECODE_UNIT du)
         MLT_DIAG("VidDecSubmit FIRST decode unit ENTER type=%d bytes=%d frame=%u",
                  du->frameType, du->fullLength, du->frameNumber);
     const int collect_stats = __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE);
+    /* Measure host timestamp to entry of the renderer callback. This is not
+     * ESPlus decode-completion or physical display latency. */
+    if (collect_stats && du->hostCaptureTimeUs != 0) {
+        CAPTURE_TIMING_INFO timing_info = {0};
+        uint64_t latency_us;
+        if (LiGetCaptureTimingInfo(&timing_info) && timing_info.supported &&
+            timing_info.synchronized &&
+            capture_timing_latency_us(du->hostCaptureTimeUs, LiGetMicroseconds(),
+                                      timing_info.clockOffsetUs, &latency_us))
+            record_capture_timing_latency(latency_us);
+    }
     if (collect_stats) {
         __atomic_fetch_add(&esplus_stats.video_frames_received, 1, __ATOMIC_RELAXED);
         __atomic_fetch_add(&esplus_stats.video_total_frames, 1, __ATOMIC_RELAXED);
