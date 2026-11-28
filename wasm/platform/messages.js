@@ -2469,6 +2469,7 @@ function handleMessage(msg) {
           renderPerformanceStatsText(statsElements.text, translateBackendMessage(sourceStatsText), sourceStatsText);
           drawPerformanceStatsGraph();
           drawHostProcessingLatencyGraph();
+          drawCaptureTimingLatencyGraph();
         } catch (error) {
           console.warn('[messages.js] Unable to render performance statistics:', error);
         }
