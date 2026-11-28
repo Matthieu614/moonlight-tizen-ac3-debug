@@ -3,7 +3,8 @@
  * The selected ADD or SET ABI is resolved once and all native calls pass
  * through the project-owned typed adapter. Moonlight Common C owns session
  * validity and disconnection; this module does not run a session watchdog,
- * issue recovery seeks, or infer that a session should be aborted.
+ * perform a one-shot playback-queue catch-up seek when the configured
+ * depth threshold is exceeded, or infer that a session should be aborted.
  */
 #include <pthread.h>
 #include <stdint.h>
@@ -374,7 +375,9 @@ uint64_t esplus_mono_ms(void)
     return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
 }
 
-/* Observational sampler only: no stall detection, recovery seek or session decision. */
+/* Samples the native playback clock, adjusts PTS when nudge is enabled,
+ * and performs a one-shot catch-up seek when sustained queue depth exceeds
+ * the configured threshold. It does not make session-validity decisions. */
 void esplus_sample_tick(uint64_t now_ms)
 {
     uint64_t play;
