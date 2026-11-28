@@ -131,6 +131,9 @@ static void dropFrameState(void) {
     // This may only be called at frame boundaries
     LC_ASSERT(!decodingFrame);
 
+    // Do not retain capture metadata when the corresponding frame state is discarded.
+    firstPacketHostCaptureTimeUs = 0;
+
     // We're dropping frame state now
     dropStatePending = false;
 
@@ -1076,7 +1079,7 @@ static void processRtpPayloadLocked(PNV_VIDEO_PACKET videoPacket, int length,
         // immediately after the base 8-byte short frame header. Keep the
         // existing version-specific header length and account for the extra
         // field separately so legacy sessions retain their original layout.
-        if (CaptureTimingSupported) {
+        if (atomic_load_explicit(&CaptureTimingSupported, memory_order_acquire)) {
             const uint32_t baseShortHeaderSize = 8;
             const uint32_t captureTimestampSize = sizeof(uint64_t);
             BYTE_BUFFER bb;
