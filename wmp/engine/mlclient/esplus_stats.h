@@ -36,6 +36,10 @@ typedef struct {
   /* Packed per-snapshot libopus decode window: sum_us in high 32 bits, packet count in low 32. */
   volatile uint64_t opus_decode_window;
   volatile uint32_t host_latency_window_count, host_latency_window_min, host_latency_window_max;
+  /* Host-to-client arrival latency, measured at VidDecSubmit() entry. */
+  volatile uint64_t capture_timing_window_total_us;
+  volatile uint64_t capture_timing_window_min_us, capture_timing_window_max_us;
+  volatile uint32_t capture_timing_window_count;
 } esplus_stats_t;
 
 enum { ESPLUS_LAT_OFF, ESPLUS_LAT_NUDGE, ESPLUS_LAT_ARRIVAL };
