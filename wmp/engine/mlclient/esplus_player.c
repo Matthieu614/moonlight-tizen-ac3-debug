@@ -195,6 +195,10 @@ void esplus_set_performance_stats_enabled(int enabled)
         __atomic_store_n(&esplus_stats.host_latency_window_count, 0, __ATOMIC_RELAXED);
         __atomic_store_n(&esplus_stats.host_latency_window_min, UINT32_MAX, __ATOMIC_RELAXED);
         __atomic_store_n(&esplus_stats.host_latency_window_max, 0, __ATOMIC_RELAXED);
+        __atomic_store_n(&esplus_stats.capture_timing_window_total_us, 0, __ATOMIC_RELAXED);
+        __atomic_store_n(&esplus_stats.capture_timing_window_count, 0, __ATOMIC_RELAXED);
+        __atomic_store_n(&esplus_stats.capture_timing_window_min_us, UINT64_MAX, __ATOMIC_RELAXED);
+        __atomic_store_n(&esplus_stats.capture_timing_window_max_us, 0, __ATOMIC_RELAXED);
     }
     __atomic_store_n(&esplus_performance_stats_enabled, enabled != 0, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&s_lock);
