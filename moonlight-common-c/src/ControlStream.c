@@ -31,7 +31,7 @@ typedef struct _NVCTL_ENET_PACKET_HEADER_V2 {
 #define CAPTURE_TIMING_REQUEST_TIMEOUT_US 2000000ULL
 #define CAPTURE_TIMING_REQUEST_HISTORY_SIZE 32
 #define CAPTURE_TIMING_SAMPLE_WINDOW_US 2000000ULL
-#define CAPTURE_TIMING_SAMPLE_HISTORY_SIZE 16
+#define CAPTURE_TIMING_SAMPLE_HISTORY_SIZE 32
 typedef struct _CAPTURE_TIMING_REQUEST {
     uint64_t clientSendTimeUs;
     bool pending;
@@ -1028,6 +1028,9 @@ static bool sendMessageEnet(short ptype, unsigned int paylen, const void* payloa
 }
 
 // Send an unsequenced clock probe only after the host explicitly negotiated capture timing.
+static bool registerCaptureTimingRequest(uint64_t clientSendTimeUs);
+static void cancelCaptureTimingRequest(uint64_t clientSendTimeUs);
+
 static void sendCaptureTimingRequest(void) {
     char payload[sizeof(uint64_t)];
     BYTE_BUFFER byteBuffer;
