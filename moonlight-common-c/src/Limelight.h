@@ -1033,6 +1033,24 @@ void LiCompleteVideoFrame(VIDEO_FRAME_HANDLE handle, int drStatus);
 // The normal connection termination callback is dispatched by Common C on its own thread.
 void LiReportVideoRendererError(void);
 
+// A coherent snapshot of the negotiated host capture-timing synchronization state.
+typedef struct _CAPTURE_TIMING_INFO {
+    // True when the host advertised capture timing and the control transport supports its probes.
+    bool supported;
+    // True when a recent, valid clock synchronization sample is available.
+    bool synchronized;
+    // Host-minus-client monotonic clock offset, in microseconds. Positive means host is ahead.
+    int64_t clockOffsetUs;
+    // Adjusted synchronization round-trip time, in microseconds.
+    uint64_t clockRttUs;
+    // Age of the most recently accepted synchronization sample, in microseconds; zero if none.
+    uint64_t sampleAgeUs;
+} CAPTURE_TIMING_INFO, *PCAPTURE_TIMING_INFO;
+
+// Returns true when capture timing was negotiated. The output is always populated when non-NULL;
+// synchronized is false until a recent valid sample is available.
+bool LiGetCaptureTimingInfo(PCAPTURE_TIMING_INFO info);
+
 // This function returns the last reported HDR mode from the host PC.
 // See ConnListenerSetHdrMode() for more details.
 bool LiGetCurrentHostDisplayHdrMode(void);
