@@ -1977,7 +1977,8 @@ body[data-color-theme="black-orange"] #background-layer {
 }
 
 #performance-stats-graph,
-#performance-stats-host-graph {
+#performance-stats-host-graph,
+#performance-stats-capture-graph {
     display: block;
     width: 100%;
     height: 160px;
