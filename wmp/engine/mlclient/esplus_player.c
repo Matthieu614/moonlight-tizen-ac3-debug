@@ -409,9 +409,9 @@ void esplus_sample_tick(uint64_t now_ms)
             }
         }
         /*
-         * Do not reset nudge or request a fresh IDR on mere acceptance.
-         * Perform those recovery actions once, after seek_done confirms the
-         * asynchronous seek has completed.
+         * The IDR request is issued on acceptance so ESPlus can receive a
+         * keyframe while seeking. Reset the nudge baseline only after
+         * seek_done confirms that the asynchronous seek has completed.
          */
         if (__atomic_load_n(&s_catchup_state, __ATOMIC_ACQUIRE) == CATCHUP_COMPLETED &&
             !__atomic_exchange_n(&s_catchup_completion_handled, 1, __ATOMIC_ACQ_REL)) {
