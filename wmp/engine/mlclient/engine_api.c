@@ -597,7 +597,7 @@ int ml_engine_get_capture_timing_info(ml_engine_capture_timing_info *out) {
   count = __atomic_exchange_n(&esplus_stats.capture_timing_window_count, 0, __ATOMIC_RELAXED);
   min_us = __atomic_exchange_n(&esplus_stats.capture_timing_window_min_us, UINT64_MAX, __ATOMIC_RELAXED);
   max_us = __atomic_exchange_n(&esplus_stats.capture_timing_window_max_us, 0, __ATOMIC_RELAXED);
-  if (count != 0 && min_us != UINT64_MAX) {
+  if (timing.synchronized && count != 0 && min_us != UINT64_MAX) {
     out->sample_count = count;
     out->min_latency_us = min_us;
     out->max_latency_us = max_us;
