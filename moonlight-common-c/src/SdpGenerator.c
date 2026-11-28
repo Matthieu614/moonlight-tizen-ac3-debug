@@ -299,7 +299,7 @@ static PSDP_OPTION getAttributesList(char*urlSafeAddr) {
         err |= addAttributeString(&optionHead, "x-ml-general.featureFlags", payloadStr);
 
         // Opt in to capture timestamps only when the host advertised support in DESCRIBE.
-        if (CaptureTimingSupported) {
+        if (atomic_load_explicit(&CaptureTimingSupported, memory_order_acquire)) {
             err |= addAttributeString(&optionHead, "x-ml-video.captureTiming", "1");
         }
 
