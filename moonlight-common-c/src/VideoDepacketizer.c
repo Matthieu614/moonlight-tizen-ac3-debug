@@ -1075,27 +1075,27 @@ static void processRtpPayloadLocked(PNV_VIDEO_PACKET videoPacket, int length,
             frameHeaderSize = 0;
         }
 
-        // Negotiated capture timing adds an 8-byte host-monotonic timestamp
-        // immediately after the base 8-byte short frame header. Keep the
-        // existing version-specific header length and account for the extra
-        // field separately so legacy sessions retain their original layout.
+        // The negotiated host format uses the 8-byte short frame header (0x01)
+        // followed by an 8-byte host-monotonic timestamp. Do not apply this
+        // extension to legacy long headers: their layout is different.
         if (atomic_load_explicit(&CaptureTimingSupported, memory_order_acquire)) {
-            const uint32_t baseShortHeaderSize = 8;
+            const uint32_t shortFrameHeaderSize = 8;
             const uint32_t captureTimestampSize = sizeof(uint64_t);
             BYTE_BUFFER bb;
 
-            if (frameHeaderSize < baseShortHeaderSize ||
-                    currentPos.length < frameHeaderSize + captureTimestampSize) {
-                Limelog("Missing negotiated capture timestamp in frame %u header\n", frameIndex);
+            if (frameHeaderSize != shortFrameHeaderSize ||
+                    currentPos.data[currentPos.offset] != 0x01 ||
+                    currentPos.length < shortFrameHeaderSize + captureTimestampSize) {
+                Limelog("Invalid negotiated capture timestamp header in frame %u\n", frameIndex);
                 goto corruptFrame;
             }
 
             BbInitializeWrappedBuffer(&bb, currentPos.data,
-                                      currentPos.offset + baseShortHeaderSize,
+                                      currentPos.offset + shortFrameHeaderSize,
                                       captureTimestampSize, BYTE_ORDER_LITTLE);
             BbGet64(&bb, &firstPacketHostCaptureTimeUs);
 
-            frameHeaderSize += captureTimestampSize;
+            frameHeaderSize = shortFrameHeaderSize + captureTimestampSize;
         }
 
         LC_ASSERT_VT(currentPos.length >= frameHeaderSize);
