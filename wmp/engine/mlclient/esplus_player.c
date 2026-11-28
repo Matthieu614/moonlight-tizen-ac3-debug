@@ -2,9 +2,9 @@
  * esplus_player.c - shared native ESPlus player lifecycle for the WMP sinks.
  * The selected ADD or SET ABI is resolved once and all native calls pass
  * through the project-owned typed adapter. Moonlight Common C owns session
- * validity and disconnection; this module does not run a session watchdog,
- * perform a one-shot playback-queue catch-up seek when the configured
- * depth threshold is exceeded, or infer that a session should be aborted.
+ * validity and disconnection. This module does not run a session watchdog or
+ * decide that a session should be aborted; it can adjust video PTS and perform
+ * a one-shot playback-queue catch-up seek when the configured threshold is exceeded.
  */
 #include <pthread.h>
 #include <stdint.h>
