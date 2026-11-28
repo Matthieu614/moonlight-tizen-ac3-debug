@@ -1,6 +1,9 @@
 #include "Limelight-internal.h"
 #include "Rtsp.h"
 
+#include <errno.h>
+#include <limits.h>
+
 #define RTSP_CONNECT_TIMEOUT_SEC 10
 #define RTSP_RECEIVE_TIMEOUT_SEC 15
 #define RTSP_RETRY_DELAY_MS 500
@@ -1003,22 +1006,62 @@ bool parseSdpAttributeToUInt(const char* payload, const char* name, uint32_t* va
 }
 
 bool parseSdpAttributeToInt(const char* payload, const char* name, int* val) {
-    // Find the entry for the specified attribute name
-    char* attribute = strstr(payload, name);
-    if (!attribute) {
-        return false;
+    const char* line = payload;
+    size_t nameLength = strlen(name);
+
+    // SDP attributes are line-oriented. Match the complete attribute name at
+    // the beginning of an "a=" line, rather than matching a substring.
+    while (line != NULL && *line != '\0') {
+        const char* lineEnd = strpbrk(line, "\\r\\n");
+        const char* end = lineEnd != NULL ? lineEnd : line + strlen(line);
+        const char* attribute = line;
+
+        if (end - attribute >= 2 && attribute[0] == 'a' && attribute[1] == '=') {
+            attribute += 2;
+        }
+
+        if ((size_t)(end - attribute) > nameLength &&
+                memcmp(attribute, name, nameLength) == 0 &&
+                attribute[nameLength] == ':') {
+            char* valueEnd;
+            long parsedValue;
+
+            attribute += nameLength + 1;
+            while (attribute < end && (*attribute == ' ' || *attribute == '\\t')) {
+                attribute++;
+            }
+
+            errno = 0;
+            parsedValue = strtol(attribute, &valueEnd, 10);
+            if (attribute == valueEnd || errno == ERANGE ||
+                    parsedValue < INT_MIN || parsedValue > INT_MAX) {
+                return false;
+            }
+
+            while (valueEnd < end && (*valueEnd == ' ' || *valueEnd == '\\t')) {
+                valueEnd++;
+            }
+
+            // Reject trailing characters (including a second numeric component).
+            if (valueEnd != end) {
+                return false;
+            }
+
+            *val = (int)parsedValue;
+            return true;
+        }
+
+        if (lineEnd == NULL) {
+            break;
+        }
+
+        line = lineEnd + 1;
+        if (*lineEnd == '\\r' && *line == '\\n') {
+            line++;
+        }
     }
 
-    // Locate the start of the value
-    char* valst = strstr(attribute, ":");
-    if (!valst) {
-        return false;
-    }
-
-    // Read the integer up to the newline at the end of the SDP attribute
-    *val = strtol(valst + 1, NULL, 0);
-
-    return true;
+    return false;
 }
 
 // Perform RTSP Handshake with the streaming server machine as part of the connection process
