@@ -98,7 +98,7 @@ bool LiGetCaptureTimingInfo(PCAPTURE_TIMING_INFO info) {
         return false;
     }
 
-    do {
+    for (;;) {
         sequenceBefore = atomic_load_explicit(&CaptureTimingStateSequence, memory_order_acquire);
         if (sequenceBefore & 1) {
             continue;
@@ -110,7 +110,10 @@ bool LiGetCaptureTimingInfo(PCAPTURE_TIMING_INFO info) {
         clockRttUs = atomic_load_explicit(&CaptureTimingClockRttUs, memory_order_relaxed);
         sampleTimeUs = atomic_load_explicit(&CaptureTimingLastSampleTimeUs, memory_order_relaxed);
         sequenceAfter = atomic_load_explicit(&CaptureTimingStateSequence, memory_order_acquire);
-    } while (sequenceBefore != sequenceAfter || (sequenceAfter & 1));
+        if (sequenceBefore == sequenceAfter && !(sequenceAfter & 1)) {
+            break;
+        }
+    }
 
     nowUs = PltGetMicroseconds();
     info->supported = supported;
