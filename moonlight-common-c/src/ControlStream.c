@@ -1048,9 +1048,9 @@ static void sendCaptureTimingRequest(void) {
     // Invalidate a stale synchronization estimate even if the host stops replying.
     PltLockMutex(&captureTimingMutex);
     {
-        uint64_t lastSampleTimeUs = atomic_load_explicit(&CaptureTimingLastSampleTimeUs, memory_order_relaxed);
-        if (lastSampleTimeUs == 0 || sendTimeUs < lastSampleTimeUs ||
-                sendTimeUs - lastSampleTimeUs > CAPTURE_TIMING_SAMPLE_WINDOW_US) {
+        CAPTURE_TIMING_INFO syncInfo;
+        LiGetCaptureTimingInfo(&syncInfo);
+        if (!syncInfo.synchronized) {
             LiResetCaptureTimingSyncState();
             memset(captureTimingSamples, 0, sizeof(captureTimingSamples));
         }
