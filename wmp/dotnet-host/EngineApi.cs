@@ -68,6 +68,18 @@ namespace MoonlightWmpHost
         // Layout mirrors wmp/service/src/wmp_esplus_abi.h. Function pointers are
         // opaque: managed code only asks the native probe to inspect them.
         [StructLayout(LayoutKind.Sequential)]
+        internal struct CaptureTimingInfo
+        {
+            public int StructSize;
+            public uint Supported;
+            public uint Synchronized;
+            public uint SampleCount;
+            public ulong MinLatencyUs;
+            public ulong MaxLatencyUs;
+            public ulong AverageLatencyUs;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         internal struct EsplusApi
         {
             public IntPtr Library;
@@ -165,6 +177,9 @@ namespace MoonlightWmpHost
         internal delegate int GetStreamInfoFn(ref StreamInfo info);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        internal delegate int GetCaptureTimingInfoFn(ref CaptureTimingInfo info);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate int GetEncryptionStatusFn();
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -242,6 +257,7 @@ namespace MoonlightWmpHost
         internal readonly TakeOpusSoftwareDecodeAverageUsFn TakeOpusSoftwareDecodeAverageUs;
         internal readonly GetStatsFn GetStats;
         internal readonly GetStreamInfoFn GetStreamInfo;
+        internal readonly GetCaptureTimingInfoFn GetCaptureTimingInfo;
         internal readonly GetEncryptionStatusFn GetEncryptionStatus;
         internal readonly SetPerformanceStatsEnabledFn SetPerformanceStatsEnabled;
         internal readonly SetConnectionWarningsEnabledFn SetConnectionWarningsEnabled;
@@ -303,6 +319,8 @@ namespace MoonlightWmpHost
                 resolve, "ml_engine_take_opus_software_decode_average_us");
             GetStats = Bind<GetStatsFn>(resolve, "ml_engine_get_stats");
             GetStreamInfo = Bind<GetStreamInfoFn>(resolve, "ml_engine_get_stream_info");
+            GetCaptureTimingInfo = Bind<GetCaptureTimingInfoFn>(
+                resolve, "ml_engine_get_capture_timing_info");
             GetEncryptionStatus = Bind<GetEncryptionStatusFn>(
                 resolve, "ml_engine_get_encryption_status");
             SetPerformanceStatsEnabled = Bind<SetPerformanceStatsEnabledFn>(
