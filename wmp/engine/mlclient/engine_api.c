@@ -220,6 +220,10 @@ static int start_connection(int game_mode) {
   __atomic_store_n(&esplus_stats.host_latency_window_count, 0, __ATOMIC_RELAXED);
   __atomic_store_n(&esplus_stats.host_latency_window_min, UINT32_MAX, __ATOMIC_RELAXED);
   __atomic_store_n(&esplus_stats.host_latency_window_max, 0, __ATOMIC_RELAXED);
+  __atomic_store_n(&esplus_stats.capture_timing_window_total_us, 0, __ATOMIC_RELAXED);
+  __atomic_store_n(&esplus_stats.capture_timing_window_count, 0, __ATOMIC_RELAXED);
+  __atomic_store_n(&esplus_stats.capture_timing_window_min_us, UINT64_MAX, __ATOMIC_RELAXED);
+  __atomic_store_n(&esplus_stats.capture_timing_window_max_us, 0, __ATOMIC_RELAXED);
   AudEsplus_SetDolbyPassthroughEnabled(g_audio_enabled && g_dolby_passthrough_enabled);
   esplus_set_audio_enabled(g_audio_enabled);
   DECODER_RENDERER_CALLBACKS dr; VidEsplus_FillCallbacks(&dr);
@@ -576,6 +580,29 @@ int ml_engine_get_stream_info(ml_engine_stream_info *out) {
   g_stream_info_last_reassembly_us = reassembly_us;
   g_stream_info_last_decode_us = decode_us;
   g_stream_info_last_render_us = render_us;
+  return 0;
+}
+
+int ml_engine_get_capture_timing_info(ml_engine_capture_timing_info *out) {
+  CAPTURE_TIMING_INFO timing = {0};
+  uint64_t total_us, min_us, max_us;
+  uint32_t count;
+  if (!out || out->struct_size < (int32_t)sizeof(*out)) return GS_INVALID;
+  out->supported = out->synchronized = out->sample_count = 0;
+  out->min_latency_us = out->max_latency_us = out->average_latency_us = 0;
+  if (!LiGetCaptureTimingInfo(&timing) || !timing.supported) return 0;
+  out->supported = 1;
+  out->synchronized = timing.synchronized ? 1u : 0u;
+  total_us = __atomic_exchange_n(&esplus_stats.capture_timing_window_total_us, 0, __ATOMIC_RELAXED);
+  count = __atomic_exchange_n(&esplus_stats.capture_timing_window_count, 0, __ATOMIC_RELAXED);
+  min_us = __atomic_exchange_n(&esplus_stats.capture_timing_window_min_us, UINT64_MAX, __ATOMIC_RELAXED);
+  max_us = __atomic_exchange_n(&esplus_stats.capture_timing_window_max_us, 0, __ATOMIC_RELAXED);
+  if (count != 0 && min_us != UINT64_MAX) {
+    out->sample_count = count;
+    out->min_latency_us = min_us;
+    out->max_latency_us = max_us;
+    out->average_latency_us = total_us / count;
+  }
   return 0;
 }
 
