@@ -37,9 +37,94 @@ SS_PING AudioPingPayload;
 SS_PING VideoPingPayload;
 uint32_t ControlConnectData;
 uint32_t SunshineFeatureFlags;
-bool CaptureTimingSupported;
+atomic_bool CaptureTimingSupported;
+atomic_bool CaptureTimingClockValid;
+atomic_uint_fast64_t CaptureTimingLastSampleTimeUs;
+atomic_uint_fast64_t CaptureTimingStateSequence;
 atomic_int_fast64_t CaptureTimingClockOffsetUs;
 atomic_uint_fast64_t CaptureTimingClockRttUs;
+
+// Capture-timing snapshot writers are serialized by connection lifecycle or the ControlStream mutex.
+static void beginCaptureTimingStateUpdate(void) {
+    atomic_fetch_add_explicit(&CaptureTimingStateSequence, 1, memory_order_acq_rel);
+}
+
+static void endCaptureTimingStateUpdate(void) {
+    atomic_fetch_add_explicit(&CaptureTimingStateSequence, 1, memory_order_release);
+}
+
+void LiSetCaptureTimingSupported(bool supported) {
+    beginCaptureTimingStateUpdate();
+    atomic_store_explicit(&CaptureTimingSupported, supported, memory_order_relaxed);
+    if (!supported) {
+        atomic_store_explicit(&CaptureTimingClockValid, false, memory_order_relaxed);
+        atomic_store_explicit(&CaptureTimingLastSampleTimeUs, 0, memory_order_relaxed);
+        atomic_store_explicit(&CaptureTimingClockOffsetUs, 0, memory_order_relaxed);
+        atomic_store_explicit(&CaptureTimingClockRttUs, 0, memory_order_relaxed);
+    }
+    endCaptureTimingStateUpdate();
+}
+
+void LiResetCaptureTimingSyncState(void) {
+    beginCaptureTimingStateUpdate();
+    atomic_store_explicit(&CaptureTimingClockValid, false, memory_order_relaxed);
+    atomic_store_explicit(&CaptureTimingLastSampleTimeUs, 0, memory_order_relaxed);
+    atomic_store_explicit(&CaptureTimingClockOffsetUs, 0, memory_order_relaxed);
+    atomic_store_explicit(&CaptureTimingClockRttUs, 0, memory_order_relaxed);
+    endCaptureTimingStateUpdate();
+}
+
+void LiUpdateCaptureTimingSyncState(bool valid, int64_t clockOffsetUs,
+                                    uint64_t clockRttUs, uint64_t sampleTimeUs) {
+    beginCaptureTimingStateUpdate();
+    atomic_store_explicit(&CaptureTimingClockOffsetUs, valid ? clockOffsetUs : 0, memory_order_relaxed);
+    atomic_store_explicit(&CaptureTimingClockRttUs, valid ? clockRttUs : 0, memory_order_relaxed);
+    atomic_store_explicit(&CaptureTimingLastSampleTimeUs, valid ? sampleTimeUs : 0, memory_order_relaxed);
+    atomic_store_explicit(&CaptureTimingClockValid, valid, memory_order_relaxed);
+    endCaptureTimingStateUpdate();
+}
+
+bool LiGetCaptureTimingInfo(PCAPTURE_TIMING_INFO info) {
+    uint64_t sequenceBefore;
+    uint64_t sequenceAfter;
+    uint64_t sampleTimeUs;
+    uint64_t nowUs;
+    bool supported;
+    bool valid;
+    int64_t clockOffsetUs;
+    uint64_t clockRttUs;
+
+    if (info == NULL) {
+        return false;
+    }
+
+    do {
+        sequenceBefore = atomic_load_explicit(&CaptureTimingStateSequence, memory_order_acquire);
+        if (sequenceBefore & 1) {
+            continue;
+        }
+
+        supported = atomic_load_explicit(&CaptureTimingSupported, memory_order_relaxed);
+        valid = atomic_load_explicit(&CaptureTimingClockValid, memory_order_relaxed);
+        clockOffsetUs = atomic_load_explicit(&CaptureTimingClockOffsetUs, memory_order_relaxed);
+        clockRttUs = atomic_load_explicit(&CaptureTimingClockRttUs, memory_order_relaxed);
+        sampleTimeUs = atomic_load_explicit(&CaptureTimingLastSampleTimeUs, memory_order_relaxed);
+        sequenceAfter = atomic_load_explicit(&CaptureTimingStateSequence, memory_order_acquire);
+    } while (sequenceBefore != sequenceAfter || (sequenceAfter & 1));
+
+    nowUs = PltGetMicroseconds();
+    info->supported = supported;
+    info->sampleAgeUs = (sampleTimeUs != 0 && nowUs >= sampleTimeUs) ? nowUs - sampleTimeUs : 0;
+    info->synchronized = supported && valid && sampleTimeUs != 0 &&
+                        nowUs >= sampleTimeUs && info->sampleAgeUs <= CAPTURE_TIMING_SYNC_VALIDITY_US;
+    info->clockOffsetUs = info->synchronized ? clockOffsetUs : 0;
+    info->clockRttUs = info->synchronized ? clockRttUs : 0;
+    if (!supported) {
+        info->sampleAgeUs = 0;
+    }
+
+    return supported;
+}
 uint32_t EncryptionFeaturesSupported;
 uint32_t EncryptionFeaturesRequested;
 uint32_t EncryptionFeaturesEnabled;
