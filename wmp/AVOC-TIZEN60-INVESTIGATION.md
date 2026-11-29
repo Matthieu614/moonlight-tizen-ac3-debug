@@ -608,11 +608,7 @@ This section records the working environment and the commands to use for future 
 
 ### Working directory and available artifacts
 
-The operator's AVOC analysis workspace is:
-
-```sh
-cd /home/fidoboy/tizen
-```
+Run the following commands from the directory containing the extracted AVOC library:
 
 The workspace has included these relevant files (confirm they still exist before relying on them):
 
@@ -627,7 +623,7 @@ For every new investigation, first establish which exact library is being examin
 Recommended initial capture:
 
 ```sh
-cd /home/fidoboy/tizen
+cd <directory-containing-libavoc.so>
 file libavoc.so
 readelf -h libavoc.so
 sha256sum libavoc.so
