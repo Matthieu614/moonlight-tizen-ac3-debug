@@ -1382,10 +1382,6 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
             g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
           g_Instance->m_PerformanceStatsSnapshot = snapshot;
           g_Instance->m_PerformanceStatsSnapshotPending = true;
-          ClLogMessage("Performance statistics snapshot queued: interval=%u ms, received=%u, decoded=%u, rendered=%u, generation=%u\n",
-            snapshot.intervalMs, snapshot.activeWindow.receivedFrames,
-            snapshot.activeWindow.decodedFrames, snapshot.activeWindow.renderedFrames,
-            snapshot.generation);
           g_Instance->m_PerformanceStatsChanged.notify_one();
         }
       }
@@ -1740,11 +1736,6 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
       instance->m_PerformanceStatsSnapshotPending = false;
     }
 
-    ClLogMessage("Performance statistics worker received snapshot: interval=%u ms, received=%u, decoded=%u, rendered=%u, generation=%u\n",
-      snapshot.intervalMs, snapshot.activeWindow.receivedFrames,
-      snapshot.activeWindow.decodedFrames, snapshot.activeWindow.renderedFrames,
-      snapshot.generation);
-
     auto snapshotIsCurrent = [&]() {
       return instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed) &&
         instance->m_PerformanceStatsGeneration.load(std::memory_order_relaxed) ==
@@ -1852,9 +1843,6 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
       if (!postIfCurrent(std::string("StatsSnapshotMsg: ") +
           (hasStatisticsValues ? "1" : "0"))) continue;
     }
-    ClLogMessage("Performance statistics messages queued for JavaScript: values=%d, captureSamples=%u, rtt=%u\n",
-      hasStatisticsValues ? 1 : 0, stats.framesWithCaptureTimingLatency, stats.lastRtt);
-
     AddVideoStats(snapshot.activeWindow, m_GlobalVideoStats);
   }
 }
