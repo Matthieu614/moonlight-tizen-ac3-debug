@@ -409,8 +409,9 @@ static void ar_decodePlay(char *data, int len)
             LiReportVideoRendererError();
             return;
         }
-        __atomic_store_n(&esplus_stats.audio_transcode_latency_us,
-            opus_eac3_transcoder_average_latency_us(), __ATOMIC_RELAXED);
+        if (__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
+            __atomic_store_n(&esplus_stats.audio_transcode_latency_us,
+                opus_eac3_transcoder_average_latency_us(), __ATOMIC_RELAXED);
         for (i = 0; i < encoded_count; ++i) {
             memset(&packet, 0, sizeof(packet));
             packet.type = WMP_ESPLUS_STREAM_AUDIO;
