@@ -434,12 +434,12 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
     m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
     m_PerformanceStatsSnapshotPending = false;
   }
-  LiSetPerformanceStatsEnabled(false);
   StopPerformanceStatsThread();
   if (m_StopThread != 0) {
     pthread_join(m_StopThread, NULL);
     m_StopThread = 0;
   }
+  LiSetPerformanceStatsEnabled(false);
   m_ConnectionCancelled = false;
   m_SourceClosed = false;
 
