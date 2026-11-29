@@ -1288,7 +1288,7 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
 
   // Measure pacing duration only when it will be used by the statistics overlay.
   uint32_t pacingStart = 0;
-  if (collectPerformanceStats) {
+  if (collectPerformanceStats && g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
     pacingStart = LiGetMillis();
   }
 
@@ -1318,7 +1318,7 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     }
   }
 
-  if (collectPerformanceStats) {
+  if (collectPerformanceStats && g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
     // Measure total pacer time based on calculated pacing duration.
     const uint32_t pacingEnd = LiGetMillis();
     m_ActiveWndVideoStats.totalPacerTime += pacingEnd - pacingStart;
@@ -1327,7 +1327,7 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
   // Update the timestamp of the last packet append
   s_lastTime = now;
 
-  if (collectPerformanceStats) {
+  if (collectPerformanceStats && g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
     // Track the total number of bytes received by the decoding unit.
     total_bytes += decodeUnit->fullLength;
 
@@ -1453,7 +1453,7 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     }
   }
 
-  if (collectPerformanceStats) {
+  if (collectPerformanceStats && g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
     // Accumulate host processing latency only for the statistics overlay.
     if (decodeUnit->frameHostProcessingLatency != 0) {
       if (m_ActiveWndVideoStats.minHostProcessingLatency != 0) {
@@ -1501,7 +1501,7 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     g_Instance->m_VideoSessionId.load() // session identifier
   };
 
-  if (collectPerformanceStats) {
+  if (collectPerformanceStats && g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
     // Track time spent reassembling and decoding this frame.
     m_ActiveWndVideoStats.totalReassemblyTime +=
       (uint32_t)MAX(0, (int32_t)((decodeUnit->enqueueTimeUs - decodeUnit->receiveTimeUs) / 1000));
@@ -1512,14 +1512,14 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
 
   // Attempt to append the packet to the video track for rendering.
   uint32_t beforeRender = 0;
-  if (collectPerformanceStats) {
+  if (collectPerformanceStats && g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
     beforeRender = LiGetMillis();
   }
 
   if (g_Instance->m_VideoTrack.AppendPacket(pkt)) {
     // Increment packet timestamp for next frame.
     s_pktPts += s_frameDuration;
-    if (collectPerformanceStats) {
+    if (collectPerformanceStats && g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
       const uint32_t afterRender = LiGetMillis();
       m_ActiveWndVideoStats.totalRenderTime += afterRender - beforeRender;
       m_ActiveWndVideoStats.renderedFrames++;
