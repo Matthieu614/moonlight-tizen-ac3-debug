@@ -1781,6 +1781,7 @@ void MoonlightInstance::TogglePerformanceStats() {
   // Toggle the performance stats flag atomically; the video callback reads it on another thread.
   const bool enabled = !m_PerformanceStatsEnabled.load(std::memory_order_relaxed);
   m_PerformanceStatsEnabled.store(enabled, std::memory_order_relaxed);
+  LiSetCaptureTimingStatsEnabled(enabled);
 
   // Show an empty overlay immediately when enabled. Fresh measurements arrive on the next stats tick.
   if (enabled) {
