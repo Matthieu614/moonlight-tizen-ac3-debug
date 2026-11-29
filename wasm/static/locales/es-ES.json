@@ -693,5 +693,7 @@
   "Ambilight synchronizes the colors of the on-screen image with LED strips. Before enabling it, make sure you have a WLED device configured with an IP address on the same network as your TV.": "Ambilight sincroniza los colores de la imagen en pantalla con las tiras LED. Antes de activarlo, asegúrate de tener configurado un dispositivo WLED con una dirección IP en la misma red que el televisor.",
   "Moonlight could not initialize its streaming credentials or HTTP connection.": "Moonlight no pudo inicializar las credenciales de streaming ni la conexión HTTP.",
   "Moonlight could not prepare the streaming interface.": "Moonlight no pudo preparar la interfaz de streaming.",
-  "Moonlight could not start the selected app.": "Moonlight no pudo iniciar la aplicación seleccionada."
+  "Moonlight could not start the selected app.": "Moonlight no pudo iniciar la aplicación seleccionada.",
+  "Host-to-client arrival latency (ms)": "Latencia de llegada del anfitrión al cliente (ms)",
+  "Waiting for clock synchronization": "Esperando la sincronización del reloj"
 }
