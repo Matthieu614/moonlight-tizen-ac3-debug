@@ -1193,6 +1193,7 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     m_LastFrameNumber = 0;
     total_bytes = 0;
     g_Instance->m_AudioBytesReceived.store(0, std::memory_order_relaxed);
+    g_Instance->m_AudioBytesOutput.store(0, std::memory_order_relaxed);
     std::fill(s_StatString.begin(), s_StatString.end(), '\0');
     s_AudioFecStatsBaselineValid = false;
     UpdateAudioFecWindowStats();
