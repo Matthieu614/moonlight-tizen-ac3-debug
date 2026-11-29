@@ -249,6 +249,16 @@ vm.runInNewContext(source, {
   assert.strictEqual(runningServiceContexts.length, 2,
     'the previous WMP process and supervisor must be confirmed stopped before relaunch');
 
+  // Input forwarding must never launch WMP outside an accepted stream session.
+  const launchesBeforeIdleInput = launchedAppIds.length;
+  await window.ESPlusPlayerTransport.sendMouseMove(5, 5);
+  await window.ESPlusPlayerTransport.sendKey(65, 3, 0);
+  assert.strictEqual(launchedAppIds.length, launchesBeforeIdleInput,
+    'control input outside an accepted WMP session must not launch the service or supervisor');
+  assert.strictEqual(pendingMessages.filter(message =>
+    message.command === 'mouse_move' || message.command === 'input_key').length, 0,
+    'control input outside an accepted WMP session must be discarded');
+
   const status = await window.ESPlusPlayerTransport.prepare();
   assert.strictEqual(status.service, 'ready');
   assert.strictEqual(status.engine, 'libmlengine');
@@ -262,6 +272,51 @@ vm.runInNewContext(source, {
   assert.deepStrictEqual(pendingMessages.slice(0, 2).map(message => message.command),
     ['ping', 'get_status'],
     'preflight must verify readiness and status without sending playback/session commands');
+
+  const killedBeforeFirstStream = killedServiceContexts.length;
+  const start = await window.ESPlusPlayerTransport.startStream({
+    host: '192.168.0.10',
+    w: 1920,
+    h: 1080,
+    fps: 60,
+    bitrate: 20000,
+    rikey: '00112233445566778899aabbccddeeff',
+    rikeyid: 1234,
+    appVer: '1.0',
+    gfeVer: '3.0',
+    rtspUrl: 'rtsp://host/session',
+    codecMode: 1,
+    audioEnabled: false,
+    disableWarnings: true,
+    mouseEmulation: true,
+    mouseEmulationStick: 'right',
+    selectHoldStreamMenu: true,
+    audioConfig: '51Surround',
+    opticalOutputEnabled: true,
+    videoCodec: 'H264',
+    hdr: false,
+    fullRange: false
+  });
+  assert.strictEqual(start.payload.accepted, true);
+  assert.strictEqual(killedServiceContexts.length, killedBeforeFirstStream,
+    'start_session must reuse the WMP service prepared before host negotiation, without restarting its process');
+  const startMessage = pendingMessages[pendingMessages.length - 1];
+  assert.strictEqual(startMessage.command, 'start_session');
+  assert.strictEqual(startMessage.arg_host, '192.168.0.10');
+  assert.strictEqual(startMessage.arg_rikey, '00112233445566778899aabbccddeeff');
+  assert.strictEqual(startMessage.arg_videoCodec, 'H264');
+  assert.strictEqual(startMessage.arg_audioEnabled, 'false');
+  assert.strictEqual(startMessage.arg_disableWarnings, 'true',
+    'the native service must receive the saved connection-warning preference');
+  assert.strictEqual(startMessage.arg_debugMode, 'true',
+    'Debug Mode must be forwarded to the native service for Common C diagnostic gating');
+  assert.strictEqual(startMessage.arg_opticalOutputEnabled, 'true');
+  assert.strictEqual(startMessage.arg_mouseEmulation, 'true',
+    'the native transport must receive the mouse emulation preference');
+  assert.strictEqual(startMessage.arg_mouseEmulationStick, undefined,
+    'the selected mouse stick must remain a WebApp-side setting, not extend the native service protocol');
+  assert.strictEqual(startMessage.arg_selectHoldStreamMenu, 'true',
+    'the native transport must receive the Select long-press preference');
 
   // Gamepad analog samples must be coalesced across the MessagePort bridge,
   // while digital button transitions must bypass the analog-rate limiter.
@@ -320,50 +375,7 @@ vm.runInNewContext(source, {
   assert.strictEqual(gamepadStateMessages().length, 3,
     'an immediate button update must cancel the stale queued analog sample');
 
-  const killedBeforeFirstStream = killedServiceContexts.length;
-  const start = await window.ESPlusPlayerTransport.startStream({
-    host: '192.168.0.10',
-    w: 1920,
-    h: 1080,
-    fps: 60,
-    bitrate: 20000,
-    rikey: '00112233445566778899aabbccddeeff',
-    rikeyid: 1234,
-    appVer: '1.0',
-    gfeVer: '3.0',
-    rtspUrl: 'rtsp://host/session',
-    codecMode: 1,
-    audioEnabled: false,
-    disableWarnings: true,
-    mouseEmulation: true,
-    mouseEmulationStick: 'right',
-    selectHoldStreamMenu: true,
-    audioConfig: '51Surround',
-    opticalOutputEnabled: true,
-    videoCodec: 'H264',
-    hdr: false,
-    fullRange: false
-  });
-  assert.strictEqual(start.payload.accepted, true);
-  assert.strictEqual(killedServiceContexts.length, killedBeforeFirstStream,
-    'start_session must reuse the WMP service prepared before host negotiation, without restarting its process');
-  const startMessage = pendingMessages[pendingMessages.length - 1];
-  assert.strictEqual(startMessage.command, 'start_session');
-  assert.strictEqual(startMessage.arg_host, '192.168.0.10');
-  assert.strictEqual(startMessage.arg_rikey, '00112233445566778899aabbccddeeff');
-  assert.strictEqual(startMessage.arg_videoCodec, 'H264');
-  assert.strictEqual(startMessage.arg_audioEnabled, 'false');
-  assert.strictEqual(startMessage.arg_disableWarnings, 'true',
-    'the native service must receive the saved connection-warning preference');
-  assert.strictEqual(startMessage.arg_debugMode, 'true',
-    'Debug Mode must be forwarded to the native service for Common C diagnostic gating');
-  assert.strictEqual(startMessage.arg_opticalOutputEnabled, 'true');
-  assert.strictEqual(startMessage.arg_mouseEmulation, 'true',
-    'the native transport must receive the mouse emulation preference');
-  assert.strictEqual(startMessage.arg_mouseEmulationStick, undefined,
-    'the selected mouse stick must remain a WebApp-side setting, not extend the native service protocol');
-  assert.strictEqual(startMessage.arg_selectHoldStreamMenu, 'true',
-    'the native transport must receive the Select long-press preference');
+
 
   const nativeNeutralButtons = Array(16).fill(0);
 
@@ -555,7 +567,7 @@ vm.runInNewContext(source, {
     .map(message => message.command);
   assert.deepStrictEqual(
     foregroundCommands,
-    ['ping', 'get_status', 'ping', 'start_session', 'ping', 'start_session', 'stop_session', 'toggle_stats'],
+    ['ping', 'get_status', 'start_session', 'ping', 'start_session', 'stop_session', 'toggle_stats'],
     'foreground transport requests must retain their order independently of passive diagnostic polling'
   );
   assert.ok(pendingMessages.some(message => message.command === 'get_new_logs'),
