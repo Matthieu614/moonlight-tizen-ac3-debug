@@ -6521,12 +6521,6 @@ function renderStreamEncryptionStatus(status, targetIds) {
     var textNode = element.firstChild;
     if (textNode && textNode.nodeType === 3 && element.childNodes.length === 1) {
       if (textNode.nodeValue !== value) textNode.nodeValue = value;
-    } else if (!textNode) {
-      // The main transition label is empty in the static page markup. Allocate
-      // its text node once; subsequent status updates only change nodeValue.
-      element.appendChild(document.createTextNode(value));
-    } else if (element.textContent !== value) {
-      element.textContent = value;
     }
   }
 
