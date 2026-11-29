@@ -78,7 +78,7 @@ MoonlightInstance::MoonlightInstance()
 MoonlightInstance::~MoonlightInstance() {
   m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
   m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
-  LiSetCaptureTimingStatsEnabled(false);
+  LiSetPerformanceStatsEnabled(false);
   StopPerformanceStatsThread();
   m_Dispatcher.stop();
 }
@@ -170,7 +170,7 @@ void MoonlightInstance::OnConnectionStopped(uint32_t error) {
   // Stop overlay-only collection before the connection teardown worker begins.
   m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
   m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
-  LiSetCaptureTimingStatsEnabled(false);
+  LiSetPerformanceStatsEnabled(false);
   StopPerformanceStatsThread();
 
   // Not running anymore
@@ -373,7 +373,7 @@ void* MoonlightInstance::ConnectionThreadFunc(void* context) {
   if (err != 0) {
     me->m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
     me->m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
-    LiSetCaptureTimingStatsEnabled(false);
+    LiSetPerformanceStatsEnabled(false);
     me->StopPerformanceStatsThread();
 
     // A failed media setup may leave the source attached. Clean it up before
@@ -614,10 +614,10 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
   m_PerformanceStatsEnabled.store(performanceStats, std::memory_order_relaxed);
   // Preserve the initial overlay request until ControlStream is initialized.
-  LiSetCaptureTimingStatsEnabled(performanceStats);
+  LiSetPerformanceStatsEnabled(performanceStats);
   if (performanceStats && !StartPerformanceStatsThread()) {
     m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
-    LiSetCaptureTimingStatsEnabled(false);
+    LiSetPerformanceStatsEnabled(false);
     PostToJs("Performance statistics worker could not be started");
     PostToJs("NoStatMsg: ");
   }
