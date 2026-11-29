@@ -25,6 +25,7 @@ namespace MoonlightWmpHost
         // Ensures an in-flight overlay sampling pass completes before a hide
         // transition is published to the WebApp.
         private static readonly object StatsCollectionGate = new object();
+        private static readonly object StatsToggleGate = new object();
         private static readonly AutoResetEvent StatsStateChanged = new AutoResetEvent(false);
         // Native libgamestream HTTP state is process-global. Serialize HTTP
         // operations, while allowing cancel_request to interrupt an active call.
@@ -1147,20 +1148,50 @@ namespace MoonlightWmpHost
         private static void ToggleStats(string appId, string remotePort, string id)
         {
             bool enabled;
-            lock (StatsCollectionGate)
+            lock (StatsToggleGate)
             {
-                lock (Gate)
-                {
-                    _statsEnabled = !_statsEnabled;
-                enabled = _statsEnabled;
-                _statsSnapshotPending = enabled;
-                StatsStateChanged.Set();
-                if (_engine != null) _engine.SetPerformanceStatsEnabled(enabled ? 1 : 0);
+                lock (Gate) enabled = !_statsEnabled;
 
-                // Publish the authoritative state before any data event. The client uses
-                // it to reject statistics that belong to an earlier visibility state.
-                Event(appId, remotePort, "StatsStateMsg: " + (enabled ? "1" : "0"), null);
-                    Event(appId, remotePort, enabled ? "StatMsg: " : "NoStatMsg: ", null);
+                if (enabled)
+                {
+                    // Keep the worker out until the enabled state and its initial
+                    // notification have been published in order.
+                    lock (StatsCollectionGate)
+                    {
+                        lock (Gate)
+                        {
+                            _statsEnabled = true;
+                            _statsSnapshotPending = true;
+                            StatsStateChanged.Set();
+                            if (_engine != null) _engine.SetPerformanceStatsEnabled(1);
+
+                            Event(appId, remotePort, "StatsStateMsg: 1", null);
+                            Event(appId, remotePort, "StatMsg: ", null);
+                        }
+                    }
+                }
+                else
+                {
+                    // Publish the disabled flag immediately. The sampling loop and
+                    // every event sender check it before doing further overlay work.
+                    lock (Gate)
+                    {
+                        _statsEnabled = false;
+                        _statsSnapshotPending = false;
+                        StatsStateChanged.Set();
+                    }
+                    if (_engine != null) _engine.SetPerformanceStatsEnabled(0);
+
+                    // Drain any sampling pass that was already in progress before
+                    // publishing the hide transition to the WebApp.
+                    lock (StatsCollectionGate)
+                    {
+                        lock (Gate)
+                        {
+                            Event(appId, remotePort, "StatsStateMsg: 0", null);
+                            Event(appId, remotePort, "NoStatMsg: ", null);
+                        }
+                    }
                 }
             }
             Respond(appId, remotePort, id, "ok",
