@@ -6517,13 +6517,27 @@ function renderStreamEncryptionStatus(status, targetIds) {
     message = t('Using an unencrypted connection');
   }
 
+  function updateStableText(element, value) {
+    var textNode = element.firstChild;
+    if (textNode && textNode.nodeType === 3 && element.childNodes.length === 1) {
+      if (textNode.nodeValue !== value) textNode.nodeValue = value;
+    } else if (!textNode) {
+      // The main transition label is empty in the static page markup. Allocate
+      // its text node once; subsequent status updates only change nodeValue.
+      element.appendChild(document.createTextNode(value));
+    } else if (element.textContent !== value) {
+      element.textContent = value;
+    }
+  }
+
   statusTargets.forEach(function(target) {
-    target.status.className = target.className + ' ' + statusClass;
-    target.icon.textContent = iconName;
-    target.message.textContent = message;
+    var nextClassName = target.className + ' ' + statusClass;
+    if (target.status.className !== nextClassName) target.status.className = nextClassName;
+    updateStableText(target.icon, iconName);
+    updateStableText(target.message, message);
 
     if (target.status.id === 'performanceStatsEncryptionStatus') {
-      target.status.style.display = 'flex';
+      if (target.status.style.display !== 'flex') target.status.style.display = 'flex';
       return;
     }
 
