@@ -1285,7 +1285,7 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
   setPerformanceStatsPill('harddec', hardware);
   setPerformanceStatsPill('softdec', !hardware && (software || audioLine.indexOf('Audio stream:') === 0));
 
-  var lines = String(text || '').split('\n').filter(function(line) { return line.length > 0; });
+  var lines = String(text || '').split('\n');
   var rows = elements.textRows;
   for (var i = 0; i < rows.length; i++) {
     var slot = rows[i];
@@ -2429,7 +2429,7 @@ function handleMessage(msg) {
     window._slowOpusDecoderActive = msg.replace('SlowOpusDecoderStatus: ', '').trim() === '1';
     var slowOpusIndicator = document.querySelector('#performance-stats .performance-stats-slow-opus');
     if (slowOpusIndicator) {
-      slowOpusIndicator.style.display = window._slowOpusDecoderActive ? 'table' : 'none';
+      setPerformanceStatsElementDisplay(slowOpusIndicator, window._slowOpusDecoderActive ? 'table' : 'none');
     }
   } else if (msg.indexOf('SlowOpusDecoderLearned: ') === 0) {
     var slowOpusLearned = msg.replace('SlowOpusDecoderLearned: ', '').trim();
@@ -2466,7 +2466,8 @@ function handleMessage(msg) {
         ? { statsText: sourceStatsText }
         : null;
     }
-    statsOverlay.style.background = getPerformanceStatsOverlayBackground();
+    var statsBackground = getPerformanceStatsOverlayBackground();
+    if (statsOverlay.style.background !== statsBackground) statsOverlay.style.background = statsBackground;
 
     if (overlayWasVisible) {
       var statsElements = ensurePerformanceStatsOverlayElements();
