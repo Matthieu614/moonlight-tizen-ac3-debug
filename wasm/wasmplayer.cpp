@@ -947,17 +947,6 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       }
     }
   }
-  // Publish the definitive EMSS Slow Opus state before the first statistics
-  // snapshot. The frontend uses this one-shot status to freeze the overlay layout.
-  const bool slowOpusDecoderActive =
-    g_Instance->m_AudioBackend == AudioBackend::Emss &&
-    !LiIsAc3AudioNegotiated() &&
-    !LiIsEac3AudioNegotiated() &&
-    !g_Instance->m_OpusToDolbyTranscode.load() &&
-    !g_Instance->m_OpusPassthrough.load();
-  g_Instance->m_SlowOpusDecoderActive.store(
-    slowOpusDecoderActive, std::memory_order_relaxed);
-
   {
     const char *mimetype = "video/mp4"; // MIME-type: Video MP4 Container
     std::string h264MimeType;
@@ -1791,10 +1780,20 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
       CAPTURE_TIMING_INFO captureTimingInfo = {};
       const bool captureTimingSupported =
         LiGetCaptureTimingInfo(&captureTimingInfo) && captureTimingInfo.supported;
+      // This state is only needed by the overlay. Resolve it on the first
+      // requested snapshot rather than doing overlay-only work during setup.
+      const bool slowOpusDecoderActive =
+        instance->m_AudioBackend == AudioBackend::Emss &&
+        !LiIsAc3AudioNegotiated() &&
+        !LiIsEac3AudioNegotiated() &&
+        !instance->m_OpusToDolbyTranscode.load() &&
+        !instance->m_OpusPassthrough.load();
+      instance->m_SlowOpusDecoderActive.store(
+        slowOpusDecoderActive, std::memory_order_relaxed);
       const std::string sessionInfoMessage =
         std::string("StatsSessionInfoMsg: ") +
         (captureTimingSupported ? "1" : "0") + "|" +
-        (instance->m_SlowOpusDecoderActive.load(std::memory_order_relaxed) ? "1\n" : "0\n") +
+        (slowOpusDecoderActive ? "1\n" : "0\n") +
         sessionInfo;
       if (!postIfCurrent(sessionInfoMessage)) continue;
       instance->m_PerformanceStatsSessionInfoSent.store(true, std::memory_order_relaxed);
