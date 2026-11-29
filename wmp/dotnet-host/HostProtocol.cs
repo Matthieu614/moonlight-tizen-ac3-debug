@@ -1798,9 +1798,6 @@ namespace MoonlightWmpHost
                         lastAudioCodec = audioCodec;
                     }
 
-                    EngineApi.Stats stats = new EngineApi.Stats();
-                    stats.StructSize = Marshal.SizeOf(typeof(EngineApi.Stats));
-                    int statsResult = !videoReady ? _engine.GetStats(ref stats) : -1;
                     if (!videoReady && _engine.VideoReady() != 0)
                     {
                         if (!NotifySupervisorStartupReady())
@@ -1813,8 +1810,7 @@ namespace MoonlightWmpHost
                             break;
                         }
                         videoReady = true;
-                        Log.Info("WMP ESPlus playback clock advanced after video start; submitted=" +
-                            (statsResult == 0 ? stats.Submitted.ToString(CultureInfo.InvariantCulture) : "unknown"));
+                        Log.Info("WMP ESPlus playback clock advanced after video start");
 
                         // Publish the profile only after the native decoder has accepted video.
                         // VideoHdrActive is latched from the actual decode-unit HDR state; the
