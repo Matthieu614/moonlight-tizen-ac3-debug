@@ -698,5 +698,6 @@
   "Moonlight could not start the selected app.": "Moonlight no pudo iniciar la aplicación seleccionada.",
   "Waiting for clock synchronization": "Esperando la sincronización del reloj",
   "Host-client latency": "Latencia host-cliente",
-  "Host-client latency:": "Latencia host-cliente:"
+  "Host-client latency:": "Latencia host-cliente:",
+  "Memory usage: %1$s": "Memoria utilizada: %1$s"
 }
