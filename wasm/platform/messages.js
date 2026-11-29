@@ -1206,24 +1206,26 @@ function drawCaptureTimingLatencyGraph(elements, width) {
 
   var canvas = elements.captureCanvas;
   var waiting = elements.captureWaiting;
-  if (performanceStatsCaptureTimingSupported === null) return;
-  if (performanceStatsCaptureTimingSupported !== true) {
-    if (performanceStatsCaptureTimingPresentationState !== 'unsupported') {
+  if (performanceStatsCaptureTimingPresentationState === 'unsupported') return;
+  if (performanceStatsCaptureTimingPresentationState === 'waiting') {
+    if (!Number.isFinite(performanceStatsCaptureTimingLatest)) return;
+    setPerformanceStatsElementDisplay(waiting, 'none');
+    setPerformanceStatsElementDisplay(canvas, 'block');
+    performanceStatsCaptureTimingPresentationState = 'ready';
+  } else if (performanceStatsCaptureTimingPresentationState === null) {
+    if (performanceStatsCaptureTimingSupported === null) return;
+    if (performanceStatsCaptureTimingSupported !== true) {
       setPerformanceStatsElementDisplay(canvas, 'none');
       setPerformanceStatsElementDisplay(waiting, 'none');
       performanceStatsCaptureTimingPresentationState = 'unsupported';
+      return;
     }
-    return;
-  }
-  if (!Number.isFinite(performanceStatsCaptureTimingLatest)) {
-    if (performanceStatsCaptureTimingPresentationState !== 'waiting') {
+    if (!Number.isFinite(performanceStatsCaptureTimingLatest)) {
       setPerformanceStatsElementDisplay(canvas, 'none');
       setPerformanceStatsElementDisplay(waiting, 'flex');
       performanceStatsCaptureTimingPresentationState = 'waiting';
+      return;
     }
-    return;
-  }
-  if (performanceStatsCaptureTimingPresentationState !== 'ready') {
     setPerformanceStatsElementDisplay(waiting, 'none');
     setPerformanceStatsElementDisplay(canvas, 'block');
     performanceStatsCaptureTimingPresentationState = 'ready';
