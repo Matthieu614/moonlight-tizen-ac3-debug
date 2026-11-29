@@ -1208,29 +1208,24 @@
   function sendInput(command, payload) {
     if (!command || !payload || typeof payload !== 'object') return Promise.resolve(false);
 
-    // MessagePort is synchronous once both trusted ports are open. Do not add
-    // a Promise continuation to every keyboard, mouse or gamepad sample.
-    if (remotePort && localPort) {
-      try {
-        return sendInputNow(command, payload);
-      } catch (error) {
-        debugLog('native input forwarding failed', {
-          command: command,
-          error: errorDetails(error)
-        });
-        return false;
-      }
-    }
+    // Input forwarding is not a service lifecycle entry point. Only an
+    // accepted WMP stream session may send controls; never call connect() here,
+    // because connect() can launch both the service and its supervisor.
+    if (!startSessionAccepted || nativeTerminationEventSeen) return Promise.resolve(false);
 
-    return connect().then(function() {
+    // A missing MessagePort is a transport failure, not permission to restart
+    // WMP. Session preparation/startup owns process creation and recovery.
+    if (!remotePort || !localPort) return Promise.resolve(false);
+
+    try {
       return sendInputNow(command, payload);
-    }).catch(function(error) {
+    } catch (error) {
       debugLog('native input forwarding failed', {
         command: command,
         error: errorDetails(error)
       });
       return false;
-    });
+    }
   }
 
   function sendKey(keyCode, keyAction, modifiers) {
@@ -2075,6 +2070,10 @@
     toggleStats: function() { return request('toggle_stats'); },
     probeEsplus: function() { return request('probe_esplus'); },
     startStream: function(parameters) {
+      // A new stream request must not inherit input permission from an older
+      // session while native startup is still in progress.
+      startSessionAccepted = false;
+      nativeTerminationEventSeen = false;
       var requestParameters = {};
       if (mouseEmulationActive) setMouseEmulationActive(false);
       if (mouseEmulationTimer !== null) {
@@ -2103,10 +2102,14 @@
       return request('start_session', requestParameters);
     },
     stopStream: function() {
+      // Close the input gate before the asynchronous native stop request.
+      startSessionAccepted = false;
       resetGamepadShortcutState();
       return request('stop_session');
     },
     releaseSession: function() {
+      // A released session must never accept further control input.
+      startSessionAccepted = false;
       return request('release_session');
     },
     waitForTermination: function(timeoutMs) {
