@@ -2296,7 +2296,8 @@ function handleMessage(msg) {
     if (streamTerminationTransitionActive) return;
     setPerformanceStatsPill('emss', window._activeStreamingEngine === 'EMSS');
     setPerformanceStatsPill('wmp', window._activeStreamingEngine === 'ESPLUSPLAYER');
-    setPerformanceStatsPill('game', window._activeStreamingEngine === 'EMSS' && window._requestedGameMode === true);
+    window._confirmedGameMode = window._activeStreamingEngine === 'EMSS' && window._requestedGameMode === true;
+    setPerformanceStatsPill('game', window._confirmedGameMode);
     // Connection Established is the definitive frontend session boundary for
     // the requested Game Mode state. A later explicit status event, if present,
     // is accepted only before the presentation is frozen.
@@ -2488,6 +2489,7 @@ function handleMessage(msg) {
       });
     }
   } else if (msg.indexOf('GameModeStatus: ') === 0) {
+    if (performanceStatsPresentationInitialized) return;
     window._confirmedGameMode = msg.replace('GameModeStatus: ', '').trim() === '1';
     performanceStatsGameModeStatusReady = true;
     setPerformanceStatsPill('game', window._confirmedGameMode);
@@ -2495,6 +2497,7 @@ function handleMessage(msg) {
       handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
     }
   } else if (msg.indexOf('SlowOpusDecoderStatus: ') === 0) {
+    if (performanceStatsSlowOpusStatusReady) return;
     window._slowOpusDecoderActive = msg.replace('SlowOpusDecoderStatus: ', '').trim() === '1';
     performanceStatsSlowOpusStatusReady = true;
     var slowOpusIndicator = document.querySelector('#performance-stats .performance-stats-slow-opus');
