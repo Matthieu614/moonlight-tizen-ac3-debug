@@ -1863,26 +1863,25 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
 }
 
 void MoonlightInstance::TogglePerformanceStats() {
-  // Finish any in-flight worker calculations before changing visibility state.
-  // This keeps overlay-only work from continuing after the hide transition.
-  std::lock_guard<std::mutex> workerLock(m_PerformanceStatsWorkerMutex);
-  // Serialize visibility transitions with statistics message delivery.
-  bool enabled;
-  {
-    std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
-    std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
-    enabled = !m_PerformanceStatsEnabled.load(std::memory_order_relaxed);
-    m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
-    m_PerformanceStatsEnabled.store(enabled, std::memory_order_relaxed);
-    if (!enabled) {
-      m_PerformanceStatsSnapshotPending = false;
-      s_PerformanceStatsCollecting.store(false, std::memory_order_relaxed);
-    }
-  }
-  LiSetPerformanceStatsEnabled(enabled);
-  PostToJs(std::string("StatsStateMsg: ") + (enabled ? "1" : "0"));
+  // Keep concurrent UI toggles ordered, but publish a hide request before
+  // waiting for an in-flight statistics worker pass to drain.
+  std::lock_guard<std::mutex> toggleLock(m_PerformanceStatsToggleMutex);
+  const bool enabled = !m_PerformanceStatsEnabled.load(std::memory_order_relaxed);
 
   if (enabled) {
+    // Enabling is serialized with the worker so an older snapshot cannot run
+    // concurrently with the new collection generation.
+    std::lock_guard<std::mutex> workerLock(m_PerformanceStatsWorkerMutex);
+    {
+      std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
+      std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
+      m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+      m_PerformanceStatsEnabled.store(true, std::memory_order_relaxed);
+      m_PerformanceStatsSnapshotPending = false;
+    }
+    LiSetPerformanceStatsEnabled(true);
+    PostToJs("StatsStateMsg: 1");
+
     if (!StartPerformanceStatsThread()) {
       {
         std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
@@ -1893,24 +1892,36 @@ void MoonlightInstance::TogglePerformanceStats() {
         s_PerformanceStatsCollecting.store(false, std::memory_order_relaxed);
       }
       LiSetPerformanceStatsEnabled(false);
-      PostToJs(std::string("StatsStateMsg: 0"));
-      PostToJs(std::string("NoStatMsg: "));
+      PostToJs("StatsStateMsg: 0");
+      PostToJs("NoStatMsg: ");
       ClLogMessage("Unable to start the performance statistics worker\n");
+      m_PerformanceStatsChanged.notify_all();
       return;
     }
-  } else {
-    std::lock_guard<std::mutex> lock(m_PerformanceStatsMutex);
+
+    m_PerformanceStatsChanged.notify_all();
+    PostToJs("StatMsg: ");
+    return;
+  }
+
+  // Disable collection first. The worker's generation checks now prevent any
+  // further calculations from being published; then wait for its current pass
+  // to finish before telling the UI that the overlay is hidden.
+  {
+    std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
+    std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
+    m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+    m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
     m_PerformanceStatsSnapshotPending = false;
+    s_PerformanceStatsCollecting.store(false, std::memory_order_relaxed);
   }
-
+  LiSetPerformanceStatsEnabled(false);
+  {
+    std::lock_guard<std::mutex> workerLock(m_PerformanceStatsWorkerMutex);
+  }
   m_PerformanceStatsChanged.notify_all();
-
-  // Only the visibility transition itself is sent synchronously.
-  if (enabled) {
-    PostToJs(std::string("StatMsg: "));
-  } else {
-    PostToJs(std::string("NoStatMsg: "));
-  }
+  PostToJs("StatsStateMsg: 0");
+  PostToJs("NoStatMsg: ");
 }
 
 bool MoonlightInstance::WaitFor(std::condition_variable* variable, std::function<bool()> condition, std::chrono::milliseconds timeout) {
