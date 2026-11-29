@@ -249,16 +249,6 @@ vm.runInNewContext(source, {
   assert.strictEqual(runningServiceContexts.length, 2,
     'the previous WMP process and supervisor must be confirmed stopped before relaunch');
 
-  // Input forwarding must never launch WMP outside an accepted stream session.
-  const launchesBeforeIdleInput = launchedAppIds.length;
-  await window.ESPlusPlayerTransport.sendMouseMove(5, 5);
-  await window.ESPlusPlayerTransport.sendKey(65, 3, 0);
-  assert.strictEqual(launchedAppIds.length, launchesBeforeIdleInput,
-    'control input outside an accepted WMP session must not launch the service or supervisor');
-  assert.strictEqual(pendingMessages.filter(message =>
-    message.command === 'mouse_move' || message.command === 'input_key').length, 0,
-    'control input outside an accepted WMP session must be discarded');
-
   const status = await window.ESPlusPlayerTransport.prepare();
   assert.strictEqual(status.service, 'ready');
   assert.strictEqual(status.engine, 'libmlengine');
@@ -272,6 +262,18 @@ vm.runInNewContext(source, {
   assert.deepStrictEqual(pendingMessages.slice(0, 2).map(message => message.command),
     ['ping', 'get_status'],
     'preflight must verify readiness and status without sending playback/session commands');
+
+  // Input forwarding depends on the available service channel, not on
+  // stream-session state. The service is already running after preflight.
+  const launchesBeforePreSessionInput = launchedAppIds.length;
+  const inputMessagesBeforePreSessionInput = pendingMessages.length;
+  assert.strictEqual(await window.ESPlusPlayerTransport.sendMouseMove(5, 5), true);
+  assert.strictEqual(await window.ESPlusPlayerTransport.sendKey(65, 3, 0), true);
+  assert.strictEqual(launchedAppIds.length, launchesBeforePreSessionInput,
+    'sending controls before stream acceptance must not make a lifecycle decision or launch processes');
+  assert.deepStrictEqual(pendingMessages.slice(inputMessagesBeforePreSessionInput).map(message => message.command),
+    ['mouse_move', 'input_key'],
+    'controls must be forwarded whenever the service channel is available, regardless of session state');
 
   const killedBeforeFirstStream = killedServiceContexts.length;
   const start = await window.ESPlusPlayerTransport.startStream({
@@ -563,7 +565,7 @@ vm.runInNewContext(source, {
     entry[1] === 'ml_log_cb video registration callback ENTER'),
     'Independent native diagnostic markers must be forwarded to the debug log');
   const foregroundCommands = pendingMessages
-    .filter(message => !['gamepad_arrival', 'gamepad_state', 'mouse_move', 'mouse_button', 'mouse_scroll', 'get_new_logs'].includes(message.command))
+    .filter(message => !['gamepad_arrival', 'gamepad_state', 'mouse_move', 'mouse_button', 'mouse_scroll', 'input_key', 'get_new_logs'].includes(message.command))
     .map(message => message.command);
   assert.deepStrictEqual(
     foregroundCommands,
@@ -632,6 +634,11 @@ vm.runInNewContext(source, {
   window.ESPlusPlayerTransport.close();
   assert.strictEqual(listenerRemoved, true);
   assert.strictEqual(statusListenerRemoved, true, 'closing the transport must remove the Tizen app status listener');
+  const launchesBeforeUnavailableInput = launchedAppIds.length;
+  assert.strictEqual(await window.ESPlusPlayerTransport.sendMouseMove(8, 8), false);
+  assert.strictEqual(await window.ESPlusPlayerTransport.sendKey(66, 3, 0), false);
+  assert.strictEqual(launchedAppIds.length, launchesBeforeUnavailableInput,
+    'input sent without an available service channel must fail without attempting to relaunch WMP');
   const debugEntryCount = debugEntries.length;
 
   // Diagnostic output must be completely suppressed outside Debug builds.
