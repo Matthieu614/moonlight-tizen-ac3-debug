@@ -371,6 +371,10 @@ var performanceStatsPendingSnapshot = null;
 var performanceStatsFirstRevealAt = 0;
 var performanceStatsRevealTimer = null;
 var performanceStatsOverlayElements = null;
+var performanceStatsOverlayCanvasWidth = null;
+var performanceStatsOverlayBackground = null;
+var performanceStatsCaptureTimingPresentationState = null;
+var performanceStatsCaptureTimingRowVisible = false;
 var performanceStatsPresentationInitialized = false;
 var performanceStatsFirstRevealCompleted = false;
 var performanceStatsOverlayVisible = false;
@@ -386,10 +390,12 @@ if (window._performanceStatsOverlayOpacity == null) {
 }
 
 function getPerformanceStatsOverlayBackground() {
+  if (performanceStatsOverlayBackground !== null) return performanceStatsOverlayBackground;
   var opacity = Number(window._performanceStatsOverlayOpacity);
   if (!Number.isFinite(opacity)) opacity = 70;
   opacity = Math.max(0, Math.min(100, opacity));
-  return 'rgba(0, 0, 0, ' + (opacity / 100) + ')';
+  performanceStatsOverlayBackground = 'rgba(0, 0, 0, ' + (opacity / 100) + ')';
+  return performanceStatsOverlayBackground;
 }
 
 const PERFORMANCE_STATS_GRAPH_SECONDS = 60;
@@ -415,6 +421,9 @@ function resetPerformanceStatsGraph() {
   performanceStatsHostLatencyLatest = null;
   performanceStatsCaptureTimingSupported = null;
   performanceStatsCaptureTimingLatest = null;
+  performanceStatsCaptureTimingPresentationState = null;
+  performanceStatsCaptureTimingRowVisible = false;
+  performanceStatsOverlayCanvasWidth = null;
   performanceStatsPendingFirstReveal = false;
   performanceStatsInitialSnapshotReady = false;
   performanceStatsSnapshotComplete = false;
@@ -445,6 +454,7 @@ function hidePerformanceStatsForStreamTermination() {
   performanceStatsPresentationInitialized = false;
   performanceStatsFirstRevealCompleted = false;
   performanceStatsOverlayVisible = false;
+  performanceStatsOverlayBackground = null;
   performanceStatsNetworkLookupStarted = false;
   performanceStatsNetworkStatusReady = false;
   performanceStatsGameModeStatusReady = false;
@@ -784,10 +794,12 @@ function resetPerformanceStatsOverlayElementsCache() {
   performanceStatsOverlayElements = null;
 }
 function getPerformanceStatsOverlayCanvasWidth(elements) {
+  if (Number.isFinite(performanceStatsOverlayCanvasWidth)) return performanceStatsOverlayCanvasWidth;
   var style = window.getComputedStyle ? window.getComputedStyle(elements.container) : null;
   var padding = style ? (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0) : 0;
   var available = Math.round(elements.container.clientWidth - padding);
-  return Math.max(1, available || elements.container.clientWidth || 300);
+  performanceStatsOverlayCanvasWidth = Math.max(1, available || elements.container.clientWidth || 300);
+  return performanceStatsOverlayCanvasWidth;
 }
 
 function getPerformanceStatsGraphColor(sample) {
@@ -936,7 +948,7 @@ function parsePerformanceStatsGraphSample(message) {
 
   // Audio FEC fields are optional and remain unavailable when not supplied.
   var captureTimingSupported = values.length >= 11 && values[6] === 1;
-  if (values.length >= 11) {
+  if (values.length >= 11 && performanceStatsCaptureTimingSupported === null) {
     performanceStatsCaptureTimingSupported = captureTimingSupported;
   }
 
@@ -1194,18 +1206,28 @@ function drawCaptureTimingLatencyGraph(elements, width) {
 
   var canvas = elements.captureCanvas;
   var waiting = elements.captureWaiting;
+  if (performanceStatsCaptureTimingSupported === null) return;
   if (performanceStatsCaptureTimingSupported !== true) {
-    setPerformanceStatsElementDisplay(canvas, 'none');
-    setPerformanceStatsElementDisplay(waiting, 'none');
+    if (performanceStatsCaptureTimingPresentationState !== 'unsupported') {
+      setPerformanceStatsElementDisplay(canvas, 'none');
+      setPerformanceStatsElementDisplay(waiting, 'none');
+      performanceStatsCaptureTimingPresentationState = 'unsupported';
+    }
     return;
   }
   if (!Number.isFinite(performanceStatsCaptureTimingLatest)) {
-    setPerformanceStatsElementDisplay(canvas, 'none');
-    setPerformanceStatsElementDisplay(waiting, 'flex');
+    if (performanceStatsCaptureTimingPresentationState !== 'waiting') {
+      setPerformanceStatsElementDisplay(canvas, 'none');
+      setPerformanceStatsElementDisplay(waiting, 'flex');
+      performanceStatsCaptureTimingPresentationState = 'waiting';
+    }
     return;
   }
-  setPerformanceStatsElementDisplay(waiting, 'none');
-  setPerformanceStatsElementDisplay(canvas, 'block');
+  if (performanceStatsCaptureTimingPresentationState !== 'ready') {
+    setPerformanceStatsElementDisplay(waiting, 'none');
+    setPerformanceStatsElementDisplay(canvas, 'block');
+    performanceStatsCaptureTimingPresentationState = 'ready';
+  }
 
   // Canvas intrinsic dimensions must never feed back into the overlay's layout width.
   width = Number.isFinite(width) ? width : getPerformanceStatsOverlayCanvasWidth(elements);
@@ -1282,11 +1304,16 @@ function drawCaptureTimingLatencyGraph(elements, width) {
 function updatePerformanceStatsCaptureTimingRow(textElement) {
   var elements = performanceStatsOverlayElements;
   if (!elements || (textElement && elements.text !== textElement)) return;
-  var supported = performanceStatsCaptureTimingSupported === true &&
-    Number.isFinite(performanceStatsCaptureTimingLatest);
-  setPerformanceStatsElementDisplay(elements.captureTimingRow, supported ? '' : 'none');
-  if (supported) setPerformanceStatsTextNode(elements.captureTimingValueText,
-    String(Math.round(performanceStatsCaptureTimingLatest)) + ' ms');
+  if (!performanceStatsCaptureTimingRowVisible &&
+      performanceStatsCaptureTimingSupported === true &&
+      Number.isFinite(performanceStatsCaptureTimingLatest)) {
+    setPerformanceStatsElementDisplay(elements.captureTimingRow, '');
+    performanceStatsCaptureTimingRowVisible = true;
+  }
+  if (performanceStatsCaptureTimingRowVisible) {
+    setPerformanceStatsTextNode(elements.captureTimingValueText,
+      String(Math.round(performanceStatsCaptureTimingLatest)) + ' ms');
+  }
 }
 
 // Render into preallocated rows. Periodic messages update existing text nodes,
