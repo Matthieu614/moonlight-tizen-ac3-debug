@@ -19,7 +19,7 @@ namespace MoonlightWmpHost
         private const string ControlPortName = "MoonlightWmpControl";
         private const string SupervisorAppId = "MoonLightS.WmpSupervisor";
         private const string SupervisorControlPortName = "MoonlightWmpSupervisorControl";
-        private const int StartupTimeoutSeconds = 30;
+        private const int StartupTimeoutSeconds = 15;
 
         private static readonly object Gate = new object();
         // Native libgamestream HTTP state is process-global. Serialize HTTP
