@@ -694,7 +694,7 @@
   "Moonlight could not initialize its streaming credentials or HTTP connection.": "Moonlight no pudo inicializar las credenciales de streaming ni la conexión HTTP.",
   "Moonlight could not prepare the streaming interface.": "Moonlight no pudo preparar la interfaz de streaming.",
   "Moonlight could not start the selected app.": "Moonlight no pudo iniciar la aplicación seleccionada.",
-  "Host-to-client arrival latency (ms)": "Latencia de llegada del anfitrión al cliente (ms)",
   "Waiting for clock synchronization": "Esperando la sincronización del reloj",
-  "Host-to-client arrival latency:": "Latencia de llegada del anfitrión al cliente:"
+  "Host-client latency": "Latencia host-cliente",
+  "Host-client latency:": "Latencia host-cliente:"
 }
