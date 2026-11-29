@@ -75,8 +75,56 @@ MoonlightInstance::MoonlightInstance()
       m_Dispatcher.start();
     }
 
-MoonlightInstance::~MoonlightInstance() { 
+MoonlightInstance::~MoonlightInstance() {
+  StopPerformanceStatsThread();
   m_Dispatcher.stop();
+}
+
+bool MoonlightInstance::StartPerformanceStatsThread() {
+  std::lock_guard<std::mutex> lock(m_PerformanceStatsMutex);
+  if (m_PerformanceStatsThreadStarted) {
+    return true;
+  }
+
+  m_PerformanceStatsThreadStop = false;
+  m_PerformanceStatsSnapshotPending = false;
+  const int result = pthread_create(&m_PerformanceStatsThread, NULL,
+    MoonlightInstance::PerformanceStatsThreadFunc, this);
+  if (result != 0) {
+    m_PerformanceStatsThread = 0;
+    return false;
+  }
+
+  m_PerformanceStatsThreadStarted = true;
+  return true;
+}
+
+void MoonlightInstance::StopPerformanceStatsThread() {
+  pthread_t thread = 0;
+  {
+    std::lock_guard<std::mutex> lock(m_PerformanceStatsMutex);
+    if (!m_PerformanceStatsThreadStarted) {
+      m_PerformanceStatsSnapshotPending = false;
+      m_PerformanceStatsThreadStop = false;
+      return;
+    }
+    m_PerformanceStatsThreadStop = true;
+    m_PerformanceStatsSnapshotPending = false;
+    thread = m_PerformanceStatsThread;
+    m_PerformanceStatsChanged.notify_all();
+  }
+
+  if (!pthread_equal(pthread_self(), thread)) {
+    pthread_join(thread, NULL);
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(m_PerformanceStatsMutex);
+    m_PerformanceStatsThreadStarted = false;
+    m_PerformanceStatsThreadStop = false;
+    m_PerformanceStatsSnapshotPending = false;
+    m_PerformanceStatsThread = 0;
+  }
 }
 
 void MoonlightInstance::SetDolbyAudioOptions(const std::string& channelLayout, const std::string& decodingMode) {
@@ -118,7 +166,9 @@ std::string MoonlightInstance::GetNegotiatedAudioInfo() const {
 void MoonlightInstance::OnConnectionStopped(uint32_t error) {
   // Stop overlay-only collection before the connection teardown worker begins.
   m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+  m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
   LiSetCaptureTimingStatsEnabled(false);
+  StopPerformanceStatsThread();
 
   // Not running anymore
   m_Running = false;
@@ -355,6 +405,7 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   std::string videoCodec, bool hdrMode, bool fullRange, bool gameMode, bool disableWarnings, bool performanceStats,
   std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick) {
   
+  StopPerformanceStatsThread();
   if (m_StopThread != 0) {
     pthread_join(m_StopThread, NULL);
     m_StopThread = 0;
@@ -552,9 +603,15 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   m_FullRangeEnabled = fullRange;
   m_GameModeEnabled = gameMode;
   m_DisableWarningsEnabled = disableWarnings;
+  m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
   m_PerformanceStatsEnabled.store(performanceStats, std::memory_order_relaxed);
   // Preserve the initial overlay request until ControlStream is initialized.
   LiSetCaptureTimingStatsEnabled(performanceStats);
+  if (performanceStats && !StartPerformanceStatsThread()) {
+    m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+    LiSetCaptureTimingStatsEnabled(false);
+    PostToJs("Performance statistics worker could not be started");
+  }
 
   // Initialize the rendering surface before starting the connection
   if (InitializeRenderingSurface(m_StreamConfig.width, m_StreamConfig.height)) {
