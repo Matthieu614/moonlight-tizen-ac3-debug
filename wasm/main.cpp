@@ -357,10 +357,8 @@ void* MoonlightInstance::ConnectionThreadFunc(void* context) {
   MoonlightInstance::s_ArCallbacks.capabilities = CAPABILITY_DIRECT_SUBMIT;
   if (me->m_SlowOpusDecoderActive.load(std::memory_order_relaxed)) {
     MoonlightInstance::s_ArCallbacks.capabilities |= CAPABILITY_SLOW_OPUS_DECODER;
-    PostToJs("SlowOpusDecoderStatus: 1");
     PostToJs("Requesting 10 ms Opus packets because this TV previously rejected hardware Opus passthrough");
   } else {
-    PostToJs("SlowOpusDecoderStatus: 0");
   }
   // Handle setting of the audio renderer capabilities based on the selected audio backend
   if (me->m_AudioBackend == AudioBackend::WebAudio) { // Web Audio
