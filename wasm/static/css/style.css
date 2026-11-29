@@ -1864,8 +1864,9 @@ body[data-color-theme="black-orange"] #background-layer {
     position: absolute;
     top: 10px;
     left: 10px;
-    width: max-content;
-    max-width: none;
+    width: 560px;
+    max-width: calc(100vw - 20px);
+    box-sizing: border-box;
     padding: 20px;
     border-radius: 8px;
     font-size: 16px;
@@ -1875,17 +1876,15 @@ body[data-color-theme="black-orange"] #background-layer {
 }
 
 #performance-stats .performance-stats-pills {
-    /* Give the pill row an explicit max-content width. As a block-level flex
-       item, its full width participates in the overlay's intrinsic sizing, so
-       the panel expands around the row instead of letting it invade the padding. */
+    /* The overlay width is fixed for the session; indicators wrap inside it. */
     display: flex;
-    flex: 0 0 auto;
-    flex-wrap: nowrap;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: flex-start;
     margin: 0 0 7px;
-    width: max-content;
-    max-width: none;
+    width: 100%;
+    max-width: 100%;
 }
 #performance-stats .performance-stats-pill {
     display: inline-block;
@@ -1955,17 +1954,23 @@ body[data-color-theme="black-orange"] #background-layer {
 
 #performance-stats .performance-stats-label {
     color: #aaaaaa;
-    flex: 0 0 auto;
+    flex: 0 1 45%;
+    min-width: 0;
     margin-right: 2ch;
     text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 #performance-stats .performance-stats-value {
-    flex: 1 1 auto;
+    flex: 1 1 55%;
     min-width: 0;
+    max-width: 55%;
     text-align: right;
-    white-space: normal;
-    overflow-wrap: break-word;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 #performance-stats .performance-stats-audio-fec--normal .performance-stats-value { color: #fff; }
