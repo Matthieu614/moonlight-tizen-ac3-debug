@@ -76,8 +76,12 @@ MoonlightInstance::MoonlightInstance()
     }
 
 MoonlightInstance::~MoonlightInstance() {
-  m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
-  m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+  {
+    std::lock_guard<std::mutex> lock(m_PerformanceStatsMutex);
+    m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+    m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+    m_PerformanceStatsSnapshotPending = false;
+  }
   LiSetPerformanceStatsEnabled(false);
   StopPerformanceStatsThread();
   m_Dispatcher.stop();
@@ -168,8 +172,12 @@ std::string MoonlightInstance::GetNegotiatedAudioInfo() const {
 
 void MoonlightInstance::OnConnectionStopped(uint32_t error) {
   // Stop overlay-only collection before the connection teardown worker begins.
-  m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
-  m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+  {
+    std::lock_guard<std::mutex> lock(m_PerformanceStatsMutex);
+    m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+    m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+    m_PerformanceStatsSnapshotPending = false;
+  }
   LiSetPerformanceStatsEnabled(false);
   StopPerformanceStatsThread();
 
@@ -371,8 +379,12 @@ void* MoonlightInstance::ConnectionThreadFunc(void* context) {
     &MoonlightInstance::s_DrCallbacks, &MoonlightInstance::s_ArCallbacks, NULL, 0, NULL, 0,
     me->m_AudioBackend != AudioBackend::Disabled);
   if (err != 0) {
-    me->m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
-    me->m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+    {
+      std::lock_guard<std::mutex> lock(me->m_PerformanceStatsMutex);
+      me->m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+      me->m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+      me->m_PerformanceStatsSnapshotPending = false;
+    }
     LiSetPerformanceStatsEnabled(false);
     me->StopPerformanceStatsThread();
 
@@ -611,12 +623,20 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   m_FullRangeEnabled = fullRange;
   m_GameModeEnabled = gameMode;
   m_DisableWarningsEnabled = disableWarnings;
-  m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
-  m_PerformanceStatsEnabled.store(performanceStats, std::memory_order_relaxed);
+  {
+    std::lock_guard<std::mutex> lock(m_PerformanceStatsMutex);
+    m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+    m_PerformanceStatsEnabled.store(performanceStats, std::memory_order_relaxed);
+    m_PerformanceStatsSnapshotPending = false;
+  }
   // Preserve the initial overlay request until ControlStream is initialized.
   LiSetPerformanceStatsEnabled(performanceStats);
   if (performanceStats && !StartPerformanceStatsThread()) {
-    m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+    {
+      std::lock_guard<std::mutex> lock(m_PerformanceStatsMutex);
+      m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+      m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+    }
     LiSetPerformanceStatsEnabled(false);
     PostToJs("Performance statistics worker could not be started");
     PostToJs("NoStatMsg: ");
