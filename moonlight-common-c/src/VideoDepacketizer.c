@@ -518,12 +518,17 @@ static void reassembleFrame(int frameNumber, bool frameIsLTR) {
             qdu->decodeUnit.fullLength = nalChainDataLength;
             qdu->decodeUnit.frameType = frameType;
             qdu->decodeUnit.frameNumber = frameNumber;
-            qdu->decodeUnit.frameHostProcessingLatency = frameHostProcessingLatency;
-            qdu->decodeUnit.receiveTimeUs = firstPacketReceiveTimeUs;
-            qdu->decodeUnit.hostCaptureTimeUs = firstPacketHostCaptureTimeUs;
+            const bool collectPerformanceStats = LiIsPerformanceStatsEnabled();
+            qdu->decodeUnit.frameHostProcessingLatency =
+                collectPerformanceStats ? frameHostProcessingLatency : 0;
+            qdu->decodeUnit.receiveTimeUs =
+                collectPerformanceStats ? firstPacketReceiveTimeUs : 0;
+            qdu->decodeUnit.hostCaptureTimeUs =
+                collectPerformanceStats ? firstPacketHostCaptureTimeUs : 0;
             qdu->decodeUnit.presentationTimeUs = firstPacketPresentationTime;
             qdu->decodeUnit.rtpTimestamp = firstPacketRtpTimestamp;
-            qdu->decodeUnit.enqueueTimeUs = PltGetMicroseconds();
+            qdu->decodeUnit.enqueueTimeUs =
+                collectPerformanceStats ? PltGetMicroseconds() : 0;
 
             // These might be wrong for a few frames during a transition between SDR and HDR,
             // but the effects shouldn't very noticable since that's an infrequent operation.
@@ -938,6 +943,7 @@ static void processRtpPayloadLocked(PNV_VIDEO_PACKET videoPacket, int length,
         // We're now decoding a frame
         decodingFrame = true;
         frameType = FRAME_TYPE_PFRAME;
+        frameHostProcessingLatency = 0;
         firstPacketReceiveTimeUs = receiveTimeUs;
 
         // Some versions of Sunshine don't send a valid PTS, so we will
@@ -1009,8 +1015,10 @@ static void processRtpPayloadLocked(PNV_VIDEO_PACKET videoPacket, int length,
         LC_ASSERT_VT(currentPos.length >= 3);
         if (IS_SUNSHINE() && currentPos.length >= 3) {
             BYTE_BUFFER bb;
-            BbInitializeWrappedBuffer(&bb, currentPos.data, currentPos.offset + 1, 2, BYTE_ORDER_LITTLE);
-            BbGet16(&bb, &frameHostProcessingLatency);
+            if (LiIsPerformanceStatsEnabled()) {
+                BbInitializeWrappedBuffer(&bb, currentPos.data, currentPos.offset + 1, 2, BYTE_ORDER_LITTLE);
+                BbGet16(&bb, &frameHostProcessingLatency);
+            }
         }
 
         // Codecs like H.264 and HEVC handle the FEC trailing zero padding just fine, but other
@@ -1093,7 +1101,9 @@ static void processRtpPayloadLocked(PNV_VIDEO_PACKET videoPacket, int length,
             BbInitializeWrappedBuffer(&bb, currentPos.data,
                                       currentPos.offset + shortFrameHeaderSize,
                                       captureTimestampSize, BYTE_ORDER_LITTLE);
-            BbGet64(&bb, &firstPacketHostCaptureTimeUs);
+            if (LiIsPerformanceStatsEnabled()) {
+                BbGet64(&bb, &firstPacketHostCaptureTimeUs);
+            }
 
             frameHeaderSize = shortFrameHeaderSize + captureTimestampSize;
         }
