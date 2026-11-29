@@ -1852,7 +1852,7 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
       if (!postIfCurrent(std::string("StatsSnapshotMsg: ") +
           (hasStatisticsValues ? "1" : "0"))) continue;
     }
-    ClLogMessage("Performance statistics messages queued for JavaScript: values=%d, captureSamples=%u, rtt=%u\\n",
+    ClLogMessage("Performance statistics messages queued for JavaScript: values=%d, captureSamples=%u, rtt=%u\n",
       hasStatisticsValues ? 1 : 0, stats.framesWithCaptureTimingLatency, stats.lastRtt);
 
     AddVideoStats(snapshot.activeWindow, m_GlobalVideoStats);
