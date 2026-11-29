@@ -1193,14 +1193,10 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     // Start with a clean measurement window when statistics are enabled mid-stream.
     memset(&m_ActiveWndVideoStats, 0, sizeof(m_ActiveWndVideoStats));
     memset(&m_LastWndVideoStats, 0, sizeof(m_LastWndVideoStats));
-    memset(&m_GlobalVideoStats, 0, sizeof(m_GlobalVideoStats));
     m_LastFrameNumber = 0;
     total_bytes = 0;
     g_Instance->m_AudioBytesReceived.store(0, std::memory_order_relaxed);
     g_Instance->m_AudioBytesOutput.store(0, std::memory_order_relaxed);
-    std::fill(s_StatString.begin(), s_StatString.end(), '\0');
-    s_AudioFecStatsBaselineValid = false;
-    UpdateAudioFecWindowStats();
     s_PerformanceStatsCollecting = true;
   } else if (!g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
     s_PerformanceStatsCollecting = false;
@@ -1369,88 +1365,28 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
         ? (static_cast<float>(audioBytesOutput) * 8.0f) / statsIntervalMs
         : 0.0f;
 
-      // Sample audio FEC counters on the same one-second tick as text and graph statistics.
-      UpdateAudioFecWindowStats();
-
-      VIDEO_STATS lastTwoWndStats = {};
-      lastTwoWndStats.receivedBitrate = statsIntervalMs > 0
-        ? (static_cast<double>(total_bytes) * 8.0) /
-          (static_cast<double>(statsIntervalMs) * 1000.0)
-        : 0.0;
-      AddVideoStats(m_LastWndVideoStats, lastTwoWndStats);
-      AddVideoStats(m_ActiveWndVideoStats, lastTwoWndStats);
-      lastTwoWndStats.receivedAudioBitrateKbps = audioBitrateKbps;
-      lastTwoWndStats.receivedAudioOutputBitrateKbps = audioOutputBitrateKbps;
-
-      // Formatting failures only leave the diagnostics buffer empty or partial.
-      // The formatter has no fatal assertions and never changes the video callback result.
-      FormatVideoStats(lastTwoWndStats, s_StatString.data(), static_cast<int>(s_StatString.size()));
-      PostToJsAsync(std::string("StatMsg: ") + s_StatString.data());
-
-      // Send host latency only when valid measurements are available.
-      if (lastTwoWndStats.framesWithHostProcessingLatency > 0) {
-        char hostLatencyMessage[128];
-        const int hostLatencyMessageLength = snprintf(
-          hostLatencyMessage, sizeof(hostLatencyMessage),
-          "HostLatencyMsg: %.1f,%.1f,%.1f",
-          (float)lastTwoWndStats.minHostProcessingLatency / 10,
-          (float)lastTwoWndStats.maxHostProcessingLatency / 10,
-          (float)lastTwoWndStats.totalHostProcessingLatency / 10 /
-            lastTwoWndStats.framesWithHostProcessingLatency
-        );
-        if (hostLatencyMessageLength > 0 &&
-            hostLatencyMessageLength < (int)sizeof(hostLatencyMessage)) {
-          PostToJsAsync(hostLatencyMessage);
+      // Transfer the completed measurement window to the statistics worker.
+      // The video callback only snapshots counters and resets its next window.
+      PerformanceStatsSnapshot snapshot{};
+      snapshot.previousWindow = m_LastWndVideoStats;
+      snapshot.activeWindow = m_ActiveWndVideoStats;
+      snapshot.intervalMs = statsIntervalMs;
+      snapshot.videoBytes = total_bytes;
+      snapshot.audioBytesReceived = audioBytesReceived;
+      snapshot.audioBytesOutput = audioBytesOutput;
+      snapshot.generation = g_Instance->m_PerformanceStatsGeneration.load(std::memory_order_relaxed);
+      {
+        std::lock_guard<std::mutex> lock(g_Instance->m_PerformanceStatsMutex);
+        if (!g_Instance->m_PerformanceStatsThreadStop &&
+            g_Instance->m_PerformanceStatsThreadStarted &&
+            g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
+          g_Instance->m_PerformanceStatsSnapshot = snapshot;
+          g_Instance->m_PerformanceStatsSnapshotPending = true;
+          g_Instance->m_PerformanceStatsChanged.notify_one();
         }
       }
 
-      // Send interval-only audio FEC activity and the optional capture-timing
-      // window beside each corresponding RTT sample.
-      CAPTURE_TIMING_INFO captureTimingInfo = {};
-      const bool captureTimingSupported =
-        LiGetCaptureTimingInfo(&captureTimingInfo) && captureTimingInfo.supported;
-      const uint64_t captureTimingAverageUs =
-        lastTwoWndStats.framesWithCaptureTimingLatency > 0
-          ? lastTwoWndStats.totalCaptureTimingLatencyUs /
-            lastTwoWndStats.framesWithCaptureTimingLatency
-          : 0;
-      char graphMessage[256];
-      const int graphMessageLength = snprintf(
-        graphMessage, sizeof(graphMessage),
-        "GraphMsg: %u,%u,%u,%u,%u,%u,%u,%u,%llu,%llu,%llu",
-        lastTwoWndStats.lastRtt,
-        lastTwoWndStats.lastRttVariance,
-        m_ActiveWndVideoStats.networkDroppedFrames,
-        s_AudioFecWindowStats.recoveredPackets,
-        s_AudioFecWindowStats.failedBlocks,
-        s_AudioFecWindowStats.outOfOrderPackets,
-        captureTimingSupported ? 1u : 0u,
-        lastTwoWndStats.framesWithCaptureTimingLatency,
-        static_cast<unsigned long long>(lastTwoWndStats.minCaptureTimingLatencyUs),
-        static_cast<unsigned long long>(lastTwoWndStats.maxCaptureTimingLatencyUs),
-        static_cast<unsigned long long>(captureTimingAverageUs)
-      );
-      if (graphMessageLength > 0 && graphMessageLength < (int)sizeof(graphMessage)) {
-        PostToJsAsync(graphMessage);
-      }
-
-      // Mark the end of this statistics snapshot. Optional audio and host-latency
-      // fields do not affect whether the snapshot contains usable measurements.
-      const bool hasStatisticsValues =
-        lastTwoWndStats.receivedFrames > 0 ||
-        lastTwoWndStats.decodedFrames > 0 ||
-        lastTwoWndStats.renderedFrames > 0 ||
-        lastTwoWndStats.totalFrames > 0 ||
-        lastTwoWndStats.networkDroppedFrames > 0 ||
-        lastTwoWndStats.lastRtt > 0 ||
-        lastTwoWndStats.framesWithHostProcessingLatency > 0 ||
-        lastTwoWndStats.framesWithCaptureTimingLatency > 0 ||
-        audioBytesReceived > 0;
-      PostToJsAsync(std::string("StatsSnapshotMsg: ") + (hasStatisticsValues ? "1" : "0"));
-
-      std::fill(s_StatString.begin(), s_StatString.end(), '\0');
       total_bytes = 0;
-      AddVideoStats(m_ActiveWndVideoStats, m_GlobalVideoStats);
       memcpy(&m_LastWndVideoStats, &m_ActiveWndVideoStats, sizeof(m_ActiveWndVideoStats));
       memset(&m_ActiveWndVideoStats, 0, sizeof(m_ActiveWndVideoStats));
       m_ActiveWndVideoStats.measurementStartTimestamp = LiGetMillis();
@@ -1778,6 +1714,126 @@ void MoonlightInstance::FormatVideoStats(VIDEO_STATS& stats, char* output, int l
       append("Average frame queue delay: -\n");
       append("Average renderer submit time: -\n");
     }
+  }
+}
+
+void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
+  MoonlightInstance* instance = static_cast<MoonlightInstance*>(context);
+  uint32_t lastGeneration = UINT32_MAX;
+
+  for (;;) {
+    PerformanceStatsSnapshot snapshot{};
+    {
+      std::unique_lock<std::mutex> lock(instance->m_PerformanceStatsMutex);
+      instance->m_PerformanceStatsChanged.wait(lock, [&]() {
+        return instance->m_PerformanceStatsThreadStop ||
+          instance->m_PerformanceStatsSnapshotPending;
+      });
+      if (instance->m_PerformanceStatsThreadStop) {
+        return nullptr;
+      }
+      snapshot = instance->m_PerformanceStatsSnapshot;
+      instance->m_PerformanceStatsSnapshotPending = false;
+    }
+
+    auto snapshotIsCurrent = [&]() {
+      return instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed) &&
+        instance->m_PerformanceStatsGeneration.load(std::memory_order_relaxed) ==
+          snapshot.generation;
+    };
+    if (!snapshotIsCurrent()) {
+      continue;
+    }
+
+    // Reset cumulative FEC baselines on each enable/disable transition.
+    if (lastGeneration != snapshot.generation) {
+      lastGeneration = snapshot.generation;
+      s_AudioFecStatsBaselineValid = false;
+      s_AudioFecWindowStats = {};
+      memset(&m_GlobalVideoStats, 0, sizeof(m_GlobalVideoStats));
+    }
+    UpdateAudioFecWindowStats();
+
+    VIDEO_STATS stats{};
+    stats.receivedBitrate = snapshot.intervalMs > 0
+      ? (static_cast<double>(snapshot.videoBytes) * 8.0) /
+        (static_cast<double>(snapshot.intervalMs) * 1000.0)
+      : 0.0;
+    AddVideoStats(snapshot.previousWindow, stats);
+    AddVideoStats(snapshot.activeWindow, stats);
+    stats.receivedAudioBitrateKbps = snapshot.intervalMs > 0
+      ? (static_cast<float>(snapshot.audioBytesReceived) * 8.0f) / snapshot.intervalMs
+      : 0.0f;
+    stats.receivedAudioOutputBitrateKbps = snapshot.intervalMs > 0
+      ? (static_cast<float>(snapshot.audioBytesOutput) * 8.0f) / snapshot.intervalMs
+      : 0.0f;
+
+    if (!snapshotIsCurrent()) continue;
+    std::fill(s_StatString.begin(), s_StatString.end(), '\0');
+    FormatVideoStats(stats, s_StatString.data(), static_cast<int>(s_StatString.size()));
+    if (!snapshotIsCurrent()) continue;
+    PostToJsAsync(std::string("StatMsg: ") + s_StatString.data());
+
+    if (stats.framesWithHostProcessingLatency > 0) {
+      char hostLatencyMessage[128];
+      const int hostLatencyMessageLength = snprintf(
+        hostLatencyMessage, sizeof(hostLatencyMessage),
+        "HostLatencyMsg: %.1f,%.1f,%.1f",
+        (float)stats.minHostProcessingLatency / 10,
+        (float)stats.maxHostProcessingLatency / 10,
+        (float)stats.totalHostProcessingLatency / 10 /
+          stats.framesWithHostProcessingLatency
+      );
+      if (snapshotIsCurrent() && hostLatencyMessageLength > 0 &&
+          hostLatencyMessageLength < (int)sizeof(hostLatencyMessage)) {
+        PostToJsAsync(hostLatencyMessage);
+      }
+    }
+
+    CAPTURE_TIMING_INFO captureTimingInfo = {};
+    const bool captureTimingSupported =
+      LiGetCaptureTimingInfo(&captureTimingInfo) && captureTimingInfo.supported;
+    const uint64_t captureTimingAverageUs =
+      stats.framesWithCaptureTimingLatency > 0
+        ? stats.totalCaptureTimingLatencyUs / stats.framesWithCaptureTimingLatency
+        : 0;
+    char graphMessage[256];
+    const int graphMessageLength = snprintf(
+      graphMessage, sizeof(graphMessage),
+      "GraphMsg: %u,%u,%u,%u,%u,%u,%u,%u,%llu,%llu,%llu",
+      stats.lastRtt,
+      stats.lastRttVariance,
+      snapshot.activeWindow.networkDroppedFrames,
+      s_AudioFecWindowStats.recoveredPackets,
+      s_AudioFecWindowStats.failedBlocks,
+      s_AudioFecWindowStats.outOfOrderPackets,
+      captureTimingSupported ? 1u : 0u,
+      stats.framesWithCaptureTimingLatency,
+      static_cast<unsigned long long>(stats.minCaptureTimingLatencyUs),
+      static_cast<unsigned long long>(stats.maxCaptureTimingLatencyUs),
+      static_cast<unsigned long long>(captureTimingAverageUs)
+    );
+    if (snapshotIsCurrent() && graphMessageLength > 0 &&
+        graphMessageLength < (int)sizeof(graphMessage)) {
+      PostToJsAsync(graphMessage);
+    }
+
+    const bool hasStatisticsValues =
+      stats.receivedFrames > 0 ||
+      stats.decodedFrames > 0 ||
+      stats.renderedFrames > 0 ||
+      stats.totalFrames > 0 ||
+      stats.networkDroppedFrames > 0 ||
+      stats.lastRtt > 0 ||
+      stats.framesWithHostProcessingLatency > 0 ||
+      stats.framesWithCaptureTimingLatency > 0 ||
+      snapshot.audioBytesReceived > 0;
+    if (snapshotIsCurrent()) {
+      PostToJsAsync(std::string("StatsSnapshotMsg: ") +
+        (hasStatisticsValues ? "1" : "0"));
+    }
+
+    AddVideoStats(snapshot.activeWindow, m_GlobalVideoStats);
   }
 }
 
