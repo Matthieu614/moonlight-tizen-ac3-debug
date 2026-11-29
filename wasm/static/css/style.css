@@ -1978,6 +1978,9 @@ body[data-color-theme="black-orange"] #background-layer {
 #performance-stats .performance-stats-audio-fec--critical .performance-stats-value { color: #ff4d4f; }
 
 #performance-stats .performance-stats-message {
+    max-width: 100%;
+    overflow: hidden;
+    overflow-wrap: anywhere;
     white-space: pre-wrap;
 }
 
