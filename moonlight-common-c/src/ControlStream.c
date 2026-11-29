@@ -1079,7 +1079,7 @@ static void sendCaptureTimingRequest(void) {
     }
     else {
         cancelCaptureTimingRequest(sendTimeUs);
-        Limelog("Capture timing: failed to send clock synchronization request\\n");
+        Limelog("Capture timing: failed to send clock synchronization request\n");
     }
     PltUnlockMutex(&captureTimingSendMutex);
 }
