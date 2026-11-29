@@ -77,7 +77,8 @@ MoonlightInstance::MoonlightInstance()
 
 MoonlightInstance::~MoonlightInstance() {
   {
-    std::lock_guard<std::mutex> lock(m_PerformanceStatsMutex);
+    std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
+    std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
     m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
     m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
     m_PerformanceStatsSnapshotPending = false;
@@ -380,7 +381,8 @@ void* MoonlightInstance::ConnectionThreadFunc(void* context) {
     me->m_AudioBackend != AudioBackend::Disabled);
   if (err != 0) {
     {
-      std::lock_guard<std::mutex> lock(me->m_PerformanceStatsMutex);
+      std::lock_guard<std::mutex> dispatchLock(me->m_PerformanceStatsDispatchMutex);
+      std::lock_guard<std::mutex> stateLock(me->m_PerformanceStatsMutex);
       me->m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
       me->m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
       me->m_PerformanceStatsSnapshotPending = false;
@@ -624,7 +626,8 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   m_GameModeEnabled = gameMode;
   m_DisableWarningsEnabled = disableWarnings;
   {
-    std::lock_guard<std::mutex> lock(m_PerformanceStatsMutex);
+    std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
+    std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
     m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
     m_PerformanceStatsEnabled.store(performanceStats, std::memory_order_relaxed);
     m_PerformanceStatsSnapshotPending = false;
@@ -633,7 +636,8 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   LiSetPerformanceStatsEnabled(performanceStats);
   if (performanceStats && !StartPerformanceStatsThread()) {
     {
-      std::lock_guard<std::mutex> lock(m_PerformanceStatsMutex);
+      std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
+      std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
       m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
       m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
     }
