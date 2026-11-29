@@ -693,5 +693,7 @@
   "Moonlight could not start the selected app.": "Moonlight konnte die ausgewählte App nicht starten.",
   "Stopping WMP service...": "WMP-Dienst wird beendet...",
   "Stopping Ambilight service...": "Ambilight-Dienst wird beendet...",
-  "Requesting to close application %1$s...": "Schließen der Anwendung %1$s wird angefordert..."
+  "Requesting to close application %1$s...": "Schließen der Anwendung %1$s wird angefordert...",
+  "Host-to-client arrival latency (ms)": "Host-zu-Client-Ankunftslatenz (ms)",
+  "Waiting for clock synchronization": "Warte auf die Uhrzeitsynchronisierung"
 }
