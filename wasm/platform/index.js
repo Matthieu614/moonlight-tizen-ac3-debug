@@ -1900,6 +1900,8 @@ function snackbarLogPersistent(...args) {
       if (request.cancelled) return;
 
       clearQueuedSnackbarNotifications();
+      var snackbarElement = document.getElementById('snackbar');
+      if (snackbarElement) snackbarElement.classList.remove('is-memory-warning');
       setSnackbarProgress(true);
       const translatedMessage = t(...args);
       console.log('%c[index.js, snackbarLogPersistent]', 'color: green;', ...args);
