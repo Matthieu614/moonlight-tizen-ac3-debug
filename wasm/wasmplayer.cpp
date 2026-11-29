@@ -1785,6 +1785,19 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
       : 0.0f;
 
     if (!snapshotIsCurrent()) continue;
+    if (!instance->m_PerformanceStatsSessionInfoSent.load(std::memory_order_relaxed)) {
+      char sessionInfo[1024] = {};
+      FormatVideoSessionInfo(sessionInfo, sizeof(sessionInfo));
+      CAPTURE_TIMING_INFO captureTimingInfo = {};
+      const bool captureTimingSupported =
+        LiGetCaptureTimingInfo(&captureTimingInfo) && captureTimingInfo.supported;
+      const std::string sessionInfoMessage =
+        std::string("StatsSessionInfoMsg: ") +
+        (captureTimingSupported ? "1\n" : "0\n") + sessionInfo;
+      if (!postIfCurrent(sessionInfoMessage)) continue;
+      instance->m_PerformanceStatsSessionInfoSent.store(true, std::memory_order_relaxed);
+    }
+
     std::fill(s_StatString.begin(), s_StatString.end(), '\0');
     FormatVideoStats(stats, s_StatString.data(), static_cast<int>(s_StatString.size()));
     if (!snapshotIsCurrent()) continue;
@@ -1806,9 +1819,6 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
       }
     }
 
-    CAPTURE_TIMING_INFO captureTimingInfo = {};
-    const bool captureTimingSupported =
-      LiGetCaptureTimingInfo(&captureTimingInfo) && captureTimingInfo.supported;
     const uint64_t captureTimingAverageUs =
       stats.framesWithCaptureTimingLatency > 0
         ? stats.totalCaptureTimingLatencyUs / stats.framesWithCaptureTimingLatency
@@ -1816,14 +1826,13 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
     char graphMessage[256];
     const int graphMessageLength = snprintf(
       graphMessage, sizeof(graphMessage),
-      "GraphMsg: %u,%u,%u,%u,%u,%u,%u,%u,%llu,%llu,%llu",
+      "GraphMsg: %u,%u,%u,%u,%u,%u,%llu,%llu,%llu,%llu",
       stats.lastRtt,
       stats.lastRttVariance,
       snapshot.activeWindow.networkDroppedFrames,
       s_AudioFecWindowStats.recoveredPackets,
       s_AudioFecWindowStats.failedBlocks,
       s_AudioFecWindowStats.outOfOrderPackets,
-      captureTimingSupported ? 1u : 0u,
       stats.framesWithCaptureTimingLatency,
       static_cast<unsigned long long>(stats.minCaptureTimingLatencyUs),
       static_cast<unsigned long long>(stats.maxCaptureTimingLatencyUs),
