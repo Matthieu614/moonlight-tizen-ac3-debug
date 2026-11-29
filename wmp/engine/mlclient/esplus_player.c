@@ -420,7 +420,8 @@ void esplus_sample_tick(uint64_t now_ms)
             MLT("catchup: completion handled; nudge baseline reset");
         }
         /* Playback-clock availability is detected independently of the
-         * selected stream-registration family; FPS remains measurable either way. */
+         * selected stream-registration family. Keep querying it for nudge,
+         * drop handling and catch-up seek even when overlay statistics are off. */
         if ((__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE) ||
              esplus_lat_mode() == ESPLUS_LAT_NUDGE || esplus_cfg.drop_after_ms > 0 ||
              esplus_cfg.catchup_ms > 0) &&
