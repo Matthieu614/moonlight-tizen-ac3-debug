@@ -1843,6 +1843,8 @@ function snackbarLog(...args) {
   }).then(function() {
     clearQueuedSnackbarNotifications();
     setSnackbarProgress(false);
+    var snackbarElement = document.getElementById('snackbar');
+    if (snackbarElement) snackbarElement.classList.remove('is-memory-warning');
     const translatedMessage = t(...args);
     console.log('%c[index.js, snackbarLog]', 'color: green;', ...args);
     return waitForSnackbarTransform(function() {
@@ -5233,6 +5235,7 @@ function requiredRestartAppDialog() {
 
 // Stop the independent Ambilight service before returning to Smart Hub.
 function exitApplication() {
+  unregisterMemoryUsageCallback();
   var application;
   try {
     application = tizen.application.getCurrentApplication();
@@ -10472,6 +10475,65 @@ function getSystemInfoNetworkDetails() {
   });
 }
 
+var memoryUsageCallbackRegistered = false;
+
+function formatMemoryLimitFromKb(memoryKb) {
+  if (!Number.isFinite(memoryKb) || memoryKb <= 0) return null;
+  var unit = memoryKb >= 1024 * 1024 ? 'GB' : 'MB';
+  var divisor = unit === 'GB' ? 1024 * 1024 : 1024;
+  return (memoryKb / divisor).toFixed(1) + ' ' + unit;
+}
+
+function unregisterMemoryUsageCallback() {
+  if (!memoryUsageCallbackRegistered) return;
+  memoryUsageCallbackRegistered = false;
+  try {
+    var pms = typeof webapis !== 'undefined' ? webapis.pms : null;
+    if (pms && typeof pms.unsetMemoryUsageCallback === 'function') {
+      pms.unsetMemoryUsageCallback();
+    }
+  } catch (error) {
+    console.warn('%c[index.js, memory usage]', 'color: gray;', 'Could not unregister the memory usage callback:', error);
+  }
+}
+
+function registerMemoryUsageCallback() {
+  if (memoryUsageCallbackRegistered) return;
+  try {
+    var pms = typeof webapis !== 'undefined' ? webapis.pms : null;
+    if (!pms || typeof pms.setMemoryUsageCallback !== 'function') return;
+    pms.setMemoryUsageCallback(function(memoryInfo) {
+      if (!memoryInfo || !Number.isFinite(memoryInfo.allowedRss) || memoryInfo.allowedRss <= 0) return;
+      var limitText = formatMemoryLimitFromKb(memoryInfo.allowedRss);
+      if (!limitText) return;
+      snackbarLogMemoryLimitExceeded(t('The application has exceeded its maximum memory limit of %1$s.', limitText));
+    });
+    memoryUsageCallbackRegistered = true;
+  } catch (error) {
+    console.warn('%c[index.js, memory usage]', 'color: gray;', 'Could not register the memory usage callback:', error);
+  }
+}
+
+function snackbarLogMemoryLimitExceeded(message) {
+  return Promise.resolve(snackbarTransitionPromise).then(function() {
+    return dismissPersistentSnackbar();
+  }).then(function() {
+    return waitForSnackbarPhaseCourtesy();
+  }).then(function() {
+    clearQueuedSnackbarNotifications();
+    setSnackbarProgress(false);
+    var snackbarElement = document.getElementById('snackbar');
+    if (!snackbarElement) return;
+    snackbarElement.classList.add('is-memory-warning');
+    console.warn('%c[index.js, memory usage]', 'color: #ffbf47;', message);
+    return waitForSnackbarTransform(function() {
+      snackbarElement.MaterialSnackbar.showSnackbar({
+        message: message, timeout: 5000
+      });
+    });
+  });
+}
+
 function loadSystemInfo() {
   console.log('%c[index.js, loadSystemInfo]', 'color: green;', 'Loading system information...');
   const systemInfoPlaceholder = document.getElementById('systemInfoBtn');
@@ -12452,6 +12514,8 @@ function onWindowLoad() {
     return;
   }
 
+  registerMemoryUsageCallback();
+
   var buildVer = getBuildVersion(appInfo.version);
   console.log('%c[index.js, onWindowLoad]', 'color: green;', 'App Version: ' + appInfo.name + ' v' + buildVer);
   if (!_directSmartHubLaunch) {
@@ -12503,6 +12567,8 @@ function onWindowLoad() {
 }
 
 window.onload = onWindowLoad;
+window.addEventListener('pagehide', unregisterMemoryUsageCallback);
+window.addEventListener('beforeunload', unregisterMemoryUsageCallback);
 
 // Gamepad connected events
 window.addEventListener('gamepadconnected', function(e) {
