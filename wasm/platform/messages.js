@@ -587,7 +587,8 @@ function ensurePerformanceStatsOverlayElements() {
     canvas.setAttribute('role', 'img');
     canvas.setAttribute('aria-label', t('Network latency (RTT, ms)'));
     canvas.style.display = 'block';
-    canvas.style.width = '100%';
+    canvas.style.width = '0px';
+    canvas.style.minWidth = '100%';
     canvas.style.height = PERFORMANCE_STATS_GRAPH_HEIGHT + 'px';
     canvas.style.marginTop = '16px';
 
@@ -596,16 +597,18 @@ function ensurePerformanceStatsOverlayElements() {
     hostCanvas.setAttribute('role', 'img');
     hostCanvas.setAttribute('aria-label', t('Host processing latency (ms)'));
     hostCanvas.style.display = 'block';
-    hostCanvas.style.width = '100%';
+    hostCanvas.style.width = '0px';
+    hostCanvas.style.minWidth = '100%';
     hostCanvas.style.height = PERFORMANCE_STATS_GRAPH_HEIGHT + 'px';
     hostCanvas.style.marginTop = '16px';
 
     captureCanvas = document.createElement('canvas');
     captureCanvas.id = 'performance-stats-capture-graph';
     captureCanvas.setAttribute('role', 'img');
-    captureCanvas.setAttribute('aria-label', t('Host-to-client arrival latency (ms)'));
+    captureCanvas.setAttribute('aria-label', t('Host-client latency'));
     captureCanvas.style.display = 'none';
-    captureCanvas.style.width = '100%';
+    captureCanvas.style.width = '0px';
+    captureCanvas.style.minWidth = '100%';
     captureCanvas.style.height = PERFORMANCE_STATS_CAPTURE_GRAPH_HEIGHT + 'px';
     captureCanvas.style.marginTop = '16px';
 
@@ -613,6 +616,8 @@ function ensurePerformanceStatsOverlayElements() {
     captureWaiting.id = 'performance-stats-capture-waiting';
     captureWaiting.className = 'performance-stats-capture-waiting';
     captureWaiting.style.display = 'none';
+    captureWaiting.style.width = '0px';
+    captureWaiting.style.minWidth = '100%';
     var captureSpinner = document.createElement('span');
     captureSpinner.className = 'performance-stats-capture-spinner';
     captureSpinner.setAttribute('aria-hidden', 'true');
@@ -1136,7 +1141,7 @@ function drawCaptureTimingLatencyGraph() {
   context.textBaseline = 'middle';
   context.font = '12px sans-serif';
   context.fillStyle = 'rgba(255,255,255,0.95)';
-  context.fillText(t('Host-to-client arrival latency (ms)'), 4, 9);
+  context.fillText(t('Host-client latency'), 4, 9);
 
   var scaleMaximum = Math.max(5, Math.ceil((performanceStatsCaptureTimingLatest * 1.2) / 5) * 5);
 
@@ -1216,7 +1221,7 @@ function updatePerformanceStatsCaptureTimingRow(textElement) {
 
     var label = document.createElement('span');
     label.className = 'performance-stats-label';
-    label.textContent = t('Host-to-client arrival latency:');
+    label.textContent = t('Host-client latency:');
 
     var value = document.createElement('span');
     value.className = 'performance-stats-value';
