@@ -373,6 +373,7 @@ var performanceStatsRevealTimer = null;
 var performanceStatsOverlayElements = null;
 var performanceStatsPresentationInitialized = false;
 var performanceStatsFirstRevealCompleted = false;
+var performanceStatsOverlayVisible = false;
 var performanceStatsNetworkLookupStarted = false;
 var performanceStatsNetworkStatusReady = false;
 var performanceStatsGameModeStatusReady = false;
@@ -443,6 +444,7 @@ function hidePerformanceStatsForStreamTermination() {
   resetPerformanceStatsGraph();
   performanceStatsPresentationInitialized = false;
   performanceStatsFirstRevealCompleted = false;
+  performanceStatsOverlayVisible = false;
   performanceStatsNetworkLookupStarted = false;
   performanceStatsNetworkStatusReady = false;
   performanceStatsGameModeStatusReady = false;
@@ -493,6 +495,7 @@ function revealPerformanceStatsOverlayWhenReady() {
   performanceStatsPendingFirstReveal = false;
   performanceStatsFirstRevealAt = 0;
   performanceStatsFirstRevealCompleted = true;
+  performanceStatsOverlayVisible = true;
   overlay.style.visibility = 'visible';
   fadeInUiElement(overlay, 'inline-block');
 }
@@ -511,15 +514,7 @@ function cancelPendingPerformanceStatsFirstReveal() {
 
 // Avoid collecting samples or drawing canvases while the diagnostics overlay is hidden.
 function isPerformanceStatsOverlayVisible() {
-  var overlay = document.getElementById('performance-stats');
-  var layer = document.getElementById('stream-diagnostics-layer');
-  if (!overlay || !layer || !window.getComputedStyle) return false;
-
-  var layerStyle = window.getComputedStyle(layer);
-  if (layerStyle.display === 'none' || layerStyle.visibility === 'hidden') return false;
-
-  var overlayStyle = window.getComputedStyle(overlay);
-  return overlayStyle.display !== 'none' && overlayStyle.visibility !== 'hidden';
+  return performanceStatsOverlayVisible;
 }
 
 // Compact negotiated/session indicators shown in the performance overlay.
@@ -2472,10 +2467,12 @@ function handleMessage(msg) {
             // Start each native reveal from a clean, hidden state. The overlay
             // becomes visible only after the service sends a complete snapshot.
             nativeStatsOverlay.style.display = 'inline-block';
+            performanceStatsOverlayVisible = false;
             nativeStatsOverlay.style.opacity = '0';
             nativeStatsOverlay.style.visibility = 'hidden';
             nativeStatsOverlay.style.background = getPerformanceStatsOverlayBackground();
             if (performanceStatsFirstRevealCompleted) {
+              performanceStatsOverlayVisible = true;
               nativeStatsOverlay.style.visibility = 'visible';
               fadeInUiElement(nativeStatsOverlay, 'inline-block');
             } else {
@@ -2483,6 +2480,7 @@ function handleMessage(msg) {
             }
           } else {
             // Invalidate pending initial reveal work without destroying the session layout.
+            performanceStatsOverlayVisible = false;
             cancelPendingPerformanceStatsFirstReveal();
             fadeOutUiElement(nativeStatsOverlay, function() {
               if (performanceStatsEnabled !== false) return;
@@ -2496,6 +2494,7 @@ function handleMessage(msg) {
     // Common C uses this event directly. For ESPlusPlayer, StatsStateMsg above
     // already performed the complete transition and this event is redundant.
     if (window._activeStreamingEngine !== 'ESPLUSPLAYER') {
+      performanceStatsOverlayVisible = false;
       cancelPendingPerformanceStatsFirstReveal();
       fadeOutUiElement('performance-stats', function() {
         $('#performance-stats').css('background', 'transparent');
@@ -2547,6 +2546,7 @@ function handleMessage(msg) {
     var sourceStatsText = msg.replace('StatMsg: ', '');
 
     if (!overlayWasVisible && performanceStatsFirstRevealCompleted) {
+      performanceStatsOverlayVisible = true;
       statsOverlay.style.display = 'inline-block';
       statsOverlay.style.visibility = 'visible';
       statsOverlay.style.background = getPerformanceStatsOverlayBackground();
