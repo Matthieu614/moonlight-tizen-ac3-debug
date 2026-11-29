@@ -151,6 +151,29 @@ var LOG_SHOW_PRIVATE_DATA = false;
 var appInfo = tizen.application.getAppInfo(); // Retrieve the application information
 var platformVer = tizen.systeminfo.getCapability("http://tizen.org/feature/platform.version"); // Retrieve the device platform version
 
+// Detect PMS once during application startup. A non-empty PMS API version and
+// the complete set of memory methods are required before any PMS call is made.
+var pmsApiVersion = null;
+var pmsMemoryApiSupported = false;
+try {
+  var startupPms = typeof webapis !== 'undefined' ? webapis.pms : null;
+  if (startupPms && typeof startupPms.getVersion === 'function') {
+    var detectedPmsVersion = startupPms.getVersion();
+    if (typeof detectedPmsVersion === 'string' && detectedPmsVersion.trim()) {
+      pmsApiVersion = detectedPmsVersion.trim();
+      pmsMemoryApiSupported =
+        typeof startupPms.getWebAppMemoryUsage === 'function' &&
+        typeof startupPms.getWebAppMemoryLimit === 'function' &&
+        typeof startupPms.setMemoryUsageCallback === 'function' &&
+        typeof startupPms.unsetMemoryUsageCallback === 'function';
+    }
+  }
+} catch (error) {
+  pmsApiVersion = null;
+  pmsMemoryApiSupported = false;
+  console.warn('%c[index.js, PMS]', 'color: gray;', 'PMS API version detection failed; memory APIs will remain disabled:', error);
+}
+
 var modelSeries = webapis.productinfo.getModel(); // Retrieve the device model series
 var modelName = webapis.productinfo.getRealModel(); // Retrieve the device model name
 var modelGroup = webapis.productinfo.getModelCode(); // Retrieve the device model group
@@ -10487,10 +10510,10 @@ function formatMemoryLimitFromKb(memoryKb) {
 }
 
 function unregisterMemoryUsageCallback() {
-  if (!memoryUsageCallbackRegistered) return;
+  if (!pmsMemoryApiSupported || !memoryUsageCallbackRegistered) return;
   memoryUsageCallbackRegistered = false;
   try {
-    var pms = typeof webapis !== 'undefined' ? webapis.pms : null;
+    var pms = pmsMemoryApiSupported && typeof webapis !== 'undefined' ? webapis.pms : null;
     if (pms && typeof pms.unsetMemoryUsageCallback === 'function') {
       pms.unsetMemoryUsageCallback();
     }
@@ -10500,7 +10523,7 @@ function unregisterMemoryUsageCallback() {
 }
 
 function registerMemoryUsageCallback() {
-  if (memoryUsageCallbackRegistered) return;
+  if (!pmsMemoryApiSupported || memoryUsageCallbackRegistered) return;
   try {
     var pms = typeof webapis !== 'undefined' ? webapis.pms : null;
     if (!pms || typeof pms.setMemoryUsageCallback !== 'function') return;
@@ -10563,7 +10586,7 @@ function loadSystemInfo() {
       'Could not read TV firmware version:', error);
   }
 
-  var memoryUsageText = t('Not exposed by TV API');
+  var memoryUsageText = null;
   try {
     // Samsung's PMS API reports the calling web app's combined PSS, SWAP,
     // GEM and GPU memory in KB. It is available on supported Tizen 10.0+ TVs.
@@ -10603,18 +10626,22 @@ function loadSystemInfo() {
     console.log('%c[index.js, loadSystemInfo]', 'color: green;',
       'Internet access: ' + networkDetails.internet);
 
-    systemInfoPlaceholder.textContent =
-      t('App Version: %1$s v%2$s', appInfo.name, buildVer) + '\n' +
-      t('Platform Version: Tizen %1$s', platformVer ? platformVer : t('Unknown')) + '\n' +
-      t('Firmware Version: %1$s', firmwareVersion) + '\n' +
-      t('TV Model Series: %1$s', modelSeries ? modelSeries : t('Unknown')) + '\n' +
-      t('TV Model Name: %1$s', modelName ? modelName : t('Unknown')) + '\n' +
-      t('TV Model Group: %1$s', modelGroup ? modelGroup : t('Unknown')) + '\n' +
-      t('Developer mode: %1$s', developerDetails.developerInfo) + '\n' +
-      t('TV IP address: %1$s', tvIpAddress) + '\n' +
-      t('Network connection: %1$s', networkDetails.connection) + '\n' +
-      t('Internet access: %1$s', networkDetails.internet) + '\n' +
-      t('Memory usage: %1$s', memoryUsageText);
+    var systemInfoLines = [
+      t('App Version: %1$s v%2$s', appInfo.name, buildVer),
+      t('Platform Version: Tizen %1$s', platformVer ? platformVer : t('Unknown')),
+      t('Firmware Version: %1$s', firmwareVersion),
+      t('TV Model Series: %1$s', modelSeries ? modelSeries : t('Unknown')),
+      t('TV Model Name: %1$s', modelName ? modelName : t('Unknown')),
+      t('TV Model Group: %1$s', modelGroup ? modelGroup : t('Unknown')),
+      t('Developer mode: %1$s', developerDetails.developerInfo),
+      t('TV IP address: %1$s', tvIpAddress),
+      t('Network connection: %1$s', networkDetails.connection),
+      t('Internet access: %1$s', networkDetails.internet)
+    ];
+    if (pmsMemoryApiSupported && memoryUsageText !== null) {
+      systemInfoLines.push(t('Memory usage: %1$s', memoryUsageText));
+    }
+    systemInfoPlaceholder.textContent = systemInfoLines.join('\n');
 
     if (!OFFICIAL_RELEASE && systemInfoPlaceholder.firstChild) {
       const versionTextNode = systemInfoPlaceholder.firstChild;
