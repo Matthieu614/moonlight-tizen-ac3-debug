@@ -196,6 +196,9 @@ class MoonlightInstance {
   static void AddVideoStats(VIDEO_STATS& src, VIDEO_STATS& dst);
   static void FormatVideoSessionInfo(char* output, int length);
   static void FormatVideoStats(VIDEO_STATS& stats, char* output, int length);
+  bool TryBeginPerformanceStatsCallback();
+  void EndPerformanceStatsCallback();
+  void DisableAndDrainPerformanceStatsCallbacks();
   void TogglePerformanceStats();
   bool StartPerformanceStatsThread();
   void StopPerformanceStatsThread();
@@ -301,6 +304,11 @@ class MoonlightInstance {
   bool m_GameModeEnabled;
   bool m_DisableWarningsEnabled;
   std::atomic<bool> m_PerformanceStatsEnabled {false};
+  // High bit enables callback-side collection; low bits count callbacks that
+  // have entered the statistics section and must drain before hide completes.
+  std::atomic<uint32_t> m_PerformanceStatsCallbackState{0};
+  std::mutex m_PerformanceStatsCallbackDrainMutex;
+  std::condition_variable m_PerformanceStatsCallbacksDrained;
   std::atomic<uint32_t> m_PerformanceStatsGeneration{0};
   std::atomic<bool> m_PerformanceStatsSessionInfoSent{false};
   pthread_t m_PerformanceStatsThread{0};
