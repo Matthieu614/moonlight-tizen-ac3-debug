@@ -85,6 +85,7 @@ MoonlightInstance::~MoonlightInstance() {
     m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
     m_PerformanceStatsSnapshotPending = false;
   }
+  DisableAndDrainPerformanceStatsCallbacks();
   LiSetPerformanceStatsEnabled(false);
   StopPerformanceStatsThread();
   m_Dispatcher.stop();
@@ -182,6 +183,7 @@ void MoonlightInstance::OnConnectionStopped(uint32_t error) {
     m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
     m_PerformanceStatsSnapshotPending = false;
   }
+  DisableAndDrainPerformanceStatsCallbacks();
   LiSetPerformanceStatsEnabled(false);
   StopPerformanceStatsThread();
 
@@ -388,6 +390,7 @@ void* MoonlightInstance::ConnectionThreadFunc(void* context) {
       me->m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
       me->m_PerformanceStatsSnapshotPending = false;
     }
+    me->DisableAndDrainPerformanceStatsCallbacks();
     LiSetPerformanceStatsEnabled(false);
     me->StopPerformanceStatsThread();
 
@@ -428,6 +431,7 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   std::string videoCodec, bool hdrMode, bool fullRange, bool gameMode, bool disableWarnings, bool performanceStats,
   std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick) {
   
+  DisableAndDrainPerformanceStatsCallbacks();
   {
     std::lock_guard<std::mutex> workerLock(m_PerformanceStatsWorkerMutex);
     std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
@@ -643,6 +647,10 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
     m_PerformanceStatsEnabled.store(performanceStats, std::memory_order_relaxed);
     m_PerformanceStatsSnapshotPending = false;
   }
+  // Open the callback admission gate only when the initial overlay preference
+  // requests collection. This also covers automatic display at stream startup.
+  if (performanceStats)
+    m_PerformanceStatsCallbackState.store(0x80000000u, std::memory_order_release);
   // Preserve the initial overlay request until ControlStream is initialized.
   LiSetPerformanceStatsEnabled(performanceStats);
   PostToJs(std::string("StatsStateMsg: ") + (performanceStats ? "1" : "0"));
@@ -653,6 +661,7 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
       m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
       m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
     }
+    DisableAndDrainPerformanceStatsCallbacks();
     LiSetPerformanceStatsEnabled(false);
     PostToJs("StatsStateMsg: 0");
     PostToJs("Performance statistics worker could not be started");
