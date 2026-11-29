@@ -2661,9 +2661,10 @@ function handleMessage(msg) {
       statsOverlay.style.visibility = 'hidden';
       performanceStatsPendingFirstReveal = true;
       schedulePerformanceStatsFirstRevealTimeout();
-      performanceStatsPendingSnapshot = sourceStatsText
-        ? { statsText: sourceStatsText }
-        : null;
+      if (sourceStatsText) {
+        if (!performanceStatsPendingSnapshot) performanceStatsPendingSnapshot = {};
+        performanceStatsPendingSnapshot.statsText = sourceStatsText;
+      }
       // The timeout is the only path allowed to reveal without a complete
       // first snapshot; normal presentation waits for its completion marker.
     } else if (!overlayWasVisible && performanceStatsPresentationInitialized && sourceStatsText) {
