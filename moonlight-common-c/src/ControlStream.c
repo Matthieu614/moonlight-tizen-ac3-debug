@@ -1984,7 +1984,9 @@ static void lossStatsThreadFunc(void* context) {
         }
 
         while (!PltIsThreadInterrupted(&lossStatsThread)) {
-            sendCaptureTimingRequest();
+            if (atomic_load_explicit(&captureTimingStatsEnabled, memory_order_acquire)) {
+                sendCaptureTimingRequest();
+            }
 
             // Construct the payload
             BbInitializeWrappedBuffer(&byteBuffer, lossStatsPayload, 0, payloadLengths[IDX_LOSS_STATS], BYTE_ORDER_LITTLE);
