@@ -368,6 +368,7 @@ var performanceStatsInitialSnapshotReady = false;
 var performanceStatsSnapshotComplete = false;
 var performanceStatsEnabled = null;
 var performanceStatsPendingSnapshot = null;
+var performanceStatsSessionInfoText = null;
 var performanceStatsFirstRevealAt = 0;
 var performanceStatsRevealTimer = null;
 var performanceStatsFirstRevealTimeout = null;
@@ -430,6 +431,7 @@ function resetPerformanceStatsGraph() {
   performanceStatsInitialSnapshotReady = false;
   performanceStatsSnapshotComplete = false;
   performanceStatsPendingSnapshot = null;
+  performanceStatsSessionInfoText = null;
   performanceStatsFirstRevealAt = 0;
   performanceStatsFirstRevealForced = false;
   if (performanceStatsFirstRevealTimeout !== null) {
@@ -1012,15 +1014,11 @@ function parsePerformanceStatsGraphSample(message) {
   if (values.length < 3 || !values.every(Number.isFinite)) return null;
 
   // Audio FEC fields are optional and remain unavailable when not supplied.
-  var captureTimingSupported = values.length >= 11 && values[6] === 1;
-  if (values.length >= 11 && performanceStatsCaptureTimingSupported === null) {
-    performanceStatsCaptureTimingSupported = captureTimingSupported;
-  }
-
-  var captureTimingCount = values.length >= 11 ? Math.max(0, values[7]) : 0;
+  var captureTimingSupported = performanceStatsCaptureTimingSupported === true;
+  var captureTimingCount = values.length >= 10 ? Math.max(0, values[6]) : 0;
   if (captureTimingSupported && captureTimingCount > 0) {
     // Plot one representative measured value: the minimum in this sample window.
-    performanceStatsCaptureTimingLatest = Math.max(0, values[8]) / 1000;
+    performanceStatsCaptureTimingLatest = Math.max(0, values[7]) / 1000;
   }
   var captureTiming = captureTimingSupported && Number.isFinite(performanceStatsCaptureTimingLatest)
     ? { value: performanceStatsCaptureTimingLatest }
@@ -1098,7 +1096,8 @@ function handlePerformanceStatsSnapshotComplete(message, forceReveal) {
   // wait for both the textual statistics and the graph sample, unless the
   // explicit three-second fallback has expired.
   if (!snapshot ||
-      (!forceReveal && (!snapshot.statsText || !snapshot.graphSample))) return;
+      (!forceReveal && (!snapshot.statsText || !snapshot.graphSample ||
+        performanceStatsSessionInfoText === null))) return;
 
   // Freeze the current Slow Opus value on the first presentation attempt.
   // Some hosts never send this optional status; its current value is definitive
@@ -1117,10 +1116,12 @@ function handlePerformanceStatsSnapshotComplete(message, forceReveal) {
     if (!elements) return;
 
     if (typeof snapshot.statsText === 'string') {
+      var initialStatsText = [performanceStatsSessionInfoText || '', snapshot.statsText]
+        .filter(function(part) { return part !== ''; }).join('\n');
       renderPerformanceStatsText(
         elements.text,
-        translateBackendMessage(snapshot.statsText),
-        snapshot.statsText
+        translateBackendMessage(initialStatsText),
+        initialStatsText
       );
     }
     if (snapshot.hostLatency) {
@@ -1731,6 +1732,7 @@ var handlePromiseMessage = function(callbackId, type, msg) {
 function handleMessage(msg) {
   // Avoid console I/O for recurring statistics messages, especially when their overlay is hidden.
   if (msg.indexOf('StatMsg: ') !== 0 &&
+      msg.indexOf('StatsSessionInfoMsg: ') !== 0 &&
       msg.indexOf('GraphMsg: ') !== 0 &&
       msg.indexOf('HostLatencyMsg: ') !== 0 &&
       msg.indexOf('ProgressMsg: ') !== 0 &&
@@ -2638,6 +2640,23 @@ function handleMessage(msg) {
         renderStreamEncryptionStatus(currentStreamEncryptionStatus);
       }
     }
+  } else if (msg.indexOf('StatsSessionInfoMsg: ') === 0) {
+    if (performanceStatsStreamTerminated) return;
+    var sessionInfoPayload = msg.replace('StatsSessionInfoMsg: ', '');
+    var sessionInfoNewline = sessionInfoPayload.indexOf('\n');
+    if (sessionInfoNewline >= 0) {
+      var captureTimingFlag = sessionInfoPayload.slice(0, sessionInfoNewline).trim();
+      if (captureTimingFlag === '0' || captureTimingFlag === '1') {
+        performanceStatsCaptureTimingSupported = captureTimingFlag === '1';
+      }
+      performanceStatsSessionInfoText = sessionInfoPayload.slice(sessionInfoNewline + 1);
+    } else {
+      performanceStatsCaptureTimingSupported = false;
+      performanceStatsSessionInfoText = sessionInfoPayload;
+    }
+    if (performanceStatsSnapshotComplete && performanceStatsPendingFirstReveal) {
+      handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
+    }
   } else if (msg.indexOf('StatMsg: ') === 0) {
     if (performanceStatsStreamTerminated ||
         (window._activeStreamingEngine === 'ESPLUSPLAYER' && performanceStatsEnabled === false)) return;
@@ -2679,10 +2698,14 @@ function handleMessage(msg) {
       var statsElements = ensurePerformanceStatsOverlayElements();
       if (statsElements) {
         try {
+          // Immutable session metadata is cached once; only dynamic values
+          // arrive in subsequent StatMsg payloads.
+          var combinedStatsText = [performanceStatsSessionInfoText || '', sourceStatsText]
+            .filter(function(part) { return part !== ''; }).join('\n');
           // StatMsg updates the textual counters only. GraphMsg owns graph
           // samples and redraws, so repainting all canvases here duplicates
           // the work once per statistics interval without adding new data.
-          renderPerformanceStatsText(statsElements.text, translateBackendMessage(sourceStatsText), sourceStatsText);
+          renderPerformanceStatsText(statsElements.text, translateBackendMessage(combinedStatsText), combinedStatsText);
         } catch (error) {
           console.warn('[messages.js] Unable to render performance statistics:', error);
         }
