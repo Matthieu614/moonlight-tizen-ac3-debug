@@ -1087,9 +1087,10 @@ function handlePerformanceStatsSnapshotComplete(message, forceReveal) {
   // for this session and must not delay the overlay.
   performanceStatsSlowOpusStatusReady = true;
 
-  // Game Mode remains a separate initialization condition. The deadline
-  // fallback uses the best available values rather than waiting indefinitely.
-  if (!forceReveal && !performanceStatsGameModeStatusReady) return;
+  // Freeze the current Game Mode value on the first presentation attempt.
+  // Its state is already known at this point; a later status must not change it
+  // or delay the overlay.
+  performanceStatsGameModeStatusReady = true;
   // Read network type once, immediately before the first presentation. The
   // asynchronous result is part of the initialization barrier, not a live update.
   if (!forceReveal && !performanceStatsNetworkStatusReady) {
@@ -2594,7 +2595,7 @@ function handleMessage(msg) {
       });
     }
   } else if (msg.indexOf('GameModeStatus: ') === 0) {
-    if (performanceStatsPresentationInitialized) return;
+    if (performanceStatsGameModeStatusReady || performanceStatsPresentationInitialized) return;
     window._confirmedGameMode = msg.replace('GameModeStatus: ', '').trim() === '1';
     performanceStatsGameModeStatusReady = true;
     setPerformanceStatsPill('game', window._confirmedGameMode);
