@@ -919,7 +919,7 @@ void PostToJsAsync(std::string msg) {
   // copy alive until the queued JavaScript callback consumes it.
   char* queuedMessage = static_cast<char*>(malloc(msg.size() + 1));
   if (queuedMessage == nullptr) {
-    ClLogMessage("Unable to allocate an asynchronous JavaScript message buffer\\n");
+    ClLogMessage("Unable to allocate an asynchronous JavaScript message buffer\n");
     return;
   }
   memcpy(queuedMessage, msg.c_str(), msg.size() + 1);
