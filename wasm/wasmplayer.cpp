@@ -947,6 +947,17 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       }
     }
   }
+  // Publish the definitive EMSS Slow Opus state before the first statistics
+  // snapshot. The frontend uses this one-shot status to freeze the overlay layout.
+  const bool slowOpusDecoderActive =
+    g_Instance->m_AudioBackend == AudioBackend::Emss &&
+    !LiIsAc3AudioNegotiated() &&
+    !LiIsEac3AudioNegotiated() &&
+    !g_Instance->m_OpusToDolbyTranscode.load() &&
+    !g_Instance->m_OpusPassthrough.load();
+  PostToJs(std::string("SlowOpusDecoderStatus: ") +
+    (slowOpusDecoderActive ? "1" : "0"));
+
   {
     const char *mimetype = "video/mp4"; // MIME-type: Video MP4 Container
     std::string h264MimeType;
