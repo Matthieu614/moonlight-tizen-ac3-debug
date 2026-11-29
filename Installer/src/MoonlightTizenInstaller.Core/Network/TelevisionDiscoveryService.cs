@@ -18,6 +18,7 @@ public sealed record DiscoveredTelevision(
     public const int TvStoreRelayPort = 26201;
     public string? DeveloperIp { get; init; }
     public bool IsDeveloperModeIpValid { get; init; }
+    public bool IsSdbOnlyDiscovery { get; init; }
     public bool IsDeveloperModeIpInvalid => !IsDeveloperModeIpValid;
     public string StatusText { get; init; } = "Not available";
     public bool UsesTvStoreRelay => SdbPort == TvStoreRelayPort;
@@ -63,7 +64,8 @@ public sealed class TelevisionDiscoveryService
     public async Task<IReadOnlyList<DiscoveredTelevision>> DiscoverAsync(
         IProgress<string>? progress = null,
         CancellationToken cancellationToken = default,
-        IProgress<DiscoveredTelevision>? discoveredProgress = null)
+        IProgress<DiscoveredTelevision>? discoveredProgress = null,
+        bool includeSdbFallback = false)
     {
         SdbTcpDevice.KeyDirectory = _sdbKeyDirectory;
         var addresses = GetCandidateAddresses();
@@ -79,7 +81,7 @@ public sealed class TelevisionDiscoveryService
             await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                var television = await TryDiscoverTelevisionAsync(ip, cancellationToken).ConfigureAwait(false);
+                var television = await TryDiscoverTelevisionAsync(ip, cancellationToken, includeSdbFallback).ConfigureAwait(false);
                 if (television is not null)
                 {
                     found.Add(television);
@@ -178,11 +180,24 @@ public sealed class TelevisionDiscoveryService
 
     private async Task<DiscoveredTelevision?> TryDiscoverTelevisionAsync(
         IPAddress address,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool includeSdbFallback)
     {
         var apiInfo = await TryGetTelevisionApiInfoAsync(address, cancellationToken).ConfigureAwait(false);
         if (apiInfo is null)
-            return null;
+        {
+            // The initial scan deliberately remains REST-only. After it finds no TVs,
+            // a manual retry may also identify Developer Mode devices whose SDB port
+            // is reachable even though the Samsung REST API on port 8001 is not.
+            if (!includeSdbFallback ||
+                !await IsTcpPortOpenAsync(address, SdbPort, cancellationToken).ConfigureAwait(false))
+                return null;
+
+            return new DiscoveredTelevision(address.ToString(), null, null, SdbPort, false)
+            {
+                IsSdbOnlyDiscovery = true
+            };
+        }
 
         // TV-Store 0.3.15+ exposes GET /relay on its service port. Require its JSON status
         // to say enabled and listening; an open HTTP port alone does not prove a usable relay.
