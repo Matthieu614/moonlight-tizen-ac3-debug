@@ -369,6 +369,12 @@ var performanceStatsPendingSnapshot = null;
 var performanceStatsFirstRevealAt = 0;
 var performanceStatsRevealTimer = null;
 var performanceStatsOverlayElements = null;
+var performanceStatsPresentationInitialized = false;
+var performanceStatsFirstRevealCompleted = false;
+var performanceStatsNetworkLookupStarted = false;
+var performanceStatsNetworkStatusReady = false;
+var performanceStatsGameModeStatusReady = false;
+var performanceStatsSlowOpusStatusReady = false;
 var PERFORMANCE_STATS_TEXT_ROW_CAPACITY = 64;
 
 // Keep the existing 70% panel opacity as the default for older installations.
@@ -433,6 +439,12 @@ function hidePerformanceStatsForStreamTermination() {
   $('#performance-stats').css('display', 'none').text('');
   resetPerformanceStatsOverlayElementsCache();
   resetPerformanceStatsGraph();
+  performanceStatsPresentationInitialized = false;
+  performanceStatsFirstRevealCompleted = false;
+  performanceStatsNetworkLookupStarted = false;
+  performanceStatsNetworkStatusReady = false;
+  performanceStatsGameModeStatusReady = false;
+  performanceStatsSlowOpusStatusReady = false;
 }
 
 // Reveal only after one completed initial statistics snapshot contains at least
@@ -478,6 +490,7 @@ function revealPerformanceStatsOverlayWhenReady() {
 
   performanceStatsPendingFirstReveal = false;
   performanceStatsFirstRevealAt = 0;
+  performanceStatsFirstRevealCompleted = true;
   overlay.style.visibility = 'visible';
   fadeInUiElement(overlay, 'inline-block');
 }
@@ -505,6 +518,7 @@ var PERFORMANCE_STATS_PILL_DEFINITIONS = [
 ];
 window._performanceStatsPillState = window._performanceStatsPillState || {};
 function setPerformanceStatsPill(name, active) {
+  if (performanceStatsPresentationInitialized) return;
   if (!Object.prototype.hasOwnProperty.call(window._performanceStatsPillState, name)) return;
   window._performanceStatsPillState[name] = active === true;
   var pill = document.querySelector('#performance-stats .performance-stats-pill[data-pill="' + name + '"]');
@@ -517,9 +531,18 @@ function resetPerformanceStatsPills() {
   var pills = document.querySelectorAll('#performance-stats .performance-stats-pill');
   Array.prototype.forEach.call(pills, function(pill) { pill.classList.remove('is-active', 'is-soft-active'); });
 }
-function updatePerformanceStatsNetworkPills() {
+function updatePerformanceStatsNetworkPills(onComplete) {
+  if (performanceStatsNetworkLookupStarted) return;
+  performanceStatsNetworkLookupStarted = true;
+  var finish = function() {
+    performanceStatsNetworkStatusReady = true;
+    if (typeof onComplete === 'function') onComplete();
+  };
   if (typeof tizen === 'undefined' || !tizen.systeminfo ||
-      typeof tizen.systeminfo.getPropertyValue !== 'function') return;
+      typeof tizen.systeminfo.getPropertyValue !== 'function') {
+    finish();
+    return;
+  }
   try {
     tizen.systeminfo.getPropertyValue('NETWORK', function(networkInfo) {
       var type = networkInfo && networkInfo.networkType ? String(networkInfo.networkType).toUpperCase() : '';
@@ -527,11 +550,14 @@ function updatePerformanceStatsNetworkPills() {
       var isEthernet = type.indexOf('ETHERNET') !== -1 || type.indexOf('ETH') === 0;
       setPerformanceStatsPill('wifi', isWifi);
       setPerformanceStatsPill('eth', isEthernet);
+      finish();
     }, function() {
-      // Leave the network indicators inactive if the platform cannot report it.
+      // An unavailable platform result is a definitive inactive state for this session.
+      finish();
     });
   } catch (e) {
     // SystemInfo can be unavailable on some firmware versions.
+    finish();
   }
 }
 function updatePerformanceStatsPillsFromNegotiatedAudio(message) {
@@ -1350,9 +1376,15 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
 function beginPerformanceStatsStream() {
   performanceStatsStreamTerminated = false;
   resetPerformanceStatsPills();
-  updatePerformanceStatsNetworkPills();
   performanceStatsEnabled = null;
   window._slowOpusDecoderActive = false;
+  window._confirmedGameMode = false;
+  performanceStatsPresentationInitialized = false;
+  performanceStatsFirstRevealCompleted = false;
+  performanceStatsNetworkLookupStarted = false;
+  performanceStatsNetworkStatusReady = false;
+  performanceStatsGameModeStatusReady = false;
+  performanceStatsSlowOpusStatusReady = false;
   var slowOpusIndicator = document.querySelector('#performance-stats .performance-stats-slow-opus');
   if (slowOpusIndicator) slowOpusIndicator.style.display = 'none';
   resetPerformanceStatsGraph();
@@ -2367,7 +2399,6 @@ function handleMessage(msg) {
       var nextStatsEnabled = msg.replace('StatsStateMsg: ', '').trim() === '1';
       if (performanceStatsEnabled !== nextStatsEnabled) {
         performanceStatsEnabled = nextStatsEnabled;
-        resetPerformanceStatsGraph();
 
         var nativeStatsOverlay = document.getElementById('performance-stats');
         if (nativeStatsOverlay) {
@@ -2378,15 +2409,18 @@ function handleMessage(msg) {
             nativeStatsOverlay.style.opacity = '0';
             nativeStatsOverlay.style.visibility = 'hidden';
             nativeStatsOverlay.style.background = getPerformanceStatsOverlayBackground();
-            performanceStatsPendingFirstReveal = true;
+            if (performanceStatsFirstRevealCompleted) {
+              nativeStatsOverlay.style.visibility = 'visible';
+              fadeInUiElement(nativeStatsOverlay, 'inline-block');
+            } else {
+              performanceStatsPendingFirstReveal = true;
+            }
           } else {
             // Invalidate any pending first-reveal work before fading out. The
             // callback must not clear a newer snapshot if the user re-enables it.
             fadeOutUiElement(nativeStatsOverlay, function() {
               if (performanceStatsEnabled !== false) return;
               nativeStatsOverlay.style.background = 'transparent';
-              nativeStatsOverlay.textContent = '';
-              resetPerformanceStatsOverlayElementsCache();
             });
           }
         }
@@ -2396,21 +2430,26 @@ function handleMessage(msg) {
     // Common C uses this event directly. For ESPlusPlayer, StatsStateMsg above
     // already performed the complete transition and this event is redundant.
     if (window._activeStreamingEngine !== 'ESPLUSPLAYER') {
-      resetPerformanceStatsGraph();
       fadeOutUiElement('performance-stats', function() {
         $('#performance-stats').css('background', 'transparent');
-        $('#performance-stats').text('');
-        resetPerformanceStatsOverlayElementsCache();
       });
     }
   } else if (msg.indexOf('GameModeStatus: ') === 0) {
     window._confirmedGameMode = msg.replace('GameModeStatus: ', '').trim() === '1';
+    performanceStatsGameModeStatusReady = true;
     setPerformanceStatsPill('game', window._confirmedGameMode);
+    if (performanceStatsSnapshotComplete && performanceStatsPendingFirstReveal) {
+      handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
+    }
   } else if (msg.indexOf('SlowOpusDecoderStatus: ') === 0) {
     window._slowOpusDecoderActive = msg.replace('SlowOpusDecoderStatus: ', '').trim() === '1';
+    performanceStatsSlowOpusStatusReady = true;
     var slowOpusIndicator = document.querySelector('#performance-stats .performance-stats-slow-opus');
-    if (slowOpusIndicator) {
+    if (slowOpusIndicator && !performanceStatsPresentationInitialized) {
       setPerformanceStatsElementDisplay(slowOpusIndicator, window._slowOpusDecoderActive ? 'table' : 'none');
+    }
+    if (performanceStatsSnapshotComplete && performanceStatsPendingFirstReveal) {
+      handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
     }
   } else if (msg.indexOf('SlowOpusDecoderLearned: ') === 0) {
     var slowOpusLearned = msg.replace('SlowOpusDecoderLearned: ', '').trim();
@@ -2438,7 +2477,7 @@ function handleMessage(msg) {
     var overlayWasVisible = isPerformanceStatsOverlayVisible();
     var sourceStatsText = msg.replace('StatMsg: ', '');
 
-    if (!overlayWasVisible) {
+    if (!overlayWasVisible && !performanceStatsFirstRevealCompleted) {
       statsOverlay.style.display = 'inline-block';
       statsOverlay.style.opacity = '0';
       statsOverlay.style.visibility = 'hidden';
@@ -2446,6 +2485,10 @@ function handleMessage(msg) {
       performanceStatsPendingSnapshot = sourceStatsText
         ? { statsText: sourceStatsText }
         : null;
+    } else if (!overlayWasVisible && performanceStatsPresentationInitialized && sourceStatsText) {
+      var hiddenElements = ensurePerformanceStatsOverlayElements();
+      if (hiddenElements) renderPerformanceStatsText(hiddenElements.text,
+        translateBackendMessage(sourceStatsText), sourceStatsText);
     }
     var statsBackground = getPerformanceStatsOverlayBackground();
     if (statsOverlay.style.background !== statsBackground) statsOverlay.style.background = statsBackground;
@@ -2462,7 +2505,7 @@ function handleMessage(msg) {
           console.warn('[messages.js] Unable to render performance statistics:', error);
         }
       }
-    } else if (sourceStatsText) {
+    } else if (sourceStatsText && !performanceStatsFirstRevealCompleted) {
       if (!performanceStatsPendingSnapshot) performanceStatsPendingSnapshot = {};
       performanceStatsPendingSnapshot.statsText = sourceStatsText;
       if (performanceStatsSnapshotComplete) {
