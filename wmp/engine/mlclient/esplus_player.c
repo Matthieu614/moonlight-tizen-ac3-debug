@@ -645,8 +645,10 @@ static void on_error(int error, void *context)
 
     description = wmp_esplus_adapter_get_error_string(&s_adapter, error);
     (void)description;
-    __atomic_fetch_add(&esplus_stats.errors, 1, __ATOMIC_RELAXED);
-    __atomic_store_n(&esplus_stats.last_error, (uint32_t)error, __ATOMIC_RELAXED);
+    if (__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE)) {
+        __atomic_fetch_add(&esplus_stats.errors, 1, __ATOMIC_RELAXED);
+        __atomic_store_n(&esplus_stats.last_error, (uint32_t)error, __ATOMIC_RELAXED);
+    }
 
     /*
      * Tizen 5.0 accepts OPUS registration and fails later during preroll when
@@ -707,10 +709,12 @@ static void on_buffer(wmp_esplus_stream_e stream, wmp_esplus_buffer_status_e sta
         if (n < 8)
             MLT_DIAG("video buffer_status callback #%d status=%d", n + 1, (int)status);
     }
-    if (status == WMP_ESPLUS_BUFFER_STATUS_UNDERRUN)
-        __atomic_fetch_add(&esplus_stats.underruns, 1, __ATOMIC_RELAXED);
-    else if (status == WMP_ESPLUS_BUFFER_STATUS_OVERRUN)
-        __atomic_fetch_add(&esplus_stats.overruns, 1, __ATOMIC_RELAXED);
+    if (__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE)) {
+        if (status == WMP_ESPLUS_BUFFER_STATUS_UNDERRUN)
+            __atomic_fetch_add(&esplus_stats.underruns, 1, __ATOMIC_RELAXED);
+        else if (status == WMP_ESPLUS_BUFFER_STATUS_OVERRUN)
+            __atomic_fetch_add(&esplus_stats.overruns, 1, __ATOMIC_RELAXED);
+    }
 }
 static void on_seek_done(void *context)
 {
@@ -735,7 +739,8 @@ static void on_conflict(void *context)
     if (context && (unsigned)(uintptr_t)context != __atomic_load_n(&s_player_generation, __ATOMIC_ACQUIRE))
         return;
     /* Record the native condition; Common C remains responsible for session state. */
-    __atomic_store_n(&esplus_stats.recovery_state, 2, __ATOMIC_RELAXED);
+    if (__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
+        __atomic_store_n(&esplus_stats.recovery_state, 2, __ATOMIC_RELAXED);
     MLT("ESPlus resource conflict");
 }
 
