@@ -1268,7 +1268,7 @@ function loadConfigSummarySettings(callback) {
     applyMenuValue('videoCodec', '.videoCodecMenu', result && result.videoCodec);
     completeOne();
   });
-  applySwitch('optimizeBitrate', '#optimizeBitrateBtn', false);
+  applySwitch('optimizeBitrate', '#optimizeBitrateBtn', true);
   applySwitch('hdrMode', '#hdrModeBtn', false);
   applySwitch('ac3AudioMode', '#ac3AudioModeBtn', false);
   applySwitch('gameMode', '#gameModeBtn',
@@ -10202,8 +10202,8 @@ function restoreDefaultsSettingsValues() {
   document.querySelector('#unlockAllFpsBtn').MaterialSwitch.off();
   storeData('unlockAllFps', defaultUnlockAllFps, null);
 
-  const defaultOptimizeBitrate = false;
-  document.querySelector('#optimizeBitrateBtn').MaterialSwitch.off();
+  const defaultOptimizeBitrate = true;
+  document.querySelector('#optimizeBitrateBtn').MaterialSwitch.on();
   storeData('optimizeBitrate', defaultOptimizeBitrate, null);
 
   const defaultDisableWarnings = false;
@@ -10723,7 +10723,7 @@ function readStreamingSettingsSnapshot() {
       h264Level: 'Auto', hdrMode: false, fullRange: false, gameMode: gameModeDefault,
       disableWarnings: false, performanceStats: false,
       dolbyChannelLayout: 'Back', dolbyDecodingMode: 'Hardware',
-      streamingEngine: 'EMSS', optimizeBitrate: false,
+      streamingEngine: 'EMSS', optimizeBitrate: true,
       performanceStatsPosition: 'top-left', streamTransitionBackground: true,
       colorTheme: COLOR_THEME_DEFAULT, quitAppAfterDisconnect: false, showConfigSummaryBar: 'bottom',
       ambilightEnabled: false, ambilightWledIp: null, ambilightCaptureBackend: 'video_plane'
@@ -11313,7 +11313,7 @@ function loadUserDataCb() {
   console.log('%c[index.js, loadUserDataCb]', 'color: green;', 'Load stored optimizeBitrate preferences.');
   getData('optimizeBitrate', function(previousValue) {
     if (previousValue.optimizeBitrate == null) {
-      document.querySelector('#optimizeBitrateBtn').MaterialSwitch.off(); // Set the default state
+      document.querySelector('#optimizeBitrateBtn').MaterialSwitch.on(); // Set the default state
     } else if (previousValue.optimizeBitrate == false) {
       document.querySelector('#optimizeBitrateBtn').MaterialSwitch.off();
     } else {
