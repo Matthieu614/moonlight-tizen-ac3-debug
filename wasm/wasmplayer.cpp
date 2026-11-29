@@ -1838,12 +1838,29 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
 }
 
 void MoonlightInstance::TogglePerformanceStats() {
-  // Toggle the performance stats flag atomically; the video callback reads it on another thread.
+  // The generation invalidates any queued snapshot from the previous visibility period.
   const bool enabled = !m_PerformanceStatsEnabled.load(std::memory_order_relaxed);
+  m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
   m_PerformanceStatsEnabled.store(enabled, std::memory_order_relaxed);
   LiSetCaptureTimingStatsEnabled(enabled);
 
-  // Show an empty overlay immediately when enabled. Fresh measurements arrive on the next stats tick.
+  if (enabled) {
+    if (!StartPerformanceStatsThread()) {
+      m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+      m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+      LiSetCaptureTimingStatsEnabled(false);
+      PostToJs(std::string("NoStatMsg: "));
+      ClLogMessage("Unable to start the performance statistics worker\\n");
+      return;
+    }
+  } else {
+    std::lock_guard<std::mutex> lock(m_PerformanceStatsMutex);
+    m_PerformanceStatsSnapshotPending = false;
+  }
+
+  m_PerformanceStatsChanged.notify_all();
+
+  // Only the visibility transition itself is sent synchronously.
   if (enabled) {
     PostToJs(std::string("StatMsg: "));
   } else {
