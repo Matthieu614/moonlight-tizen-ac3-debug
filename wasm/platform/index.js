@@ -10499,6 +10499,31 @@ function loadSystemInfo() {
       'Could not read TV firmware version:', error);
   }
 
+  var memoryUsageText = t('Not exposed by TV API');
+  try {
+    // Samsung's PMS API reports the calling web app's combined PSS, SWAP,
+    // GEM and GPU memory in KB. It is available on supported Tizen 10.0+ TVs.
+    // These methods take no process-name argument: they identify this app.
+    var pms = typeof webapis !== 'undefined' ? webapis.pms : null;
+    if (pms &&
+        typeof pms.getWebAppMemoryUsage === 'function' &&
+        typeof pms.getWebAppMemoryLimit === 'function') {
+      var usedMemoryKb = pms.getWebAppMemoryUsage();
+      var memoryLimitKb = pms.getWebAppMemoryLimit();
+      if (Number.isFinite(usedMemoryKb) && usedMemoryKb >= 0 &&
+          Number.isFinite(memoryLimitKb) && memoryLimitKb > 0) {
+        var memoryUnit = memoryLimitKb >= 1024 * 1024 ? 'GB' : 'MB';
+        var memoryDivisor = memoryUnit === 'GB' ? 1024 * 1024 : 1024;
+        memoryUsageText =
+          (usedMemoryKb / memoryDivisor).toFixed(1) + ' ' + memoryUnit +
+          ' / ' + (memoryLimitKb / memoryDivisor).toFixed(1) + ' ' + memoryUnit;
+      }
+    }
+  } catch (error) {
+    console.warn('%c[index.js, loadSystemInfo]', 'color: gray;',
+      'Could not read application memory usage:', error);
+  }
+
   var requestId = (loadSystemInfo.requestId || 0) + 1;
   loadSystemInfo.requestId = requestId;
 
@@ -10524,7 +10549,8 @@ function loadSystemInfo() {
       t('Developer mode: %1$s', developerDetails.developerInfo) + '\n' +
       t('TV IP address: %1$s', tvIpAddress) + '\n' +
       t('Network connection: %1$s', networkDetails.connection) + '\n' +
-      t('Internet access: %1$s', networkDetails.internet);
+      t('Internet access: %1$s', networkDetails.internet) + '\n' +
+      t('Memory usage: %1$s', memoryUsageText);
 
     if (!OFFICIAL_RELEASE && systemInfoPlaceholder.firstChild) {
       const versionTextNode = systemInfoPlaceholder.firstChild;
