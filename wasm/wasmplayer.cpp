@@ -520,7 +520,6 @@ static bool CalculateCaptureTimingLatencyUs(uint64_t hostTimestampUs,
 
 static VIDEO_STATS m_ActiveWndVideoStats;
 static VIDEO_STATS m_LastWndVideoStats;
-static VIDEO_STATS m_GlobalVideoStats;
 static RTP_AUDIO_FEC_STATS s_AudioFecWindowStats = {};
 static RTP_AUDIO_FEC_STATS s_LastAudioFecStats = {};
 static bool s_AudioFecStatsBaselineValid = false;
@@ -1112,9 +1111,6 @@ int MoonlightInstance::VidDecSetup(int videoFormat, int width, int height, int r
 
   // Clear last window video statistics from previous session
   memset(&m_LastWndVideoStats, 0, sizeof(m_LastWndVideoStats));
-
-  // Reset global video statistics for new decoding session
-  memset(&m_GlobalVideoStats, 0, sizeof(m_GlobalVideoStats));
 
   // Reset last frame number to prevent massive integer underflow on subsequent streams
   m_LastFrameNumber = 0;
@@ -1755,7 +1751,6 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
       lastGeneration = snapshot.generation;
       s_AudioFecStatsBaselineValid = false;
       s_AudioFecWindowStats = {};
-      memset(&m_GlobalVideoStats, 0, sizeof(m_GlobalVideoStats));
     }
     UpdateAudioFecWindowStats();
 
@@ -1858,7 +1853,6 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
       if (!postIfCurrent(std::string("StatsSnapshotMsg: ") +
           (hasStatisticsValues ? "1" : "0"))) continue;
     }
-    AddVideoStats(snapshot.activeWindow, m_GlobalVideoStats);
   }
 }
 
