@@ -174,7 +174,8 @@ std::string MoonlightInstance::GetNegotiatedAudioInfo() const {
 void MoonlightInstance::OnConnectionStopped(uint32_t error) {
   // Stop overlay-only collection before the connection teardown worker begins.
   {
-    std::lock_guard<std::mutex> lock(m_PerformanceStatsMutex);
+    std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
+    std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
     m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
     m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
     m_PerformanceStatsSnapshotPending = false;
