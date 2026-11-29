@@ -360,6 +360,7 @@ function stopStreamAfterMediaPipelineError() {
 var performanceStatsGraphSamples = [];
 var performanceStatsHostLatencyLatest = null;
 var performanceStatsCaptureTimingSupported = null;
+var performanceStatsCaptureTimingLatest = null;
 var performanceStatsPendingFirstReveal = false;
 var performanceStatsInitialSnapshotReady = false;
 var performanceStatsSnapshotComplete = false;
@@ -382,6 +383,7 @@ function getPerformanceStatsOverlayBackground() {
 
 const PERFORMANCE_STATS_GRAPH_SECONDS = 60;
 const PERFORMANCE_STATS_GRAPH_HEIGHT = 160;
+const PERFORMANCE_STATS_CAPTURE_GRAPH_HEIGHT = 80;
 
 const PERFORMANCE_STATS_HOST_GRAPH_SERIES = [
   { key: 'min', color: '#4fc3f7', label: 'Host latency minimum' },
@@ -401,6 +403,7 @@ function resetPerformanceStatsGraph() {
   performanceStatsGraphSamples.length = 0;
   performanceStatsHostLatencyLatest = null;
   performanceStatsCaptureTimingSupported = null;
+  performanceStatsCaptureTimingLatest = null;
   performanceStatsPendingFirstReveal = false;
   performanceStatsInitialSnapshotReady = false;
   performanceStatsSnapshotComplete = false;
@@ -569,8 +572,9 @@ function ensurePerformanceStatsOverlayElements() {
   var canvas = container.querySelector('#performance-stats-graph');
   var hostCanvas = container.querySelector('#performance-stats-host-graph');
   var captureCanvas = container.querySelector('#performance-stats-capture-graph');
+  var captureWaiting = container.querySelector('#performance-stats-capture-waiting');
   var encryptionStatus = container.querySelector('#performanceStatsEncryptionStatus');
-  if (!textElement || !canvas || !hostCanvas || !captureCanvas || !encryptionStatus) {
+  if (!textElement || !canvas || !hostCanvas || !captureCanvas || !captureWaiting || !encryptionStatus) {
     var previousText = textElement ? textElement.textContent : container.textContent;
     container.textContent = '';
 
@@ -602,8 +606,20 @@ function ensurePerformanceStatsOverlayElements() {
     captureCanvas.setAttribute('aria-label', t('Host-to-client arrival latency (ms)'));
     captureCanvas.style.display = 'none';
     captureCanvas.style.width = '100%';
-    captureCanvas.style.height = PERFORMANCE_STATS_GRAPH_HEIGHT + 'px';
+    captureCanvas.style.height = PERFORMANCE_STATS_CAPTURE_GRAPH_HEIGHT + 'px';
     captureCanvas.style.marginTop = '16px';
+
+    captureWaiting = document.createElement('div');
+    captureWaiting.id = 'performance-stats-capture-waiting';
+    captureWaiting.className = 'performance-stats-capture-waiting';
+    captureWaiting.style.display = 'none';
+    var captureSpinner = document.createElement('span');
+    captureSpinner.className = 'performance-stats-capture-spinner';
+    captureSpinner.setAttribute('aria-hidden', 'true');
+    var captureWaitingText = document.createElement('span');
+    captureWaitingText.textContent = t('Waiting for clock synchronization');
+    captureWaiting.appendChild(captureSpinner);
+    captureWaiting.appendChild(captureWaitingText);
 
     encryptionStatus = document.createElement('div');
     encryptionStatus.id = 'performanceStatsEncryptionStatus';
@@ -622,8 +638,9 @@ function ensurePerformanceStatsOverlayElements() {
     encryptionStatus.appendChild(encryptionIcon);
     encryptionStatus.appendChild(encryptionMessage);
     container.appendChild(textElement);
-    container.appendChild(hostCanvas);
+    container.appendChild(captureWaiting);
     container.appendChild(captureCanvas);
+    container.appendChild(hostCanvas);
     container.appendChild(canvas);
     container.appendChild(encryptionStatus);
   }
@@ -694,6 +711,7 @@ function ensurePerformanceStatsOverlayElements() {
     canvas: canvas,
     hostCanvas: hostCanvas,
     captureCanvas: captureCanvas,
+    captureWaiting: captureWaiting,
     encryptionStatus: encryptionStatus
   };
 }
@@ -870,12 +888,12 @@ function parsePerformanceStatsGraphSample(message) {
   }
 
   var captureTimingCount = values.length >= 11 ? Math.max(0, values[7]) : 0;
-  var captureTiming = captureTimingSupported && captureTimingCount > 0
-    ? {
-      min: Math.max(0, values[8]) / 1000,
-      max: Math.max(0, values[9]) / 1000,
-      avg: Math.max(0, values[10]) / 1000
-    }
+  if (captureTimingSupported && captureTimingCount > 0) {
+    // Plot one representative measured value: the minimum in this sample window.
+    performanceStatsCaptureTimingLatest = Math.max(0, values[8]) / 1000;
+  }
+  var captureTiming = captureTimingSupported && Number.isFinite(performanceStatsCaptureTimingLatest)
+    ? { value: performanceStatsCaptureTimingLatest }
     : null;
 
   return {
@@ -1107,10 +1125,18 @@ function drawCaptureTimingLatencyGraph() {
   if (!elements) return;
 
   var canvas = elements.captureCanvas;
+  var waiting = elements.captureWaiting;
   if (performanceStatsCaptureTimingSupported !== true) {
     canvas.style.display = 'none';
+    waiting.style.display = 'none';
     return;
   }
+  if (!Number.isFinite(performanceStatsCaptureTimingLatest)) {
+    canvas.style.display = 'none';
+    waiting.style.display = 'flex';
+    return;
+  }
+  waiting.style.display = 'none';
   canvas.style.display = 'block';
 
   var containerStyle = window.getComputedStyle ? window.getComputedStyle(elements.container) : null;
@@ -1121,53 +1147,25 @@ function drawCaptureTimingLatencyGraph() {
   var measuredWidth = Math.round(canvas.getBoundingClientRect().width || 0);
   var width = Math.max(300, availableWidth, measuredWidth);
   if (canvas.width !== width) canvas.width = width;
-  if (canvas.height !== PERFORMANCE_STATS_GRAPH_HEIGHT) canvas.height = PERFORMANCE_STATS_GRAPH_HEIGHT;
+  if (canvas.height !== PERFORMANCE_STATS_CAPTURE_GRAPH_HEIGHT) canvas.height = PERFORMANCE_STATS_CAPTURE_GRAPH_HEIGHT;
 
   var context = canvas.getContext('2d');
   if (!context) return;
-
-  var height = PERFORMANCE_STATS_GRAPH_HEIGHT;
-  context.clearRect(0, 0, width, height);
+  context.clearRect(0, 0, width, PERFORMANCE_STATS_CAPTURE_GRAPH_HEIGHT);
   context.textBaseline = 'middle';
   context.font = '12px sans-serif';
   context.fillStyle = 'rgba(255,255,255,0.95)';
-  var graphTitle = t('Host-to-client arrival latency (ms)');
-  context.fillText(graphTitle, 4, 9);
+  context.fillText(t('Host-to-client arrival latency (ms)'), 4, 9);
 
-  var legendX = 4 + context.measureText(graphTitle).width + 14;
-  PERFORMANCE_STATS_CAPTURE_GRAPH_SERIES.forEach(function(item) {
-    var label = t(item.label);
-    context.fillStyle = item.color;
-    context.fillRect(legendX, 5, 8, 8);
-    context.fillStyle = 'rgba(255,255,255,0.92)';
-    context.fillText(label, legendX + 12, 9);
-    legendX += 22 + context.measureText(label).width;
-  });
-
-  var values = [];
-  performanceStatsGraphSamples.forEach(function(sample) {
-    if (!sample.captureTiming) return;
-    PERFORMANCE_STATS_CAPTURE_GRAPH_SERIES.forEach(function(series) {
-      var value = sample.captureTiming[series.key];
-      if (Number.isFinite(value)) values.push(value);
-    });
-  });
-  if (values.length === 0) {
-    context.font = '12px sans-serif';
-    context.fillStyle = 'rgba(255,255,255,0.8)';
-    context.fillText(t('Waiting for clock synchronization'), 4, 84);
-    return;
-  }
-
-  values.sort(function(a, b) { return a - b; });
-  var percentileIndex = Math.max(0, Math.ceil(values.length * 0.95) - 1);
-  var percentileLatency = values[percentileIndex];
-  var scaleMaximum = Math.max(5, Math.ceil((percentileLatency * 1.2) / 5) * 5);
+  var values = performanceStatsGraphSamples
+    .map(function(sample) { return sample.captureTiming ? sample.captureTiming.value : null; })
+    .filter(function(value) { return Number.isFinite(value); });
+  var scaleMaximum = Math.max(5, Math.ceil((Math.max.apply(null, values) * 1.2) / 5) * 5);
 
   var plotLeft = 34;
   var plotRight = width - 4;
-  var plotTop = 35;
-  var plotBottom = 149;
+  var plotTop = 24;
+  var plotBottom = 69;
   var plotHeight = plotBottom - plotTop;
   var plotWidth = Math.max(1, plotRight - plotLeft);
   var midpointLatency = Math.round(scaleMaximum / 2);
@@ -1177,7 +1175,6 @@ function drawCaptureTimingLatencyGraph() {
   context.fillText(String(scaleMaximum), 2, plotTop);
   context.fillText(String(midpointLatency), 8, plotTop + plotHeight / 2);
   context.fillText('0', 14, plotBottom);
-
   context.strokeStyle = 'rgba(255,255,255,0.20)';
   context.lineWidth = 1;
   [plotTop + 0.5, plotTop + plotHeight / 2 + 0.5, plotBottom + 0.5].forEach(function(y) {
@@ -1189,30 +1186,21 @@ function drawCaptureTimingLatencyGraph() {
 
   var slotWidth = plotWidth / PERFORMANCE_STATS_GRAPH_SECONDS;
   var firstSlot = PERFORMANCE_STATS_GRAPH_SECONDS - performanceStatsGraphSamples.length;
-  PERFORMANCE_STATS_CAPTURE_GRAPH_SERIES.forEach(function(series) {
-    context.beginPath();
-    context.strokeStyle = series.color;
-    context.lineWidth = 2;
-    var hasPreviousPoint = false;
-
-    performanceStatsGraphSamples.forEach(function(sample, index) {
-      if (!sample.captureTiming || !Number.isFinite(sample.captureTiming[series.key])) {
-        hasPreviousPoint = false;
-        return;
-      }
-
-      var value = Math.max(0, Math.min(scaleMaximum, sample.captureTiming[series.key]));
-      var x = plotLeft + (firstSlot + index + 0.5) * slotWidth;
-      var y = plotBottom - (value / scaleMaximum) * plotHeight;
-      if (hasPreviousPoint) context.lineTo(x, y);
-      else context.moveTo(x, y);
-      hasPreviousPoint = true;
-    });
-
-    context.stroke();
+  context.beginPath();
+  context.strokeStyle = '#35c879';
+  context.lineWidth = 2;
+  var hasPreviousPoint = false;
+  performanceStatsGraphSamples.forEach(function(sample, index) {
+    if (!sample.captureTiming || !Number.isFinite(sample.captureTiming.value)) return;
+    var value = Math.max(0, Math.min(scaleMaximum, sample.captureTiming.value));
+    var x = plotLeft + (firstSlot + index + 0.5) * slotWidth;
+    var y = plotBottom - (value / scaleMaximum) * plotHeight;
+    if (hasPreviousPoint) context.lineTo(x, y);
+    else context.moveTo(x, y);
+    hasPreviousPoint = true;
   });
+  context.stroke();
 }
-
 
 // Render statistics as two-column rows: labels on the left and values on the right.
 function renderPerformanceStatsText(textElement, text, sourceText) {
