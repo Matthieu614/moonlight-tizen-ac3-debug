@@ -1585,6 +1585,7 @@ namespace MoonlightWmpHost
         {
             DateTime nextStatsMessage = DateTime.UtcNow;
             uint lastReportedPlayerErrors = 0;
+            bool sessionInfoSent = false;
             WaitHandle[] waitHandles = new WaitHandle[] { stop, StatsStateChanged };
             while (true)
             {
@@ -1639,18 +1640,29 @@ namespace MoonlightWmpHost
 
                     uint opusSoftwareDecodeAverageUs = streamInfo.AudioCodec == 4
                         ? _engine.TakeOpusSoftwareDecodeAverageUs() : 0;
+                    var captureTiming = new EngineApi.CaptureTimingInfo();
+                    captureTiming.StructSize = Marshal.SizeOf(typeof(EngineApi.CaptureTimingInfo));
+                    if (_engine.GetCaptureTimingInfo(ref captureTiming) != 0)
+                        captureTiming = new EngineApi.CaptureTimingInfo();
+
+                    if (!sessionInfoSent &&
+                        (request.AudioEnabled == 0 || streamInfo.AudioCodec != 0))
+                    {
+                        string sessionInfo = "StatsSessionInfoMsg: " +
+                            (captureTiming.Supported != 0 ? "1\\n" : "0\\n") +
+                            FormatSessionInfo(request, streamInfo,
+                                _engine.GetRequestedAudioQuality(), _engine.GetHostReportedAudioQuality());
+                        if (SendStatsEventIfEnabled(appId, remotePort, sessionInfo, null))
+                            sessionInfoSent = true;
+                    }
+
                     SendStatsUpdateIfEnabled(appId, remotePort,
-                        FormatStats(request, stats, streamInfo, opusSoftwareDecodeAverageUs,
-                            _engine.GetRequestedAudioQuality(), _engine.GetHostReportedAudioQuality()));
+                        FormatStats(request, stats, streamInfo, opusSoftwareDecodeAverageUs));
 
                     if (stop.WaitOne(0)) break;
                     lock (Gate) collectStats = _statsEnabled;
                     if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
 
-                    var captureTiming = new EngineApi.CaptureTimingInfo();
-                    captureTiming.StructSize = Marshal.SizeOf(typeof(EngineApi.CaptureTimingInfo));
-                    if (_engine.GetCaptureTimingInfo(ref captureTiming) != 0)
-                        captureTiming = new EngineApi.CaptureTimingInfo();
                     string graphMessage = "GraphMsg: " +
                         streamInfo.NetworkRttMs.ToString(CultureInfo.InvariantCulture) + "," +
                         streamInfo.NetworkVarianceMs.ToString(CultureInfo.InvariantCulture) + "," +
@@ -1658,7 +1670,6 @@ namespace MoonlightWmpHost
                         streamInfo.AudioFecRecovered.ToString(CultureInfo.InvariantCulture) + "," +
                         streamInfo.AudioFecFailed.ToString(CultureInfo.InvariantCulture) + "," +
                         streamInfo.AudioFecOutOfOrder.ToString(CultureInfo.InvariantCulture) + "," +
-                        captureTiming.Supported.ToString(CultureInfo.InvariantCulture) + "," +
                         captureTiming.SampleCount.ToString(CultureInfo.InvariantCulture) + "," +
                         captureTiming.MinLatencyUs.ToString(CultureInfo.InvariantCulture) + "," +
                         captureTiming.MaxLatencyUs.ToString(CultureInfo.InvariantCulture) + "," +
