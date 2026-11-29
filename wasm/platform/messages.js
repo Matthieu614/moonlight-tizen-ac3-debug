@@ -2636,7 +2636,9 @@ function handleMessage(msg) {
       }
     }
   } else if (msg.indexOf('StatsSessionInfoMsg: ') === 0) {
-    if (performanceStatsStreamTerminated) return;
+    // The three-second fallback may already have frozen the DOM layout without
+    // session metadata. Late metadata must not shift rows in a visible overlay.
+    if (performanceStatsStreamTerminated || performanceStatsPresentationInitialized) return;
     var sessionInfoPayload = msg.replace('StatsSessionInfoMsg: ', '');
     var sessionInfoNewline = sessionInfoPayload.indexOf('\n');
     if (sessionInfoNewline >= 0) {
