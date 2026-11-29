@@ -3,6 +3,7 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 #include <pairing.h>
@@ -912,10 +913,21 @@ void PostToJs(std::string msg) {
 }
 
 void PostToJsAsync(std::string msg) {
+  // MAIN_THREAD_ASYNC_EM_ASM queues execution on the browser main thread.
+  // Its arguments are copied by value, not by pointee, so msg.c_str() would
+  // become dangling as soon as this function returned. Keep an owned UTF-8
+  // copy alive until the queued JavaScript callback consumes it.
+  char* queuedMessage = static_cast<char*>(malloc(msg.size() + 1));
+  if (queuedMessage == nullptr) {
+    ClLogMessage("Unable to allocate an asynchronous JavaScript message buffer\\n");
+    return;
+  }
+  memcpy(queuedMessage, msg.c_str(), msg.size() + 1);
   MAIN_THREAD_ASYNC_EM_ASM({
-    const msg = UTF8ToString($0);
-    handleMessage(msg);
-  }, msg.c_str());
+    const message = UTF8ToString($0);
+    _free($0);
+    handleMessage(message);
+  }, queuedMessage);
 }
 
 void PostPromiseMessage(int callbackId, const std::string& type, const std::string& response) {
