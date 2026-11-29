@@ -1432,6 +1432,7 @@ function beginPerformanceStatsStream() {
   window._confirmedGameMode = false;
   performanceStatsPresentationInitialized = false;
   performanceStatsFirstRevealCompleted = false;
+  performanceStatsOverlayVisible = false;
   performanceStatsNetworkLookupStarted = false;
   performanceStatsNetworkStatusReady = false;
   performanceStatsGameModeStatusReady = false;
