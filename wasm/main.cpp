@@ -78,6 +78,7 @@ MoonlightInstance::MoonlightInstance()
 
 MoonlightInstance::~MoonlightInstance() {
   {
+    std::lock_guard<std::mutex> workerLock(m_PerformanceStatsWorkerMutex);
     std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
     std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
     m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
@@ -428,6 +429,7 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick) {
   
   {
+    std::lock_guard<std::mutex> workerLock(m_PerformanceStatsWorkerMutex);
     std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
     std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
     m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
