@@ -694,5 +694,6 @@
   "Moonlight could not prepare the streaming interface.": "Moonlight could not prepare the streaming interface.",
   "Moonlight could not start the selected app.": "Moonlight could not start the selected app.",
   "Host-to-client arrival latency (ms)": "Host-to-client arrival latency (ms)",
-  "Waiting for clock synchronization": "Waiting for clock synchronization"
+  "Waiting for clock synchronization": "Waiting for clock synchronization",
+  "Host-to-client arrival latency:": "Host-to-client arrival latency:"
 }
