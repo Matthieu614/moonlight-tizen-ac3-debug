@@ -146,6 +146,8 @@ static int lastConnectionStatusUpdate;
 static uint32_t currentEnetSequenceNumber;
 static uint64_t lastCaptureTimingRequestUs;
 static PLT_MUTEX captureTimingMutex;
+static PLT_MUTEX captureTimingSendMutex;
+static atomic_bool captureTimingStatsEnabled;
 static CAPTURE_TIMING_REQUEST captureTimingRequests[CAPTURE_TIMING_REQUEST_HISTORY_SIZE];
 static unsigned int nextCaptureTimingRequest;
 static CAPTURE_TIMING_SAMPLE captureTimingSamples[CAPTURE_TIMING_SAMPLE_HISTORY_SIZE];
@@ -352,6 +354,8 @@ int initializeControlStream(void) {
     PltCreateMutex(&enetMutex);
     PltCreateMutex(&hdrMutex);
     PltCreateMutex(&captureTimingMutex);
+    PltCreateMutex(&captureTimingSendMutex);
+    atomic_store_explicit(&captureTimingStatsEnabled, false, memory_order_release);
 
     encryptedControlStream = APP_VERSION_AT_LEAST(7, 1, 431);
 
@@ -436,6 +440,8 @@ void destroyControlStream(void) {
     freeBasicLbqList(LbqDestroyLinkedBlockingQueue(&frameFecStatusQueue));
     freeBasicLbqList(LbqDestroyLinkedBlockingQueue(&asyncCallbackQueue));
 
+    LiSetCaptureTimingStatsEnabled(false);
+    PltDeleteMutex(&captureTimingSendMutex);
     PltDeleteMutex(&captureTimingMutex);
     PltDeleteMutex(&hdrMutex);
     PltDeleteMutex(&enetMutex);
@@ -1031,14 +1037,19 @@ static void sendCaptureTimingRequest(void) {
     BYTE_BUFFER byteBuffer;
     uint64_t sendTimeUs;
 
-    if (!atomic_load_explicit(&CaptureTimingSupported, memory_order_acquire) ||
+    // Serialize the enable/disable transition with probe generation and delivery.
+    PltLockMutex(&captureTimingSendMutex);
+    if (!atomic_load_explicit(&captureTimingStatsEnabled, memory_order_acquire) ||
+            !atomic_load_explicit(&CaptureTimingSupported, memory_order_acquire) ||
             AppVersionQuad[0] < 5 || peer == NULL) {
+        PltUnlockMutex(&captureTimingSendMutex);
         return;
     }
 
     sendTimeUs = PltGetMicroseconds();
     if (lastCaptureTimingRequestUs != 0 &&
             sendTimeUs - lastCaptureTimingRequestUs < CAPTURE_TIMING_REQUEST_INTERVAL_US) {
+        PltUnlockMutex(&captureTimingSendMutex);
         return;
     }
 
@@ -1058,6 +1069,7 @@ static void sendCaptureTimingRequest(void) {
     PltUnlockMutex(&captureTimingMutex);
 
     if (!registerCaptureTimingRequest(sendTimeUs)) {
+        PltUnlockMutex(&captureTimingSendMutex);
         return;
     }
 
@@ -1067,9 +1079,9 @@ static void sendCaptureTimingRequest(void) {
     }
     else {
         cancelCaptureTimingRequest(sendTimeUs);
-        // This is an optional measurement channel. A failed probe must not terminate streaming.
-        Limelog("Capture timing: failed to send clock synchronization request\n");
+        Limelog("Capture timing: failed to send clock synchronization request\\n");
     }
+    PltUnlockMutex(&captureTimingSendMutex);
 }
 
 static bool sendMessageTcp(short ptype, unsigned short paylen, const void* payload) {
@@ -1447,8 +1459,25 @@ static void cancelCaptureTimingRequest(uint64_t clientSendTimeUs) {
     PltUnlockMutex(&captureTimingMutex);
 }
 
+
+void LiSetCaptureTimingStatsEnabled(bool enabled) {
+    PltLockMutex(&captureTimingSendMutex);
+    atomic_store_explicit(&captureTimingStatsEnabled, enabled, memory_order_release);
+    if (!enabled) {
+        PltLockMutex(&captureTimingMutex);
+        memset(captureTimingRequests, 0, sizeof(captureTimingRequests));
+        memset(captureTimingSamples, 0, sizeof(captureTimingSamples));
+        nextCaptureTimingRequest = 0;
+        nextCaptureTimingSample = 0;
+        lastCaptureTimingRequestUs = 0;
+        LiResetCaptureTimingSyncState();
+        PltUnlockMutex(&captureTimingMutex);
+    }
+    PltUnlockMutex(&captureTimingSendMutex);
+}
+
 // Process a 0x5511 reply. All timestamps are unsigned little-endian microseconds.
-static void processCaptureTimingReply(PNVCTL_ENET_PACKET_HEADER_V1 ctlHdr, int packetLength) {
+static void processCaptureTimingReplyLocked(PNVCTL_ENET_PACKET_HEADER_V1 ctlHdr, int packetLength) {
     BYTE_BUFFER byteBuffer;
     uint64_t clientSendTimeUs;
     uint64_t hostReceiveTimeUs;
@@ -1539,6 +1568,15 @@ static void processCaptureTimingReply(PNVCTL_ENET_PACKET_HEADER_V1 ctlHdr, int p
     }
     PltUnlockMutex(&captureTimingMutex);
 }
+
+static void processCaptureTimingReply(PNVCTL_ENET_PACKET_HEADER_V1 ctlHdr, int packetLength) {
+    PltLockMutex(&captureTimingSendMutex);
+    if (atomic_load_explicit(&captureTimingStatsEnabled, memory_order_acquire)) {
+        processCaptureTimingReplyLocked(ctlHdr, packetLength);
+    }
+    PltUnlockMutex(&captureTimingSendMutex);
+}
+
 
 static void controlReceiveThreadFunc(void* context) {
     int err;
