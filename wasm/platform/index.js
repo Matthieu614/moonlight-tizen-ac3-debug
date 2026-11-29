@@ -5114,12 +5114,42 @@ function wakeOnLanWarningDialog(host) {
   });
 }
 
-// Restart the application only after the independent Ambilight service has exited.
+// Restart only after checking and cleaning up both independent native services.
+// Their normal lifecycle is limited to streaming, so either process still running
+// on the About screen is treated as an orphan left behind by an earlier failure.
 function restartApplication() {
-  var reload = function() { window.location.reload(true); };
-  shutdownAmbilightForStreamIfEnabled('application restart').then(reload, function(error) {
-    console.warn('[ambilight] Could not shut down service before restart:', error);
-    reload();
+  var cleanupTasks = [];
+
+  var ambilight = window.moonlightAmbilight;
+  if (ambilight && typeof ambilight.shutdown === 'function') {
+    cleanupTasks.push(Promise.resolve().then(function() {
+      // shutdown() also checks for and terminates an orphaned process even when
+      // this page instance did not start it and its local active flag is false.
+      return ambilight.shutdown();
+    }).catch(function(error) {
+      console.warn('[ambilight] Could not fully stop the service before restart:', error);
+    }));
+  } else {
+    console.warn('[ambilight] Shutdown API is unavailable during application restart.');
+  }
+
+  var wmp = window.ESPlusPlayerTransport;
+  if (wmp && typeof wmp.abortPreparedStartup === 'function') {
+    cleanupTasks.push(Promise.resolve().then(function() {
+      // This closes the watchdog and stops/verifies both the WMP service and
+      // its independent supervisor, regardless of the currently selected engine.
+      return wmp.abortPreparedStartup();
+    }).catch(function(error) {
+      console.warn('[esplusplayer] Could not fully stop native WMP processes before restart:', error);
+    }));
+  } else {
+    console.warn('[esplusplayer] Native WMP cleanup API is unavailable during application restart.');
+  }
+
+  Promise.all(cleanupTasks).then(function() {
+    // Reloading the document resets all page/WASM state. common.js then runs
+    // the normal launch presentation before replaying the regular startup path.
+    window.location.reload();
   });
 }
 
