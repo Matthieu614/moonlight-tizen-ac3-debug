@@ -744,8 +744,8 @@ function drawPerformanceStatsGraph() {
     ? (parseFloat(containerStyle.paddingLeft) || 0) + (parseFloat(containerStyle.paddingRight) || 0)
     : 0;
   var availableWidth = Math.round(elements.container.clientWidth - horizontalPadding);
-  var measuredWidth = Math.round(canvas.getBoundingClientRect().width || 0);
-  var width = Math.max(300, availableWidth, measuredWidth);
+  // Canvas intrinsic dimensions must never feed back into the overlay's layout width.
+  var width = Math.max(1, availableWidth || elements.container.clientWidth || 300);
 
   var context = canvas.getContext('2d');
   if (!context) return;
@@ -765,21 +765,7 @@ function drawPerformanceStatsGraph() {
     { color: PERFORMANCE_STATS_GRAPH_COLORS.critical, label: t('FEC error') }
   ];
 
-  // Widen the overlay only when necessary to keep the complete one-line legend visible.
-  var requiredLegendWidth = 4 + context.measureText(graphTitle).width + 14;
-  legend.forEach(function(item) {
-    requiredLegendWidth += 22 + context.measureText(item.label).width;
-  });
-  requiredLegendWidth += context.measureText('|').width + 20;
-  fecLegend.forEach(function(item) {
-    requiredLegendWidth += 22 + context.measureText(item.label).width;
-  });
-  requiredLegendWidth = Math.ceil(requiredLegendWidth + 4);
-  if (requiredLegendWidth > width) {
-    elements.container.style.width = requiredLegendWidth + 'px';
-    width = requiredLegendWidth;
-  }
-
+  // Keep the legend inside the existing overlay width; never resize its container.
   if (canvas.width !== width) canvas.width = width;
   if (canvas.height !== PERFORMANCE_STATS_GRAPH_HEIGHT) canvas.height = PERFORMANCE_STATS_GRAPH_HEIGHT;
   context = canvas.getContext('2d');
@@ -935,6 +921,7 @@ function handlePerformanceStatsGraphMessage(message) {
 
   try {
     appendPerformanceStatsGraphSample(sample);
+    updatePerformanceStatsCaptureTimingRow(document.querySelector('#performance-stats .performance-stats-text'));
     drawPerformanceStatsGraph();
     drawHostProcessingLatencyGraph();
     drawCaptureTimingLatencyGraph();
@@ -1027,8 +1014,8 @@ function drawHostProcessingLatencyGraph() {
     ? (parseFloat(containerStyle.paddingLeft) || 0) + (parseFloat(containerStyle.paddingRight) || 0)
     : 0;
   var availableWidth = Math.round(elements.container.clientWidth - horizontalPadding);
-  var measuredWidth = Math.round(canvas.getBoundingClientRect().width || 0);
-  var width = Math.max(300, availableWidth, measuredWidth);
+  // Canvas intrinsic dimensions must never feed back into the overlay's layout width.
+  var width = Math.max(1, availableWidth || elements.container.clientWidth || 300);
   if (canvas.width !== width) canvas.width = width;
   if (canvas.height !== PERFORMANCE_STATS_GRAPH_HEIGHT) canvas.height = PERFORMANCE_STATS_GRAPH_HEIGHT;
 
@@ -1138,8 +1125,8 @@ function drawCaptureTimingLatencyGraph() {
     ? (parseFloat(containerStyle.paddingLeft) || 0) + (parseFloat(containerStyle.paddingRight) || 0)
     : 0;
   var availableWidth = Math.round(elements.container.clientWidth - horizontalPadding);
-  var measuredWidth = Math.round(canvas.getBoundingClientRect().width || 0);
-  var width = Math.max(300, availableWidth, measuredWidth);
+  // Canvas intrinsic dimensions must never feed back into the overlay's layout width.
+  var width = Math.max(1, availableWidth || elements.container.clientWidth || 300);
   if (canvas.width !== width) canvas.width = width;
   if (canvas.height !== PERFORMANCE_STATS_CAPTURE_GRAPH_HEIGHT) canvas.height = PERFORMANCE_STATS_CAPTURE_GRAPH_HEIGHT;
 
@@ -1207,6 +1194,41 @@ function drawCaptureTimingLatencyGraph() {
     context.lineTo(lastPoint.x, lastPoint.y);
   }
   context.stroke();
+}
+
+
+// Show the latest host-to-client arrival measurement as a regular statistics row.
+// The row exists only when the host negotiated captureTiming and a valid sample arrived.
+function updatePerformanceStatsCaptureTimingRow(textElement) {
+  if (!textElement) return;
+
+  var row = textElement.querySelector('#performance-stats-capture-timing-row');
+  if (performanceStatsCaptureTimingSupported !== true ||
+      !Number.isFinite(performanceStatsCaptureTimingLatest)) {
+    if (row && row.parentNode) row.parentNode.removeChild(row);
+    return;
+  }
+
+  if (!row) {
+    row = document.createElement('div');
+    row.id = 'performance-stats-capture-timing-row';
+    row.className = 'performance-stats-row';
+
+    var label = document.createElement('span');
+    label.className = 'performance-stats-label';
+    label.textContent = t('Host-to-client arrival latency:');
+
+    var value = document.createElement('span');
+    value.className = 'performance-stats-value';
+    value.id = 'performance-stats-capture-timing-value';
+
+    row.appendChild(label);
+    row.appendChild(value);
+    textElement.appendChild(row);
+  }
+
+  var valueElement = row.querySelector('#performance-stats-capture-timing-value');
+  if (valueElement) valueElement.textContent = String(Math.round(performanceStatsCaptureTimingLatest)) + ' ms';
 }
 
 // Render statistics as two-column rows: labels on the left and values on the right.
@@ -1355,6 +1377,7 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
     }
     textElement.appendChild(row);
   });
+  updatePerformanceStatsCaptureTimingRow(textElement);
 }
 
 function beginPerformanceStatsStream() {
