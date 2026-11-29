@@ -460,7 +460,10 @@ function streamStartupTimeoutFailure(stage, customMessage) {
     if (typeof showStreamTransitionBackground === 'function') showStreamTransitionBackground(finishFailure);
     else {
       var layer = document.getElementById('stream-transition-layer');
-      if (layer) layer.style.display = 'block';
+      if (layer) {
+        layer.classList.add('stream-transition-compositing');
+        layer.style.display = 'block';
+      }
       finishFailure();
     }
   };
@@ -12176,12 +12179,18 @@ function directSmartHubLaunchFailure(message) {
     } catch (error) {
       console.error('%c[index.js, directSmartHubLaunchFailure]', 'color: red;', 'Could not reveal the stream transition while closing:', error);
       var layer = document.getElementById('stream-transition-layer');
-      if (layer) layer.style.display = 'block';
+      if (layer) {
+        layer.classList.add('stream-transition-compositing');
+        layer.style.display = 'block';
+      }
       markErrorVisible();
     }
   } else {
     var layer = document.getElementById('stream-transition-layer');
-    if (layer) layer.style.display = 'block';
+    if (layer) {
+      layer.classList.add('stream-transition-compositing');
+      layer.style.display = 'block';
+    }
     markErrorVisible();
   }
 
@@ -12195,7 +12204,10 @@ function directSmartHubLaunchFailure(message) {
       fadeInUiElement('loadingSpinner', 'inline-block');
     } catch (error) {
       var fallbackLayer = document.getElementById('stream-transition-layer');
-      if (fallbackLayer) fallbackLayer.style.display = 'block';
+      if (fallbackLayer) {
+        fallbackLayer.classList.add('stream-transition-compositing');
+        fallbackLayer.style.display = 'block';
+      }
       var fallbackSpinner = document.getElementById('loadingSpinner');
       if (fallbackSpinner) {
         fallbackSpinner.style.display = 'inline-block';
