@@ -714,6 +714,7 @@ function ensurePerformanceStatsOverlayElements() {
   encryptionIcon.textContent = 'lock';
   var encryptionMessage = document.createElement('span');
   encryptionMessage.id = 'performanceStatsEncryptionMessage';
+  encryptionMessage.appendChild(document.createTextNode(''));
   encryptionStatus.appendChild(encryptionIcon);
   encryptionStatus.appendChild(encryptionMessage);
 
