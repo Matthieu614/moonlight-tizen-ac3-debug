@@ -1143,15 +1143,61 @@ void MoonlightInstance::VidDecCleanup(void) {
   s_DecodeBuffer.shrink_to_fit();
 }
 
+bool MoonlightInstance::TryBeginPerformanceStatsCallback() {
+  constexpr uint32_t kEnabled = 0x80000000u;
+  constexpr uint32_t kActiveMask = 0x7fffffffu;
+  uint32_t state = m_PerformanceStatsCallbackState.load(std::memory_order_acquire);
+  while (state & kEnabled) {
+    if ((state & kActiveMask) == kActiveMask) return false;
+    if (m_PerformanceStatsCallbackState.compare_exchange_weak(
+            state, state + 1, std::memory_order_acq_rel, std::memory_order_acquire)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void MoonlightInstance::EndPerformanceStatsCallback() {
+  constexpr uint32_t kActiveMask = 0x7fffffffu;
+  const uint32_t previous =
+      m_PerformanceStatsCallbackState.fetch_sub(1, std::memory_order_acq_rel);
+  if ((previous & kActiveMask) == 1) {
+    std::lock_guard<std::mutex> lock(m_PerformanceStatsCallbackDrainMutex);
+    m_PerformanceStatsCallbacksDrained.notify_all();
+  }
+}
+
+void MoonlightInstance::DisableAndDrainPerformanceStatsCallbacks() {
+  constexpr uint32_t kEnabled = 0x80000000u;
+  constexpr uint32_t kActiveMask = 0x7fffffffu;
+  // Clearing the enabled bit and admitting a callback are serialized by the
+  // same atomic word. A callback either increments the active count first and
+  // is drained here, or observes the disabled bit and does no overlay work.
+  m_PerformanceStatsCallbackState.fetch_and(~kEnabled, std::memory_order_acq_rel);
+  std::unique_lock<std::mutex> lock(m_PerformanceStatsCallbackDrainMutex);
+  m_PerformanceStatsCallbacksDrained.wait(lock, [&]() {
+    return (m_PerformanceStatsCallbackState.load(std::memory_order_acquire) &
+            kActiveMask) == 0;
+  });
+}
+
 int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
   // Check if video playback has not started
   if (!g_Instance->m_VideoStarted) {
     return DR_OK;
   }
 
-  // Collect overlay-specific metrics only while the performance statistics are enabled.
-  const bool collectPerformanceStats =
-    g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed);
+  // Admission is atomic with the hide transition. If collection has been
+  // disabled, this callback performs no overlay-only measurements. If it was
+  // already admitted, the hide request waits for this callback to leave.
+  const bool collectPerformanceStats = g_Instance->TryBeginPerformanceStatsCallback();
+  struct PerformanceStatsCallbackGuard {
+    MoonlightInstance* instance;
+    bool active;
+    ~PerformanceStatsCallbackGuard() {
+      if (active) instance->EndPerformanceStatsCallback();
+    }
+  } performanceStatsCallbackGuard{g_Instance, collectPerformanceStats};
 
   // Measure only the interval from the host-provided processing timestamp to
   // entry into this renderer callback. This is not decode-completion or display latency.
@@ -1881,6 +1927,7 @@ void MoonlightInstance::TogglePerformanceStats() {
       m_PerformanceStatsEnabled.store(true, std::memory_order_relaxed);
       m_PerformanceStatsSnapshotPending = false;
     }
+    m_PerformanceStatsCallbackState.store(0x80000000u, std::memory_order_release);
     LiSetPerformanceStatsEnabled(true);
     PostToJs("StatsStateMsg: 1");
 
@@ -1893,6 +1940,7 @@ void MoonlightInstance::TogglePerformanceStats() {
         m_PerformanceStatsSnapshotPending = false;
         s_PerformanceStatsCollecting.store(false, std::memory_order_relaxed);
       }
+      DisableAndDrainPerformanceStatsCallbacks();
       LiSetPerformanceStatsEnabled(false);
       PostToJs("StatsStateMsg: 0");
       PostToJs("NoStatMsg: ");
@@ -1917,6 +1965,7 @@ void MoonlightInstance::TogglePerformanceStats() {
     m_PerformanceStatsSnapshotPending = false;
     s_PerformanceStatsCollecting.store(false, std::memory_order_relaxed);
   }
+  DisableAndDrainPerformanceStatsCallbacks();
   LiSetPerformanceStatsEnabled(false);
   {
     std::lock_guard<std::mutex> workerLock(m_PerformanceStatsWorkerMutex);
