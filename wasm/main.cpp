@@ -653,6 +653,10 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
     LiSetPerformanceStatsEnabled(false);
     PostToJs("Performance statistics worker could not be started");
     PostToJs("NoStatMsg: ");
+  } else if (performanceStats) {
+    // Match the WMP startup path: tell the frontend that the preference has
+    // requested the overlay before the first measurement window is available.
+    PostToJs("StatMsg: ");
   }
 
   // Initialize the rendering surface before starting the connection
