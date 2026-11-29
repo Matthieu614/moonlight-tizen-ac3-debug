@@ -311,6 +311,8 @@ class MoonlightInstance {
   std::mutex m_PerformanceStatsMutex;
   // Serializes worker-only statistics calculations against enable/disable transitions.
   std::mutex m_PerformanceStatsWorkerMutex;
+  // Serializes user-initiated visibility toggles without delaying the disable flag.
+  std::mutex m_PerformanceStatsToggleMutex;
   std::mutex m_PerformanceStatsDispatchMutex;
   std::condition_variable m_PerformanceStatsChanged;
 
