@@ -567,7 +567,8 @@ static int VidDecSubmit(PDECODE_UNIT du)
     const int collect_stats = __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE);
     /* Measure host timestamp to entry of the renderer callback. This is not
      * ESPlus decode-completion or physical display latency. */
-    if (collect_stats && du->hostCaptureTimeUs != 0) {
+    if (collect_stats && __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE) &&
+        du->hostCaptureTimeUs != 0) {
         CAPTURE_TIMING_INFO timing_info = {0};
         uint64_t latency_us;
         if (LiGetCaptureTimingInfo(&timing_info) && timing_info.supported &&
@@ -576,7 +577,7 @@ static int VidDecSubmit(PDECODE_UNIT du)
                                       timing_info.clockOffsetUs, &latency_us))
             record_capture_timing_latency(latency_us);
     }
-    if (collect_stats) {
+    if (collect_stats && __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE)) {
         __atomic_fetch_add(&esplus_stats.video_frames_received, 1, __ATOMIC_RELAXED);
         __atomic_fetch_add(&esplus_stats.video_total_frames, 1, __ATOMIC_RELAXED);
     }
@@ -586,7 +587,7 @@ static int VidDecSubmit(PDECODE_UNIT du)
     } else if ((uint32_t)du->frameNumber > s_last_frame_number) {
         uint32_t missing = du->frameNumber - s_last_frame_number - 1;
         if (missing) {
-            if (collect_stats) {
+            if (collect_stats && __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE)) {
                 __atomic_fetch_add(&esplus_stats.video_network_dropped_frames, missing, __ATOMIC_RELAXED);
                 __atomic_fetch_add(&esplus_stats.video_total_frames, missing, __ATOMIC_RELAXED);
             }
@@ -651,12 +652,12 @@ static int VidDecSubmit(PDECODE_UNIT du)
             }
         }
     }
-    if (collect_stats)
+    if (collect_stats && __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
         __atomic_fetch_add(&esplus_stats.video_bytes_received, (uint64_t)offset, __ATOMIC_RELAXED);
-    if (collect_stats &&
+    if (collect_stats && __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE) &&
         (__atomic_load_n(&esplus_stats.video_format, __ATOMIC_RELAXED) & VIDEO_FORMAT_MASK_H264))
         capture_h264_level(s_scratch, offset);
-    if (collect_stats) {
+    if (collect_stats && __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE)) {
         uint64_t decode_end_us = LiGetMicroseconds();
         if (du->enqueueTimeUs >= du->receiveTimeUs)
             __atomic_fetch_add(&esplus_stats.total_reassembly_us,
@@ -721,8 +722,9 @@ static int VidDecSubmit(PDECODE_UNIT du)
                 (__atomic_load_n(&esplus_stats.video_format, __ATOMIC_RELAXED) & VIDEO_FORMAT_H265_MAIN10))
                 __atomic_store_n(&esplus_stats.video_hdr_active, 1, __ATOMIC_RELAXED);
             uint64_t submit_end_us = LiGetMicroseconds();
-            if (collect_stats) __atomic_fetch_add(&esplus_stats.video_frames_rendered, 1, __ATOMIC_RELAXED);
-            if (collect_stats && submit_end_us >= submit_start_us)
+            if (collect_stats && __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE)) __atomic_fetch_add(&esplus_stats.video_frames_rendered, 1, __ATOMIC_RELAXED);
+            if (collect_stats && __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE) &&
+                submit_end_us >= submit_start_us)
                 __atomic_fetch_add(&esplus_stats.total_render_us,
                     submit_end_us - submit_start_us, __ATOMIC_RELAXED);
             if (!__atomic_exchange_n(&s_first_video_submit_accepted, 1, __ATOMIC_ACQ_REL)) {
