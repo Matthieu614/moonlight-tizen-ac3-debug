@@ -1264,65 +1264,82 @@ function updatePerformanceStatsCaptureTimingRow(textElement) {
 function renderPerformanceStatsText(textElement, text, sourceText) {
   var elements = performanceStatsOverlayElements;
   if (!elements || elements.text !== textElement) return;
+  var initializeLayout = !performanceStatsPresentationInitialized;
   var sourceLines = String(sourceText || '').split('\n');
   var videoLine = sourceLines.filter(function(line) { return line.indexOf('Video stream:') === 0; })[0] || '';
   var audioLine = sourceLines.filter(function(line) { return line.indexOf('Audio stream:') === 0; })[0] || '';
   var decoderLine = sourceLines.filter(function(line) { return line.indexOf('Decoding mode:') === 0; })[0] || '';
-  setPerformanceStatsPill('h264', /H\.?264/i.test(videoLine));
-  setPerformanceStatsPill('hevc', /HEVC|H\.?265/i.test(videoLine));
-  setPerformanceStatsPill('av1', /AV1/i.test(videoLine));
-  setPerformanceStatsPill('hdr', /HDR/i.test(videoLine));
-  setPerformanceStatsPill('harddec', /Decoding mode:\s*Hardware/i.test(decoderLine));
-  setPerformanceStatsPill('softdec', /Decoding mode:\s*Software/i.test(decoderLine));
-  var audioCodec = audioLine.match(/Audio stream:\s*(OPUS|AC-3|E-AC-3)/i);
-  var audioLayout = audioLine.match(/\((Stereo|5\.1|7\.1)(?:,\s*\d+\s*channels?)?,\s*[\d.]+\s*kbps\)/i);
-  if (audioCodec) {
-    var codec = audioCodec[1].toUpperCase();
-    setPerformanceStatsPill('opus', codec === 'OPUS');
-    setPerformanceStatsPill('dd', codec === 'AC-3');
-    setPerformanceStatsPill('ddplus', codec === 'E-AC-3');
+
+  if (initializeLayout) {
+    setPerformanceStatsPill('h264', /H\.?264/i.test(videoLine));
+    setPerformanceStatsPill('hevc', /HEVC|H\.?265/i.test(videoLine));
+    setPerformanceStatsPill('av1', /AV1/i.test(videoLine));
+    setPerformanceStatsPill('hdr', /HDR/i.test(videoLine));
+    setPerformanceStatsPill('harddec', /Decoding mode:\s*Hardware/i.test(decoderLine));
+    setPerformanceStatsPill('softdec', /Decoding mode:\s*Software/i.test(decoderLine));
+    var audioCodec = audioLine.match(/Audio stream:\s*(OPUS|AC-3|E-AC-3)/i);
+    var audioLayout = audioLine.match(/\((Stereo|5\.1|7\.1)(?:,\s*\d+\s*channels?)?,\s*[\d.]+\s*kbps\)/i);
+    if (audioCodec) {
+      var codec = audioCodec[1].toUpperCase();
+      setPerformanceStatsPill('opus', codec === 'OPUS');
+      setPerformanceStatsPill('dd', codec === 'AC-3');
+      setPerformanceStatsPill('ddplus', codec === 'E-AC-3');
+    }
+    if (audioLayout) {
+      setPerformanceStatsPill('stereo', audioLayout[1] === 'Stereo');
+      setPerformanceStatsPill('51', audioLayout[1] === '5.1');
+      setPerformanceStatsPill('71', audioLayout[1] === '7.1');
+    }
+    var hardware = /\[\s*Hardware\s*\]/i.test(audioLine);
+    var software = /\[\s*Software\s*\]/i.test(audioLine);
+    setPerformanceStatsPill('harddec', hardware);
+    setPerformanceStatsPill('softdec', !hardware && (software || audioLine.indexOf('Audio stream:') === 0));
   }
-  if (audioLayout) {
-    setPerformanceStatsPill('stereo', audioLayout[1] === 'Stereo');
-    setPerformanceStatsPill('51', audioLayout[1] === '5.1');
-    setPerformanceStatsPill('71', audioLayout[1] === '7.1');
-  }
-  var hardware = /\[\s*Hardware\s*\]/i.test(audioLine);
-  var software = /\[\s*Software\s*\]/i.test(audioLine);
-  setPerformanceStatsPill('harddec', hardware);
-  setPerformanceStatsPill('softdec', !hardware && (software || audioLine.indexOf('Audio stream:') === 0));
 
   var lines = String(text || '').split('\n');
   var rows = elements.textRows;
   for (var i = 0; i < rows.length; i++) {
     var slot = rows[i];
     var line = i < lines.length ? lines[i] : '';
-    if (!line) {
-      setPerformanceStatsElementDisplay(slot.separator, 'none');
-      setPerformanceStatsElementDisplay(slot.row, 'none');
+    var sourceLine = sourceLines[i] || '';
+    if (initializeLayout) {
+      if (!line) {
+        setPerformanceStatsElementDisplay(slot.separator, 'none');
+        setPerformanceStatsElementDisplay(slot.row, 'none');
+        continue;
+      }
+      setPerformanceStatsElementDisplay(slot.separator,
+        sourceLine.indexOf('Frames missing from stream:') === 0 ? '' : 'none');
+      setPerformanceStatsElementDisplay(slot.row, '');
+      var initialColon = line.indexOf(':');
+      var initialHasLabel = initialColon > 0;
+      var initialClass = initialHasLabel ? 'performance-stats-row' : 'performance-stats-message';
+      setPerformanceStatsElementDisplay(slot.label, initialHasLabel ? '' : 'none');
+      slot.row.className = initialClass;
+    } else if (!line) {
       continue;
     }
-    var sourceLine = sourceLines[i] || '';
-    setPerformanceStatsElementDisplay(slot.separator,
-      sourceLine.indexOf('Frames dropped by your network connection:') === 0 ? '' : 'none');
-    setPerformanceStatsElementDisplay(slot.row, '');
+
     var colon = line.indexOf(':');
     var hasLabel = colon > 0;
-    var rowClass = hasLabel ? 'performance-stats-row' : 'performance-stats-message';
+    var valueText = hasLabel ? line.slice(colon + 1).trim() : line;
+    setPerformanceStatsTextNode(slot.labelText, hasLabel ? line.slice(0, colon + 1) : '');
+
     var fec = sourceLine.indexOf('Audio FEC:') === 0
       ? sourceLine.match(/^Audio FEC: (\d+) recovered · (\d+) failed · (\d+) out-of-order$/) : null;
     if (fec) {
       var recovered = Number(fec[1]), failed = Number(fec[2]), outOfOrder = Number(fec[3]);
-      rowClass += ' performance-stats-audio-fec performance-stats-audio-fec--' +
-        (failed > 0 ? 'critical' : (recovered > 0 || outOfOrder > 0 ? 'warning' : 'normal'));
+      var severity = failed > 0 ? 'critical' : (recovered > 0 || outOfOrder > 0 ? 'warning' : 'normal');
+      if (slot.row.getAttribute('data-fec-severity') !== severity) {
+        ['normal', 'warning', 'critical'].forEach(function(name) {
+          slot.row.classList.remove('performance-stats-audio-fec--' + name);
+        });
+        slot.row.classList.add('performance-stats-audio-fec');
+        slot.row.classList.add('performance-stats-audio-fec--' + severity);
+        slot.row.setAttribute('data-fec-severity', severity);
+      }
     }
-    if (slot.row.className !== rowClass) slot.row.className = rowClass;
-    setPerformanceStatsElementDisplay(slot.label, hasLabel ? '' : 'none');
-    var valueText = hasLabel ? line.slice(colon + 1).trim() : line;
-    setPerformanceStatsTextNode(slot.labelText, hasLabel ? line.slice(0, colon + 1) : '');
-    setPerformanceStatsElementDisplay(slot.hq, 'none');
-    setPerformanceStatsElementDisplay(slot.hdr, 'none');
-    setPerformanceStatsElementDisplay(slot.modeGroup, 'none');
+
     setPerformanceStatsTextNode(slot.prefixText, valueText);
     setPerformanceStatsTextNode(slot.middleText, '');
     setPerformanceStatsTextNode(slot.suffixText, '');
@@ -1345,34 +1362,38 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
       if (hasHq && prefixToken) {
         setPerformanceStatsTextNode(slot.prefixText, prefixToken[1]);
         setPerformanceStatsTextNode(slot.middleText, prefixToken[2]);
-        var hqClass = 'performance-stats-audio-hq' + (confirmed ? ' performance-stats-audio-hq--confirmed' : '');
-        if (slot.hq.className !== hqClass) slot.hq.className = hqClass;
-        setPerformanceStatsElementDisplay(slot.hq, '');
+        if (initializeLayout) {
+          var hqClass = 'performance-stats-audio-hq' + (confirmed ? ' performance-stats-audio-hq--confirmed' : '');
+          slot.hq.className = hqClass;
+          setPerformanceStatsElementDisplay(slot.hq, '');
+        }
       } else {
         setPerformanceStatsTextNode(slot.prefixText, prefix);
       }
       if (modeMatch) {
         var mode = modeMatch[1];
-        var iconClass = 'material-icons performance-stats-audio-mode-icon performance-stats-audio-mode-icon--' + mode.toLowerCase();
-        if (slot.modeIcon.className !== iconClass) slot.modeIcon.className = iconClass;
+        if (initializeLayout) {
+          var iconClass = 'material-icons performance-stats-audio-mode-icon performance-stats-audio-mode-icon--' + mode.toLowerCase();
+          slot.modeIcon.className = iconClass;
+          setPerformanceStatsElementDisplay(slot.modeGroup, 'inline-block');
+        }
         var iconText = mode === 'Hardware' ? 'check_circle' : 'error';
         setPerformanceStatsTextNode(slot.modeIconText, iconText);
         setPerformanceStatsTextNode(slot.modeText, ' ' + mode + ']');
-        setPerformanceStatsElementDisplay(slot.modeGroup, 'inline-block');
         setPerformanceStatsTextNode(slot.suffixText, suffix);
       }
     } else if (sourceLine.indexOf('Video stream:') === 0) {
       var hdrIndex = valueText.indexOf('HDR');
       if (hdrIndex >= 0) {
         setPerformanceStatsTextNode(slot.prefixText, valueText.slice(0, hdrIndex));
-        setPerformanceStatsElementDisplay(slot.hdr, 'inline');
+        if (initializeLayout) setPerformanceStatsElementDisplay(slot.hdr, 'inline');
         setPerformanceStatsTextNode(slot.suffixText, valueText.slice(hdrIndex + 3));
       }
     }
   }
+  if (initializeLayout) performanceStatsPresentationInitialized = true;
   updatePerformanceStatsCaptureTimingRow(textElement);
 }
-
 function beginPerformanceStatsStream() {
   performanceStatsStreamTerminated = false;
   resetPerformanceStatsPills();
