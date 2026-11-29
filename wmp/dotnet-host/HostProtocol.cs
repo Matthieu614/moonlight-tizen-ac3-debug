@@ -1890,7 +1890,7 @@ namespace MoonlightWmpHost
                 RecordDiagnostic("host session ended: code=" + terminationCode.ToString(CultureInfo.InvariantCulture) +
                     (String.IsNullOrEmpty(diagnostic) ? String.Empty : ", diagnostic=" + diagnostic));
                 statsStop.Set();
-                if (statsThread != null) statsThread.Join();
+                if (statsThread != null && statsThread.IsAlive) statsThread.Join();
                 Log.Info("WMP_LIFECYCLE engine_stop_after_loop_begin");
                 _engine.Stop();
                 Log.Info("WMP_LIFECYCLE engine_stop_after_loop_complete");
