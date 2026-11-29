@@ -1388,8 +1388,9 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
     var hasLabel = slot.hasLabel === true;
     var valueText = hasLabel ? line.slice(slot.valueStart).trim() : line;
 
-    var fec = slot.kind === 'fec' ? sourceLine.match(/^Audio FEC: (\d+) recovered · (\d+) failed · (\d+) out-of-order$/) : null
-      ? sourceLine.match(/^Audio FEC: (\d+) recovered · (\d+) failed · (\d+) out-of-order$/) : null;
+    var fec = slot.kind === 'fec'
+      ? sourceLine.match(/^Audio FEC: (\d+) recovered · (\d+) failed · (\d+) out-of-order$/)
+      : null;
     if (fec) {
       var recovered = Number(fec[1]), failed = Number(fec[2]), outOfOrder = Number(fec[3]);
       var severity = failed > 0 ? 'critical' : (recovered > 0 || outOfOrder > 0 ? 'warning' : 'normal');
