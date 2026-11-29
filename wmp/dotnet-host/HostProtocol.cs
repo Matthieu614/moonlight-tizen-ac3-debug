@@ -22,6 +22,9 @@ namespace MoonlightWmpHost
         private const int StartupTimeoutSeconds = 15;
 
         private static readonly object Gate = new object();
+        // Ensures an in-flight overlay sampling pass completes before a hide
+        // transition is published to the WebApp.
+        private static readonly object StatsCollectionGate = new object();
         private static readonly AutoResetEvent StatsStateChanged = new AutoResetEvent(false);
         // Native libgamestream HTTP state is process-global. Serialize HTTP
         // operations, while allowing cancel_request to interrupt an active call.
@@ -1144,6 +1147,7 @@ namespace MoonlightWmpHost
         private static void ToggleStats(string appId, string remotePort, string id)
         {
             bool enabled;
+            lock (StatsCollectionGate)
             lock (Gate)
             {
                 _statsEnabled = !_statsEnabled;
@@ -1608,6 +1612,8 @@ namespace MoonlightWmpHost
                     continue;
                 try
                 {
+                    lock (StatsCollectionGate)
+                    {
                     if (_engine == null || _engine.Running() == 0) break;
                     var stats = new EngineApi.Stats();
                     stats.StructSize = Marshal.SizeOf(typeof(EngineApi.Stats));
@@ -1682,6 +1688,7 @@ namespace MoonlightWmpHost
                             (streamInfo.HostLatencyMaxTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "," +
                             (streamInfo.HostLatencyAvgTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
                         SendStatsEventIfEnabled(appId, remotePort, hostLatency, null);
+                    }
                     }
                 }
                 catch (Exception ex)
