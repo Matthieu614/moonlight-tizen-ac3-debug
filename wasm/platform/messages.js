@@ -645,10 +645,19 @@ function ensurePerformanceStatsOverlayElements() {
     container.appendChild(textElement);
     container.appendChild(captureWaiting);
     container.appendChild(captureCanvas);
-    container.appendChild(hostCanvas);
     container.appendChild(canvas);
+    container.appendChild(hostCanvas);
     container.appendChild(encryptionStatus);
   }
+
+  // Enforce the visual order even when the overlay elements already existed:
+  // host-client latency, network RTT, then host processing latency.
+  container.appendChild(textElement);
+  container.appendChild(captureWaiting);
+  container.appendChild(captureCanvas);
+  container.appendChild(canvas);
+  container.appendChild(hostCanvas);
+  container.appendChild(encryptionStatus);
 
   ensurePerformanceStatsPills(container);
 
