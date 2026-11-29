@@ -526,6 +526,22 @@ function revealPerformanceStatsOverlayWhenReady() {
 function schedulePerformanceStatsFirstRevealTimeout() {
   if (performanceStatsFirstRevealTimeout !== null || performanceStatsFirstRevealCompleted ||
       performanceStatsStreamTerminated) return;
+
+  // Resolve session indicators in parallel with the first statistics window.
+  // Game Mode is determined by the request captured at stream startup; do not
+  // let an early snapshot marker freeze the reset/default (inactive) value.
+  if (!performanceStatsGameModeStatusReady) {
+    window._confirmedGameMode =
+      window._activeStreamingEngine === 'EMSS' && window._requestedGameMode === true;
+    setPerformanceStatsPill('game', window._confirmedGameMode);
+    performanceStatsGameModeStatusReady = true;
+  }
+  // Tizen's network lookup is asynchronous. Start it as soon as the overlay is
+  // requested so it can complete while the first statistics snapshot is built.
+  if (!performanceStatsNetworkLookupStarted) {
+    updatePerformanceStatsNetworkPills();
+  }
+
   performanceStatsFirstRevealTimeout = window.setTimeout(function() {
     performanceStatsFirstRevealTimeout = null;
     if (!performanceStatsPendingFirstReveal || performanceStatsFirstRevealCompleted ||
@@ -1070,28 +1086,22 @@ function handlePerformanceStatsSnapshotComplete(message, forceReveal) {
 
   var snapshot = performanceStatsPendingSnapshot;
   if (!snapshot && forceReveal) snapshot = {};
+  // A graph-only packet can contain zeroes while the first measurement window
+  // is still being assembled. Do not treat it as a complete initial snapshot:
+  // wait for both the textual statistics and the graph sample, unless the
+  // explicit three-second fallback has expired.
   if (!snapshot ||
-      (!forceReveal && !snapshot.statsText && !snapshot.graphSample && !snapshot.hostLatency)) return;
+      (!forceReveal && (!snapshot.statsText || !snapshot.graphSample))) return;
 
   // Freeze the current Slow Opus value on the first presentation attempt.
   // Some hosts never send this optional status; its current value is definitive
   // for this session and must not delay the overlay.
   performanceStatsSlowOpusStatusReady = true;
 
-  // Freeze the current Game Mode value on the first presentation attempt.
-  // Its state is already known at this point; a later status must not change it
-  // or delay the overlay.
-  performanceStatsGameModeStatusReady = true;
-  // Read network type once, immediately before the first presentation. The
-  // asynchronous result is part of the initialization barrier, not a live update.
-  if (!forceReveal && !performanceStatsNetworkStatusReady) {
-    if (!performanceStatsNetworkLookupStarted) {
-      updatePerformanceStatsNetworkPills(function() {
-        handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
-      });
-    }
-    return;
-  }
+  // The initial indicator values are resolved when the first reveal is
+  // scheduled, independently of the arrival order of statistics messages.
+  // Keep the network lookup as part of the readiness barrier until it returns.
+  if (!forceReveal && !performanceStatsNetworkStatusReady) return;
 
   performanceStatsPendingSnapshot = null;
 
@@ -2647,6 +2657,8 @@ function handleMessage(msg) {
       performanceStatsPendingSnapshot = sourceStatsText
         ? { statsText: sourceStatsText }
         : null;
+      // The timeout is the only path allowed to reveal without a complete
+      // first snapshot; normal presentation waits for its completion marker.
     } else if (!overlayWasVisible && performanceStatsPresentationInitialized && sourceStatsText) {
       var hiddenElements = ensurePerformanceStatsOverlayElements();
       if (hiddenElements) renderPerformanceStatsText(hiddenElements.text,
