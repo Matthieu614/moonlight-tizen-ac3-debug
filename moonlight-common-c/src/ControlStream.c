@@ -147,7 +147,7 @@ static uint32_t currentEnetSequenceNumber;
 static uint64_t lastCaptureTimingRequestUs;
 static PLT_MUTEX captureTimingMutex;
 static PLT_MUTEX captureTimingSendMutex;
-static atomic_bool captureTimingStatsEnabled;
+static atomic_bool performanceStatsEnabled;
 static atomic_bool captureTimingMutexesInitialized;
 static CAPTURE_TIMING_REQUEST captureTimingRequests[CAPTURE_TIMING_REQUEST_HISTORY_SIZE];
 static unsigned int nextCaptureTimingRequest;
@@ -441,7 +441,7 @@ void destroyControlStream(void) {
     freeBasicLbqList(LbqDestroyLinkedBlockingQueue(&frameFecStatusQueue));
     freeBasicLbqList(LbqDestroyLinkedBlockingQueue(&asyncCallbackQueue));
 
-    LiSetCaptureTimingStatsEnabled(false);
+    LiSetPerformanceStatsEnabled(false);
     atomic_store_explicit(&captureTimingMutexesInitialized, false, memory_order_release);
     PltDeleteMutex(&captureTimingSendMutex);
     PltDeleteMutex(&captureTimingMutex);
@@ -1041,7 +1041,7 @@ static void sendCaptureTimingRequest(void) {
 
     // Serialize the enable/disable transition with probe generation and delivery.
     PltLockMutex(&captureTimingSendMutex);
-    if (!atomic_load_explicit(&captureTimingStatsEnabled, memory_order_acquire) ||
+    if (!atomic_load_explicit(&performanceStatsEnabled, memory_order_acquire) ||
             !atomic_load_explicit(&CaptureTimingSupported, memory_order_acquire) ||
             AppVersionQuad[0] < 5 || peer == NULL) {
         PltUnlockMutex(&captureTimingSendMutex);
@@ -1462,14 +1462,14 @@ static void cancelCaptureTimingRequest(uint64_t clientSendTimeUs) {
 }
 
 
-void LiSetCaptureTimingStatsEnabled(bool enabled) {
-    atomic_store_explicit(&captureTimingStatsEnabled, enabled, memory_order_release);
+void LiSetPerformanceStatsEnabled(bool enabled) {
+    atomic_store_explicit(&performanceStatsEnabled, enabled, memory_order_release);
     if (!atomic_load_explicit(&captureTimingMutexesInitialized, memory_order_acquire)) {
         return;
     }
 
     PltLockMutex(&captureTimingSendMutex);
-    atomic_store_explicit(&captureTimingStatsEnabled, enabled, memory_order_release);
+    atomic_store_explicit(&performanceStatsEnabled, enabled, memory_order_release);
     if (!enabled) {
         PltLockMutex(&captureTimingMutex);
         memset(captureTimingRequests, 0, sizeof(captureTimingRequests));
@@ -1484,6 +1484,11 @@ void LiSetCaptureTimingStatsEnabled(bool enabled) {
 }
 
 // Process a 0x5511 reply. All timestamps are unsigned little-endian microseconds.
+bool LiIsPerformanceStatsEnabled(void) {
+    return atomic_load_explicit(&performanceStatsEnabled, memory_order_acquire);
+}
+
+
 static void processCaptureTimingReplyLocked(PNVCTL_ENET_PACKET_HEADER_V1 ctlHdr, int packetLength) {
     BYTE_BUFFER byteBuffer;
     uint64_t clientSendTimeUs;
@@ -1578,7 +1583,7 @@ static void processCaptureTimingReplyLocked(PNVCTL_ENET_PACKET_HEADER_V1 ctlHdr,
 
 static void processCaptureTimingReply(PNVCTL_ENET_PACKET_HEADER_V1 ctlHdr, int packetLength) {
     PltLockMutex(&captureTimingSendMutex);
-    if (atomic_load_explicit(&captureTimingStatsEnabled, memory_order_acquire)) {
+    if (atomic_load_explicit(&performanceStatsEnabled, memory_order_acquire)) {
         processCaptureTimingReplyLocked(ctlHdr, packetLength);
     }
     PltUnlockMutex(&captureTimingSendMutex);
@@ -1920,7 +1925,7 @@ static void lossStatsThreadFunc(void* context) {
         BbPut32(&byteBuffer, 0); // Timestamp?
 
         while (!PltIsThreadInterrupted(&lossStatsThread)) {
-            if (atomic_load_explicit(&captureTimingStatsEnabled, memory_order_acquire)) {
+            if (atomic_load_explicit(&performanceStatsEnabled, memory_order_acquire)) {
                 sendCaptureTimingRequest();
             }
 
@@ -1984,7 +1989,7 @@ static void lossStatsThreadFunc(void* context) {
         }
 
         while (!PltIsThreadInterrupted(&lossStatsThread)) {
-            if (atomic_load_explicit(&captureTimingStatsEnabled, memory_order_acquire)) {
+            if (atomic_load_explicit(&performanceStatsEnabled, memory_order_acquire)) {
                 sendCaptureTimingRequest();
             }
 
