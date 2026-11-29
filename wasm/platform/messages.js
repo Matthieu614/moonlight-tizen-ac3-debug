@@ -2297,6 +2297,13 @@ function handleMessage(msg) {
     setPerformanceStatsPill('emss', window._activeStreamingEngine === 'EMSS');
     setPerformanceStatsPill('wmp', window._activeStreamingEngine === 'ESPLUSPLAYER');
     setPerformanceStatsPill('game', window._activeStreamingEngine === 'EMSS' && window._requestedGameMode === true);
+    // Connection Established is the definitive frontend session boundary for
+    // the requested Game Mode state. A later explicit status event, if present,
+    // is accepted only before the presentation is frozen.
+    performanceStatsGameModeStatusReady = true;
+    if (performanceStatsSnapshotComplete && performanceStatsPendingFirstReveal) {
+      handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
+    }
     if (window._activeStreamingEngine === 'ESPLUSPLAYER' &&
         typeof isBitrateOptimizationEnabled === 'function' && isBitrateOptimizationEnabled() &&
         typeof updateOptimizedBitrateAfterNegotiation === 'function') {
@@ -2522,6 +2529,13 @@ function handleMessage(msg) {
     if (!statsOverlay) return;
     var overlayWasVisible = isPerformanceStatsOverlayVisible();
     var sourceStatsText = msg.replace('StatMsg: ', '');
+
+    if (!overlayWasVisible && performanceStatsFirstRevealCompleted) {
+      statsOverlay.style.display = 'inline-block';
+      statsOverlay.style.visibility = 'visible';
+      statsOverlay.style.background = getPerformanceStatsOverlayBackground();
+      fadeInUiElement(statsOverlay, 'inline-block');
+    }
 
     if (!overlayWasVisible && !performanceStatsFirstRevealCompleted) {
       statsOverlay.style.display = 'inline-block';
