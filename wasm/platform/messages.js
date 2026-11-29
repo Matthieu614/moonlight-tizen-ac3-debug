@@ -1401,7 +1401,7 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
     setPerformanceStatsPill('harddec', /Decoding mode:\s*Hardware/i.test(decoderLine));
     setPerformanceStatsPill('softdec', /Decoding mode:\s*Software/i.test(decoderLine));
     var audioCodec = audioLine.match(/Audio stream:\s*(OPUS|AC-3|E-AC-3)/i);
-    var audioLayout = audioLine.match(/\((Stereo|5\.1|7\.1)(?:,\s*\d+\s*channels?)?,\s*[\d.]+\s*kbps\)/i);
+    var audioLayout = audioLine.match(/\((Stereo|5\.1|7\.1)(?:,\s*\d+\s*channels?)(?:,\s*[\d.]+\s*kbps)?\)/i);
     if (audioCodec) {
       var codec = audioCodec[1].toUpperCase();
       setPerformanceStatsPill('opus', codec === 'OPUS');
@@ -1416,7 +1416,7 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
     var hardware = /\[\s*Hardware\s*\]/i.test(audioLine);
     var software = /\[\s*Software\s*\]/i.test(audioLine);
     setPerformanceStatsPill('harddec', hardware);
-    setPerformanceStatsPill('softdec', !hardware && (software || audioLine.indexOf('Audio stream:') === 0));
+    setPerformanceStatsPill('softdec', !hardware && software);
   }
 
   var lines = String(text || '').split('\n');
