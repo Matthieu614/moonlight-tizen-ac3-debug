@@ -698,5 +698,6 @@
   "Requesting to close application %1$s...": "Solicitando o fechamento do aplicativo %1$s...",
   "Waiting for clock synchronization": "Aguardando a sincronização dos relógios",
   "Host-client latency": "Latência host-cliente",
-  "Host-client latency:": "Latência host-cliente:"
+  "Host-client latency:": "Latência host-cliente:",
+  "Memory usage: %1$s": "Memória utilizada: %1$s"
 }
