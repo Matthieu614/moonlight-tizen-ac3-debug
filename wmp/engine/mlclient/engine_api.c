@@ -625,6 +625,7 @@ void ml_engine_wait(void) {
 }
 
 void ml_engine_stop(void) {
+  ml_engine_set_performance_stats_enabled(0);
   MLT("ml_engine_stop started=%d", g_started);
   g_running = 0;
   if (g_started) {
