@@ -699,5 +699,6 @@
   "Waiting for clock synchronization": "Aguardando a sincronização dos relógios",
   "Host-client latency": "Latência host-cliente",
   "Host-client latency:": "Latência host-cliente:",
-  "Memory usage: %1$s": "Memória utilizada: %1$s"
+  "Memory usage: %1$s": "Memória utilizada: %1$s",
+  "O aplicativo excedeu seu limite máximo de memória de %1$s.": "O aplicativo excedeu seu limite máximo de memória de %1$s."
 }
