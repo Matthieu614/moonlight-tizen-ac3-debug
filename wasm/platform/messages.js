@@ -497,6 +497,18 @@ function revealPerformanceStatsOverlayWhenReady() {
   fadeInUiElement(overlay, 'inline-block');
 }
 
+function cancelPendingPerformanceStatsFirstReveal() {
+  if (performanceStatsFirstRevealCompleted) return;
+  performanceStatsPendingFirstReveal = false;
+  performanceStatsPendingSnapshot = null;
+  performanceStatsSnapshotComplete = false;
+  performanceStatsFirstRevealAt = 0;
+  if (performanceStatsRevealTimer !== null) {
+    window.clearTimeout(performanceStatsRevealTimer);
+    performanceStatsRevealTimer = null;
+  }
+}
+
 // Avoid collecting samples or drawing canvases while the diagnostics overlay is hidden.
 function isPerformanceStatsOverlayVisible() {
   var overlay = document.getElementById('performance-stats');
@@ -2471,8 +2483,8 @@ function handleMessage(msg) {
               performanceStatsPendingFirstReveal = true;
             }
           } else {
-            // Invalidate any pending first-reveal work before fading out. The
-            // callback must not clear a newer snapshot if the user re-enables it.
+            // Invalidate pending initial reveal work without destroying the session layout.
+            cancelPendingPerformanceStatsFirstReveal();
             fadeOutUiElement(nativeStatsOverlay, function() {
               if (performanceStatsEnabled !== false) return;
               nativeStatsOverlay.style.background = 'transparent';
@@ -2485,6 +2497,7 @@ function handleMessage(msg) {
     // Common C uses this event directly. For ESPlusPlayer, StatsStateMsg above
     // already performed the complete transition and this event is redundant.
     if (window._activeStreamingEngine !== 'ESPLUSPLAYER') {
+      cancelPendingPerformanceStatsFirstReveal();
       fadeOutUiElement('performance-stats', function() {
         $('#performance-stats').css('background', 'transparent');
       });
