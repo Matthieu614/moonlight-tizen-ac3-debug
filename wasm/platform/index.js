@@ -10591,7 +10591,7 @@ function loadSystemInfo() {
     // Samsung's PMS API reports the calling web app's combined PSS, SWAP,
     // GEM and GPU memory in KB. It is available on supported Tizen 10.0+ TVs.
     // These methods take no process-name argument: they identify this app.
-    var pms = typeof webapis !== 'undefined' ? webapis.pms : null;
+    var pms = pmsMemoryApiSupported && typeof webapis !== 'undefined' ? webapis.pms : null;
     if (pms &&
         typeof pms.getWebAppMemoryUsage === 'function' &&
         typeof pms.getWebAppMemoryLimit === 'function') {
