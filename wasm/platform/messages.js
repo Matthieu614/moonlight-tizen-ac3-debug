@@ -477,8 +477,9 @@ function revealPerformanceStatsOverlayWhenReady() {
   // The normal path waits for the transition layer. The bounded fallback must
   // never remain blocked by a transition or readiness condition that did not arrive.
   var transitionLayer = document.getElementById('stream-transition-layer');
-  if (!performanceStatsFirstRevealForced && transitionLayer &&
-      window.getComputedStyle(transitionLayer).display !== 'none') {
+  // The readiness timeout may force missing statistics data, but it must never
+  // reveal the overlay over the startup transition layer.
+  if (transitionLayer && window.getComputedStyle(transitionLayer).display !== 'none') {
     if (performanceStatsRevealTimer === null) {
       performanceStatsRevealTimer = window.setTimeout(function() {
         performanceStatsRevealTimer = null;
@@ -540,21 +541,11 @@ function schedulePerformanceStatsFirstRevealTimeout() {
     if (!performanceStatsPendingSnapshot) performanceStatsPendingSnapshot = {};
     handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1', true);
 
-    // Last-resort presentation fallback: even a malformed/missing first stats
-    // payload or a rendering exception must not leave the requested overlay hidden.
+    // Last-resort fallback may bypass missing data, but it must go through
+    // the same transition-layer guard as the normal reveal path.
     if (!performanceStatsFirstRevealCompleted) {
-      var overlay = document.getElementById('performance-stats');
-      if (overlay) {
-        performanceStatsInitialSnapshotReady = true;
-        performanceStatsPendingFirstReveal = false;
-        performanceStatsFirstRevealAt = 0;
-        performanceStatsFirstRevealCompleted = true;
-        performanceStatsOverlayVisible = true;
-        overlay.style.display = 'inline-block';
-        overlay.style.visibility = 'visible';
-        overlay.style.background = getPerformanceStatsOverlayBackground();
-        fadeInUiElement(overlay, 'inline-block');
-      }
+      performanceStatsInitialSnapshotReady = true;
+      revealPerformanceStatsOverlayWhenReady();
     }
   }, 3000);
 }
