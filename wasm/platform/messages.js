@@ -605,6 +605,8 @@ function createPerformanceStatsTextRow(textElement) {
   var modeIcon = document.createElement('i');
   modeIcon.className = 'material-icons performance-stats-audio-mode-icon';
   modeIcon.setAttribute('aria-hidden', 'true');
+  var modeIconText = document.createTextNode('');
+  modeIcon.appendChild(modeIconText);
   var modeText = document.createTextNode('');
   modeGroup.appendChild(modeOpenText);
   modeGroup.appendChild(modeIcon);
@@ -621,7 +623,7 @@ function createPerformanceStatsTextRow(textElement) {
   textElement.appendChild(row);
   return {separator:separator,row:row,label:label,labelText:labelText,value:value,
     prefixText:prefixText,hq:hq,middleText:middleText,hdr:hdr,modeGroup:modeGroup,
-    modeIcon:modeIcon,modeText:modeText,suffixText:suffixText};
+    modeIcon:modeIcon,modeIconText:modeIconText,modeText:modeText,suffixText:suffixText};
 }
 function ensurePerformanceStatsOverlayElements() {
   var container = document.getElementById('performance-stats');
@@ -1349,7 +1351,7 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
         var iconClass = 'material-icons performance-stats-audio-mode-icon performance-stats-audio-mode-icon--' + mode.toLowerCase();
         if (slot.modeIcon.className !== iconClass) slot.modeIcon.className = iconClass;
         var iconText = mode === 'Hardware' ? 'check_circle' : 'error';
-        if (slot.modeIcon.textContent !== iconText) slot.modeIcon.textContent = iconText;
+        setPerformanceStatsTextNode(slot.modeIconText, iconText);
         setPerformanceStatsTextNode(slot.modeText, ' ' + mode + ']');
         setPerformanceStatsElementDisplay(slot.modeGroup, 'inline-block');
         setPerformanceStatsTextNode(slot.suffixText, suffix);
