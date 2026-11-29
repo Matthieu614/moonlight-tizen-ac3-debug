@@ -192,6 +192,19 @@ body[data-color-theme="black-orange"] #background-layer {
     pointer-events: none;
     background: #000;
 }
+
+/* Promote only the short-lived stream transition surface. The class is added
+   immediately before reveal and removed after the layer has become display:none. */
+#stream-transition-layer.stream-transition-compositing #stream-transition-frame {
+    will-change: transform, opacity;
+    transform: translate3d(0, 0, 0);
+}
+#stream-transition-layer.stream-transition-compositing #loadingSpinner {
+    will-change: opacity;
+}
+#stream-transition-layer.stream-transition-compositing .loading-spinner-bar::after {
+    will-change: opacity;
+}
 #stream-diagnostics-layer {
     display: none;
     z-index: 30;
@@ -3143,6 +3156,16 @@ body[data-color-theme="black-orange"] #background-layer {
 }
 #html-launch-splash-logo {
     z-index: 1;
+}
+
+/* The launch canvas and SVG are promoted only for the visible startup splash. */
+#html-launch-splash.is-active #html-launch-splash-stars {
+    will-change: transform;
+    transform: translate3d(0, 0, 0);
+}
+#html-launch-splash.is-active #html-launch-splash-logo,
+#html-launch-splash.is-active #html-splash-logo-group {
+    will-change: transform, opacity;
 }
 
 
