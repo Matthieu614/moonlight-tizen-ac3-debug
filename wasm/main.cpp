@@ -619,6 +619,7 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
     m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
     LiSetCaptureTimingStatsEnabled(false);
     PostToJs("Performance statistics worker could not be started");
+    PostToJs("NoStatMsg: ");
   }
 
   // Initialize the rendering surface before starting the connection
