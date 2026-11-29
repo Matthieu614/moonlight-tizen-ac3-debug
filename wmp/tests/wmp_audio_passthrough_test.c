@@ -25,11 +25,11 @@ int opus_eac3_transcoder_init(const void *configuration, int channels)
     ++g_transcoder_init_calls;
     return g_transcoder_init_result;
 }
-int opus_eac3_transcoder_process(const uint8_t *data, int size,
+int opus_eac3_transcoder_process(const uint8_t *data, int size, int collect_stats,
     const uint8_t **packet_data, int *packet_sizes,
     int packet_capacity, int *packet_count)
 {
-    (void)data; (void)size;
+    (void)data; (void)size; (void)collect_stats;
     if (!packet_data || !packet_sizes || !packet_count || packet_capacity < 1)
         return -1;
     packet_data[0] = g_fake_eac3_packet;
