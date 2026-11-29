@@ -165,10 +165,13 @@ bool OpusDolbyTranscoder::Initialize(
 bool OpusDolbyTranscoder::Transcode(
   const uint8_t* data,
   int size,
-  std::vector<std::vector<uint8_t>>& encodedPackets
+  std::vector<std::vector<uint8_t>>& encodedPackets,
+  bool collectStats
 ) {
   encodedPackets.clear();
-  const auto processingStart = std::chrono::steady_clock::now();
+  const auto processingStart = collectStats
+    ? std::chrono::steady_clock::now()
+    : std::chrono::steady_clock::time_point{};
   if (m_DecoderContext == nullptr || m_EncoderContext == nullptr ||
       m_DecodedFrame == nullptr || m_AudioFifo == nullptr ||
       data == nullptr || size <= 0) {
@@ -295,11 +298,13 @@ bool OpusDolbyTranscoder::Transcode(
     }
   }
 
-  const auto processingElapsed = std::chrono::steady_clock::now() - processingStart;
-  const uint64_t processingTimeNs = static_cast<uint64_t>(
-    std::chrono::duration_cast<std::chrono::nanoseconds>(processingElapsed).count());
-  m_ProcessingTimeNs.fetch_add(processingTimeNs, std::memory_order_relaxed);
-  m_ProcessedPackets.fetch_add(1, std::memory_order_relaxed);
+  if (collectStats) {
+    const auto processingElapsed = std::chrono::steady_clock::now() - processingStart;
+    const uint64_t processingTimeNs = static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(processingElapsed).count());
+    m_ProcessingTimeNs.fetch_add(processingTimeNs, std::memory_order_relaxed);
+    m_ProcessedPackets.fetch_add(1, std::memory_order_relaxed);
+  }
   return true;
 }
 
@@ -377,7 +382,7 @@ extern "C" int opus_eac3_transcoder_init(const void* opusConfiguration, int chan
 }
 
 extern "C" int opus_eac3_transcoder_process(
-    const uint8_t* data, int size,
+    const uint8_t* data, int size, int collectStats,
     const uint8_t** packetData, int* packetSizes,
     int packetCapacity, int* packetCount)
 {
@@ -388,7 +393,7 @@ extern "C" int opus_eac3_transcoder_process(
     }
     *packetCount = 0;
     s_nativeEncodedPackets->clear();
-    if (!s_nativeTranscoder->Transcode(data, size, *s_nativeEncodedPackets)) {
+    if (!s_nativeTranscoder->Transcode(data, size, *s_nativeEncodedPackets, collectStats != 0)) {
         return -1;
     }
     if (s_nativeEncodedPackets->size() > static_cast<size_t>(packetCapacity)) {
