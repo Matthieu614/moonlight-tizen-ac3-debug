@@ -650,14 +650,21 @@ function ensurePerformanceStatsOverlayElements() {
     container.appendChild(encryptionStatus);
   }
 
-  // Enforce the visual order even when the overlay elements already existed:
-  // host-client latency, network RTT, then host processing latency.
-  container.appendChild(textElement);
-  container.appendChild(captureWaiting);
-  container.appendChild(captureCanvas);
-  container.appendChild(canvas);
-  container.appendChild(hostCanvas);
-  container.appendChild(encryptionStatus);
+  // Enforce the visual order only when it is actually wrong. This helper is
+  // called by every graph renderer; moving existing nodes on every call forces
+  // repeated DOM mutations and layout work on the UI thread.
+  if (textElement.nextElementSibling !== captureWaiting ||
+      captureWaiting.nextElementSibling !== captureCanvas ||
+      captureCanvas.nextElementSibling !== canvas ||
+      canvas.nextElementSibling !== hostCanvas ||
+      hostCanvas.nextElementSibling !== encryptionStatus) {
+    container.appendChild(textElement);
+    container.appendChild(captureWaiting);
+    container.appendChild(captureCanvas);
+    container.appendChild(canvas);
+    container.appendChild(hostCanvas);
+    container.appendChild(encryptionStatus);
+  }
 
   ensurePerformanceStatsPills(container);
 
@@ -695,13 +702,20 @@ function ensurePerformanceStatsOverlayElements() {
     slowOpusIndicator.setAttribute('aria-label',
       'The learned slow Opus decoder preference is active for this session');
   }
-  container.insertBefore(slowOpusIndicator, engineElement);
-  slowOpusIndicator.style.display = window._slowOpusDecoderActive === true ? 'table' : 'none';
+  if (slowOpusIndicator.nextElementSibling !== engineElement) {
+    container.insertBefore(slowOpusIndicator, engineElement);
+  }
+  var slowOpusDisplay = window._slowOpusDecoderActive === true ? 'table' : 'none';
+  if (slowOpusIndicator.style.display !== slowOpusDisplay) {
+    slowOpusIndicator.style.display = slowOpusDisplay;
+  }
 
   // Keep the feature indicators as the first element in the overlay, above
   // the slow-Opus notice and the selected streaming engine.
   var pillsRow = container.querySelector('.performance-stats-pills');
-  if (pillsRow) container.insertBefore(pillsRow, container.firstChild);
+  if (pillsRow && container.firstElementChild !== pillsRow) {
+    container.insertBefore(pillsRow, container.firstChild);
+  }
 
   var activeEngine = window._activeStreamingEngine;
   var engineLabelElement = engineElement.querySelector('.performance-stats-label');
