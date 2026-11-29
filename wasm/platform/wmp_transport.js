@@ -1208,13 +1208,11 @@
   function sendInput(command, payload) {
     if (!command || !payload || typeof payload !== 'object') return Promise.resolve(false);
 
-    // Input forwarding is not a service lifecycle entry point. Only an
-    // accepted WMP stream session may send controls; never call connect() here,
-    // because connect() can launch both the service and its supervisor.
-    if (!startSessionAccepted || nativeTerminationEventSeen) return Promise.resolve(false);
-
-    // A missing MessagePort is a transport failure, not permission to restart
-    // WMP. Session preparation/startup owns process creation and recovery.
+    // Control forwarding depends only on the already-established MessagePort
+    // channel. It must not inspect or decide stream/session lifecycle, and must
+    // never call connect(), which can launch the service and its supervisor.
+    // If the service/port is unavailable, this input simply fails; later input
+    // can succeed once the lifecycle owner has made the service available.
     if (!remotePort || !localPort) return Promise.resolve(false);
 
     try {
