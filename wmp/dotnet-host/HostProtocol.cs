@@ -1701,8 +1701,11 @@ namespace MoonlightWmpHost
                             sessionInfoSent = true;
                     }
 
-                    SendStatsUpdateIfEnabled(appId, remotePort,
-                        FormatStats(request, streamInfo, opusSoftwareDecodeAverageUs));
+                    lock (Gate) collectStats = _statsEnabled;
+                    if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
+
+                    string formattedStats = FormatStats(request, streamInfo, opusSoftwareDecodeAverageUs);
+                    SendStatsUpdateIfEnabled(appId, remotePort, formattedStats);
 
                     if (stop.WaitOne(0)) break;
                     lock (Gate) collectStats = _statsEnabled;
@@ -1720,6 +1723,9 @@ namespace MoonlightWmpHost
                         captureTiming.MaxLatencyUs.ToString(CultureInfo.InvariantCulture) + "," +
                         captureTiming.AverageLatencyUs.ToString(CultureInfo.InvariantCulture);
                     SendStatsEventIfEnabled(appId, remotePort, graphMessage, null);
+                    lock (Gate) collectStats = _statsEnabled;
+                    if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
+
                     if (streamInfo.HostLatencyMaxTenthsMs != 0)
                     {
                         string hostLatency = "HostLatencyMsg: " +
