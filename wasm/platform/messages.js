@@ -141,6 +141,8 @@ const SyncFunctions = {
     window._ambilightRequestedFullRange = args[27] === true || args[27] === 1 || args[27] === 'true';
     window._confirmedGameMode = false;
     resetStreamingEngineState(activeStreamingEngine);
+    performanceStatsSlowOpusStatusReady = activeStreamingEngine === 'ESPLUSPLAYER';
+    window._negotiatedAudioInfo = null;
     window._esplusActiveAudioCodec = null;
     window._esplusAudioQuality = null;
     if (!activeStreamingEngine) {
@@ -1000,11 +1002,33 @@ function handlePerformanceStatsSnapshotComplete(message) {
   // The native marker may arrive before the first StatMsg. Latch completion
   // and wait for the first payload instead of discarding the initial snapshot.
   performanceStatsSnapshotComplete = true;
-  if (!performanceStatsPendingFirstReveal) return;
+  if (!performanceStatsPendingFirstReveal || performanceStatsFirstRevealCompleted) return;
 
   var snapshot = performanceStatsPendingSnapshot;
   if (!snapshot ||
       (!snapshot.statsText && !snapshot.graphSample && !snapshot.hostLatency)) return;
+
+  // These session properties must be definitive before the first layout is built.
+  if (!performanceStatsGameModeStatusReady || !performanceStatsSlowOpusStatusReady) return;
+  var sourceLines = String(snapshot.statsText || '').split('\\n');
+  var audioLine = sourceLines.filter(function(line) { return line.indexOf('Audio stream:') === 0; })[0] || '';
+  var negotiatedAudio = String(window._negotiatedAudioInfo || '').split('|')[0];
+  if (negotiatedAudio && negotiatedAudio !== 'OFF' &&
+      (!audioLine || /^Audio stream:\\s*-\\s*$/.test(audioLine) || /\\|HQ$/.test(audioLine.split(/\\s+/)[1] || ''))) {
+    return;
+  }
+
+  // Read network type once, immediately before the first presentation. The
+  // asynchronous result is part of the initialization barrier, not a live update.
+  if (!performanceStatsNetworkStatusReady) {
+    if (!performanceStatsNetworkLookupStarted) {
+      updatePerformanceStatsNetworkPills(function() {
+        handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
+      });
+    }
+    return;
+  }
+
   performanceStatsPendingSnapshot = null;
 
   try {
@@ -2261,6 +2285,7 @@ function handleMessage(msg) {
     }
   } else if (msg.indexOf('NegotiatedAudio: ') === 0) {
     var negotiatedAudioMessage = msg.replace('NegotiatedAudio: ', '');
+    window._negotiatedAudioInfo = negotiatedAudioMessage;
     updatePerformanceStatsPillsFromNegotiatedAudio(negotiatedAudioMessage);
     var negotiatedAudio = negotiatedAudioMessage.split('|');
     if (typeof isBitrateOptimizationEnabled === 'function' && isBitrateOptimizationEnabled() &&
