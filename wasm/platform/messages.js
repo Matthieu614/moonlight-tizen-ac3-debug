@@ -1323,11 +1323,11 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
   if (!elements || elements.text !== textElement) return;
   var initializeLayout = !performanceStatsPresentationInitialized;
   var sourceLines = String(sourceText || '').split('\n');
-  var videoLine = sourceLines.filter(function(line) { return line.indexOf('Video stream:') === 0; })[0] || '';
-  var audioLine = sourceLines.filter(function(line) { return line.indexOf('Audio stream:') === 0; })[0] || '';
-  var decoderLine = sourceLines.filter(function(line) { return line.indexOf('Decoding mode:') === 0; })[0] || '';
 
   if (initializeLayout) {
+    var videoLine = sourceLines.filter(function(line) { return line.indexOf('Video stream:') === 0; })[0] || '';
+    var audioLine = sourceLines.filter(function(line) { return line.indexOf('Audio stream:') === 0; })[0] || '';
+    var decoderLine = sourceLines.filter(function(line) { return line.indexOf('Decoding mode:') === 0; })[0] || '';
     setPerformanceStatsPill('h264', /H\.?264/i.test(videoLine));
     setPerformanceStatsPill('hevc', /HEVC|H\.?265/i.test(videoLine));
     setPerformanceStatsPill('av1', /AV1/i.test(videoLine));
