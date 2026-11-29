@@ -1382,6 +1382,10 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
             g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
           g_Instance->m_PerformanceStatsSnapshot = snapshot;
           g_Instance->m_PerformanceStatsSnapshotPending = true;
+          ClLogMessage("Performance statistics snapshot queued: interval=%u ms, received=%u, decoded=%u, rendered=%u, generation=%u\\n",
+            snapshot.intervalMs, snapshot.activeWindow.receivedFrames,
+            snapshot.activeWindow.decodedFrames, snapshot.activeWindow.renderedFrames,
+            snapshot.generation);
           g_Instance->m_PerformanceStatsChanged.notify_one();
         }
       }
@@ -1735,6 +1739,11 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
       snapshot = instance->m_PerformanceStatsSnapshot;
       instance->m_PerformanceStatsSnapshotPending = false;
     }
+
+    ClLogMessage("Performance statistics worker received snapshot: interval=%u ms, received=%u, decoded=%u, rendered=%u, generation=%u\\n",
+      snapshot.intervalMs, snapshot.activeWindow.receivedFrames,
+      snapshot.activeWindow.decodedFrames, snapshot.activeWindow.renderedFrames,
+      snapshot.generation);
 
     auto snapshotIsCurrent = [&]() {
       return instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed) &&
