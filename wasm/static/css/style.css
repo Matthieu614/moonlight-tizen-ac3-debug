@@ -1864,7 +1864,7 @@ body[data-color-theme="black-orange"] #background-layer {
     position: absolute;
     top: 10px;
     left: 10px;
-    width: 720px;
+    width: max-content;
     max-width: calc(100vw - 20px);
     box-sizing: border-box;
     padding: 20px;
@@ -1878,12 +1878,12 @@ body[data-color-theme="black-orange"] #background-layer {
 #performance-stats .performance-stats-pills {
     /* The overlay width is fixed for the session; indicators wrap inside it. */
     display: flex;
-    flex: 0 1 auto;
+    flex: 0 0 auto;
     flex-wrap: wrap;
     align-items: center;
     justify-content: flex-start;
     margin: 0 0 7px;
-    width: 100%;
+    width: max-content;
     max-width: 100%;
 }
 #performance-stats .performance-stats-pill {
