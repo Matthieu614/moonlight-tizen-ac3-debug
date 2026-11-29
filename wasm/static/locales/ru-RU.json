@@ -698,5 +698,6 @@
   "Requesting to close application %1$s...": "Запрошено закрытие приложения %1$s...",
   "Waiting for clock synchronization": "Ожидание синхронизации часов",
   "Host-client latency": "Задержка между хостом и клиентом",
-  "Host-client latency:": "Задержка между хостом и клиентом:"
+  "Host-client latency:": "Задержка между хостом и клиентом:",
+  "Memory usage: %1$s": "Использование памяти: %1$s"
 }
