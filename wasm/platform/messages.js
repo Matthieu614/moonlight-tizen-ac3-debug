@@ -368,6 +368,8 @@ var performanceStatsEnabled = null;
 var performanceStatsPendingSnapshot = null;
 var performanceStatsFirstRevealAt = 0;
 var performanceStatsRevealTimer = null;
+var performanceStatsOverlayElements = null;
+var PERFORMANCE_STATS_TEXT_ROW_CAPACITY = 64;
 
 // Keep the existing 70% panel opacity as the default for older installations.
 if (window._performanceStatsOverlayOpacity == null) {
@@ -429,6 +431,7 @@ function hidePerformanceStatsForStreamTermination() {
   }
   $('#connection-warnings').css('display', 'none').text('');
   $('#performance-stats').css('display', 'none').text('');
+  resetPerformanceStatsOverlayElementsCache();
   resetPerformanceStatsGraph();
 }
 
@@ -505,7 +508,7 @@ function setPerformanceStatsPill(name, active) {
   if (!Object.prototype.hasOwnProperty.call(window._performanceStatsPillState, name)) return;
   window._performanceStatsPillState[name] = active === true;
   var pill = document.querySelector('#performance-stats .performance-stats-pill[data-pill="' + name + '"]');
-  if (pill) pill.classList.toggle('is-active', active === true);
+  if (pill && pill.classList.contains('is-active') !== (active === true)) pill.classList.toggle('is-active', active === true);
 }
 function resetPerformanceStatsPills() {
   PERFORMANCE_STATS_PILL_DEFINITIONS.forEach(function(def) {
@@ -564,171 +567,212 @@ function updatePerformanceStatsPillsFromNegotiatedAudio(message) {
   setPerformanceStatsPill('51', channels === 6);
   setPerformanceStatsPill('71', channels === 8);
 }
+function setPerformanceStatsElementDisplay(element, display) {
+  if (element && element.style.display !== display) element.style.display = display;
+}
+function setPerformanceStatsTextNode(node, value) {
+  if (node && node.nodeValue !== value) node.nodeValue = value;
+}
+function createPerformanceStatsTextRow(textElement) {
+  var separator = document.createElement('div');
+  separator.className = 'performance-stats-separator';
+  separator.setAttribute('aria-hidden', 'true');
+  separator.style.display = 'none';
+  textElement.appendChild(separator);
+  var row = document.createElement('div');
+  row.className = 'performance-stats-row';
+  row.style.display = 'none';
+  var label = document.createElement('span');
+  label.className = 'performance-stats-label';
+  var labelText = document.createTextNode('');
+  label.appendChild(labelText);
+  var value = document.createElement('span');
+  value.className = 'performance-stats-value';
+  var prefixText = document.createTextNode('');
+  var hq = document.createElement('sup');
+  hq.className = 'performance-stats-audio-hq';
+  hq.style.display = 'none';
+  hq.textContent = 'HQ';
+  var middleText = document.createTextNode('');
+  var hdr = document.createElement('span');
+  hdr.className = 'performance-stats-hdr-rainbow';
+  hdr.style.display = 'none';
+  hdr.textContent = 'HDR';
+  var modeGroup = document.createElement('span');
+  modeGroup.className = 'performance-stats-audio-mode-group';
+  modeGroup.style.display = 'none';
+  var modeOpenText = document.createTextNode('[');
+  var modeIcon = document.createElement('i');
+  modeIcon.className = 'material-icons performance-stats-audio-mode-icon';
+  modeIcon.setAttribute('aria-hidden', 'true');
+  var modeText = document.createTextNode('');
+  modeGroup.appendChild(modeOpenText);
+  modeGroup.appendChild(modeIcon);
+  modeGroup.appendChild(modeText);
+  var suffixText = document.createTextNode('');
+  value.appendChild(prefixText);
+  value.appendChild(hq);
+  value.appendChild(middleText);
+  value.appendChild(hdr);
+  value.appendChild(modeGroup);
+  value.appendChild(suffixText);
+  row.appendChild(label);
+  row.appendChild(value);
+  textElement.appendChild(row);
+  return {separator:separator,row:row,label:label,labelText:labelText,value:value,
+    prefixText:prefixText,hq:hq,middleText:middleText,hdr:hdr,modeGroup:modeGroup,
+    modeIcon:modeIcon,modeText:modeText,suffixText:suffixText};
+}
 function ensurePerformanceStatsOverlayElements() {
   var container = document.getElementById('performance-stats');
   if (!container) return null;
+  if (performanceStatsOverlayElements && performanceStatsOverlayElements.container === container &&
+      performanceStatsOverlayElements.text.parentNode === container) return performanceStatsOverlayElements;
 
-  var textElement = container.querySelector('.performance-stats-text');
-  var canvas = container.querySelector('#performance-stats-graph');
-  var hostCanvas = container.querySelector('#performance-stats-host-graph');
-  var captureCanvas = container.querySelector('#performance-stats-capture-graph');
-  var captureWaiting = container.querySelector('#performance-stats-capture-waiting');
-  var encryptionStatus = container.querySelector('#performanceStatsEncryptionStatus');
-  if (!textElement || !canvas || !hostCanvas || !captureCanvas || !captureWaiting || !encryptionStatus) {
-    var previousText = textElement ? textElement.textContent : container.textContent;
-    container.textContent = '';
+  // One-time construction before the first reveal. Runtime updates reuse these nodes.
+  container.textContent = '';
+  var pillsRow = document.createElement('div');
+  pillsRow.className = 'performance-stats-pills';
+  pillsRow.setAttribute('aria-label', 'Stream feature indicators');
+  PERFORMANCE_STATS_PILL_DEFINITIONS.forEach(function(def) {
+    var pill = document.createElement('span');
+    pill.className = 'performance-stats-pill';
+    pill.dataset.pill = def[0];
+    pill.textContent = def[1];
+    if (window._performanceStatsPillState[def[0]] === true) pill.classList.add('is-active');
+    pillsRow.appendChild(pill);
+  });
+  var slowOpusIndicator = document.createElement('div');
+  slowOpusIndicator.className = 'performance-stats-slow-opus';
+  slowOpusIndicator.textContent = 'SLOW OPUS ACTIVE';
+  slowOpusIndicator.setAttribute('aria-label',
+    'The learned slow Opus decoder preference is active for this session');
+  slowOpusIndicator.style.display = window._slowOpusDecoderActive === true ? 'table' : 'none';
 
-    textElement = document.createElement('div');
-    textElement.className = 'performance-stats-text';
-    textElement.textContent = previousText || '';
+  var engineElement = document.createElement('div');
+  engineElement.className = 'performance-stats-row performance-stats-engine';
+  var engineLabel = document.createElement('span');
+  engineLabel.className = 'performance-stats-label';
+  var engineLabelText = document.createTextNode('');
+  engineLabel.appendChild(engineLabelText);
+  var engineValue = document.createElement('span');
+  engineValue.className = 'performance-stats-value';
+  var engineValueText = document.createTextNode('');
+  engineValue.appendChild(engineValueText);
+  engineElement.appendChild(engineLabel);
+  engineElement.appendChild(engineValue);
 
-    canvas = document.createElement('canvas');
-    canvas.id = 'performance-stats-graph';
-    canvas.setAttribute('role', 'img');
-    canvas.setAttribute('aria-label', t('Network latency (RTT, ms)'));
-    canvas.style.display = 'block';
-    canvas.style.width = '0px';
-    canvas.style.minWidth = '100%';
-    canvas.style.height = PERFORMANCE_STATS_GRAPH_HEIGHT + 'px';
-    canvas.style.marginTop = '16px';
-
-    hostCanvas = document.createElement('canvas');
-    hostCanvas.id = 'performance-stats-host-graph';
-    hostCanvas.setAttribute('role', 'img');
-    hostCanvas.setAttribute('aria-label', t('Host processing latency (ms)'));
-    hostCanvas.style.display = 'block';
-    hostCanvas.style.width = '0px';
-    hostCanvas.style.minWidth = '100%';
-    hostCanvas.style.height = PERFORMANCE_STATS_GRAPH_HEIGHT + 'px';
-    hostCanvas.style.marginTop = '16px';
-
-    captureCanvas = document.createElement('canvas');
-    captureCanvas.id = 'performance-stats-capture-graph';
-    captureCanvas.setAttribute('role', 'img');
-    captureCanvas.setAttribute('aria-label', t('Host-client latency'));
-    captureCanvas.style.display = 'none';
-    captureCanvas.style.width = '0px';
-    captureCanvas.style.minWidth = '100%';
-    captureCanvas.style.height = PERFORMANCE_STATS_CAPTURE_GRAPH_HEIGHT + 'px';
-    captureCanvas.style.marginTop = '16px';
-
-    captureWaiting = document.createElement('div');
-    captureWaiting.id = 'performance-stats-capture-waiting';
-    captureWaiting.className = 'performance-stats-capture-waiting';
-    captureWaiting.style.display = 'none';
-    captureWaiting.style.width = '0px';
-    captureWaiting.style.minWidth = '100%';
-    var captureSpinner = document.createElement('span');
-    captureSpinner.className = 'performance-stats-capture-spinner';
-    captureSpinner.setAttribute('aria-hidden', 'true');
-    var captureWaitingText = document.createElement('span');
-    captureWaitingText.textContent = t('Waiting for clock synchronization');
-    captureWaiting.appendChild(captureSpinner);
-    captureWaiting.appendChild(captureWaitingText);
-
-    encryptionStatus = document.createElement('div');
-    encryptionStatus.id = 'performanceStatsEncryptionStatus';
-    encryptionStatus.className = 'stream-encryption-status performance-stats-encryption-status';
-    encryptionStatus.setAttribute('aria-live', 'polite');
-
-    var encryptionIcon = document.createElement('i');
-    encryptionIcon.id = 'performanceStatsEncryptionIcon';
-    encryptionIcon.className = 'stream-encryption-icon material-icons';
-    encryptionIcon.setAttribute('aria-hidden', 'true');
-    encryptionIcon.textContent = 'lock';
-
-    var encryptionMessage = document.createElement('span');
-    encryptionMessage.id = 'performanceStatsEncryptionMessage';
-
-    encryptionStatus.appendChild(encryptionIcon);
-    encryptionStatus.appendChild(encryptionMessage);
-    container.appendChild(textElement);
-    container.appendChild(captureWaiting);
-    container.appendChild(captureCanvas);
-    container.appendChild(canvas);
-    container.appendChild(hostCanvas);
-    container.appendChild(encryptionStatus);
+  var textElement = document.createElement('div');
+  textElement.className = 'performance-stats-text';
+  var textRows = [];
+  for (var rowIndex = 0; rowIndex < PERFORMANCE_STATS_TEXT_ROW_CAPACITY; rowIndex++) {
+    textRows.push(createPerformanceStatsTextRow(textElement));
   }
+  var captureTimingRow = document.createElement('div');
+  captureTimingRow.id = 'performance-stats-capture-timing-row';
+  captureTimingRow.className = 'performance-stats-row';
+  captureTimingRow.style.display = 'none';
+  var captureTimingLabel = document.createElement('span');
+  captureTimingLabel.className = 'performance-stats-label';
+  captureTimingLabel.textContent = t('Host-client latency:');
+  var captureTimingValue = document.createElement('span');
+  captureTimingValue.className = 'performance-stats-value';
+  var captureTimingValueText = document.createTextNode('');
+  captureTimingValue.appendChild(captureTimingValueText);
+  captureTimingRow.appendChild(captureTimingLabel);
+  captureTimingRow.appendChild(captureTimingValue);
+  textElement.appendChild(captureTimingRow);
 
-  ensurePerformanceStatsPills(container);
+  var canvas = document.createElement('canvas');
+  canvas.id = 'performance-stats-graph';
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', t('Network latency (RTT, ms)'));
+  canvas.style.display = 'block';
+  canvas.style.width = '0px';
+  canvas.style.minWidth = '100%';
+  canvas.style.height = PERFORMANCE_STATS_GRAPH_HEIGHT + 'px';
+  canvas.style.marginTop = '16px';
+  var hostCanvas = document.createElement('canvas');
+  hostCanvas.id = 'performance-stats-host-graph';
+  hostCanvas.setAttribute('role', 'img');
+  hostCanvas.setAttribute('aria-label', t('Host processing latency (ms)'));
+  hostCanvas.style.display = 'block';
+  hostCanvas.style.width = '0px';
+  hostCanvas.style.minWidth = '100%';
+  hostCanvas.style.height = PERFORMANCE_STATS_GRAPH_HEIGHT + 'px';
+  hostCanvas.style.marginTop = '16px';
+  var captureCanvas = document.createElement('canvas');
+  captureCanvas.id = 'performance-stats-capture-graph';
+  captureCanvas.setAttribute('role', 'img');
+  captureCanvas.setAttribute('aria-label', t('Host-client latency'));
+  captureCanvas.style.display = 'none';
+  captureCanvas.style.width = '0px';
+  captureCanvas.style.minWidth = '100%';
+  captureCanvas.style.height = PERFORMANCE_STATS_CAPTURE_GRAPH_HEIGHT + 'px';
+  captureCanvas.style.marginTop = '16px';
+  var captureWaiting = document.createElement('div');
+  captureWaiting.id = 'performance-stats-capture-waiting';
+  captureWaiting.className = 'performance-stats-capture-waiting';
+  captureWaiting.style.display = 'none';
+  captureWaiting.style.width = '0px';
+  captureWaiting.style.minWidth = '100%';
+  var captureSpinner = document.createElement('span');
+  captureSpinner.className = 'performance-stats-capture-spinner';
+  captureSpinner.setAttribute('aria-hidden', 'true');
+  var captureWaitingText = document.createElement('span');
+  captureWaitingText.textContent = t('Waiting for clock synchronization');
+  captureWaiting.appendChild(captureSpinner);
+  captureWaiting.appendChild(captureWaitingText);
+  var encryptionStatus = document.createElement('div');
+  encryptionStatus.id = 'performanceStatsEncryptionStatus';
+  encryptionStatus.className = 'stream-encryption-status performance-stats-encryption-status';
+  encryptionStatus.setAttribute('aria-live', 'polite');
+  var encryptionIcon = document.createElement('i');
+  encryptionIcon.id = 'performanceStatsEncryptionIcon';
+  encryptionIcon.className = 'stream-encryption-icon material-icons';
+  encryptionIcon.setAttribute('aria-hidden', 'true');
+  encryptionIcon.textContent = 'lock';
+  var encryptionMessage = document.createElement('span');
+  encryptionMessage.id = 'performanceStatsEncryptionMessage';
+  encryptionStatus.appendChild(encryptionIcon);
+  encryptionStatus.appendChild(encryptionMessage);
 
-  // Keep the selected engine visible above the shared statistics for both
-  // renderers. This is UI metadata, not an engine-specific performance metric.
-  var engineElement = container.querySelector('.performance-stats-engine');
-  if (!engineElement) {
-    engineElement = document.createElement('div');
-    engineElement.className = 'performance-stats-row performance-stats-engine';
-    var engineLabel = document.createElement('span');
-    engineLabel.className = 'performance-stats-label';
-    var engineValue = document.createElement('span');
-    engineValue.className = 'performance-stats-value';
-    engineElement.appendChild(engineLabel);
-    engineElement.appendChild(engineValue);
-    container.insertBefore(engineElement, container.firstChild);
-  } else if (!engineElement.querySelector('.performance-stats-label') ||
-             !engineElement.querySelector('.performance-stats-value')) {
-    engineElement.className = 'performance-stats-row performance-stats-engine';
-    engineElement.textContent = '';
-    var engineLabel = document.createElement('span');
-    engineLabel.className = 'performance-stats-label';
-    var engineValue = document.createElement('span');
-    engineValue.className = 'performance-stats-value';
-    engineElement.appendChild(engineLabel);
-    engineElement.appendChild(engineValue);
-  }
-  // This compact diagnostic belongs at the very top of the overlay, above
-  // the engine row. Its visibility follows the session capability, not decoder success.
-  var slowOpusIndicator = container.querySelector('.performance-stats-slow-opus');
-  if (!slowOpusIndicator) {
-    slowOpusIndicator = document.createElement('div');
-    slowOpusIndicator.className = 'performance-stats-slow-opus';
-    slowOpusIndicator.textContent = 'SLOW OPUS ACTIVE';
-    slowOpusIndicator.setAttribute('aria-label',
-      'The learned slow Opus decoder preference is active for this session');
-  }
-  if (slowOpusIndicator.nextElementSibling !== engineElement) {
-    container.insertBefore(slowOpusIndicator, engineElement);
-  }
-  var slowOpusDisplay = window._slowOpusDecoderActive === true ? 'table' : 'none';
-  if (slowOpusIndicator.style.display !== slowOpusDisplay) {
-    slowOpusIndicator.style.display = slowOpusDisplay;
-  }
-
-  // Keep the feature indicators as the first element in the overlay, above
-  // the slow-Opus notice and the selected streaming engine.
-  var pillsRow = container.querySelector('.performance-stats-pills');
-  if (pillsRow && container.firstElementChild !== pillsRow) {
-    container.insertBefore(pillsRow, container.firstChild);
-  }
-
+  // The graph order is fixed at creation and never repaired or changed at runtime.
+  container.appendChild(pillsRow);
+  container.appendChild(slowOpusIndicator);
+  container.appendChild(engineElement);
+  container.appendChild(textElement);
+  container.appendChild(captureWaiting);
+  container.appendChild(captureCanvas);
+  container.appendChild(canvas);
+  container.appendChild(hostCanvas);
+  container.appendChild(encryptionStatus);
   var activeEngine = window._activeStreamingEngine;
-  var engineLabelElement = engineElement.querySelector('.performance-stats-label');
-  var engineValueElement = engineElement.querySelector('.performance-stats-value');
-  engineLabelElement.textContent = activeEngine ? 'Motor:' : '';
-  engineValueElement.textContent = activeEngine === 'ESPLUSPLAYER'
-    ? t('Native')
-    : activeEngine === 'EMSS' ? 'EMSS' : '';
-
-  // The stream-negotiation result is cached by the transition screen. Reuse it
-  // here instead of querying the core again, since this overlay may be created later.
-  if (typeof currentStreamEncryptionStatus === 'number' &&
-      currentStreamEncryptionStatus >= 0 &&
+  setPerformanceStatsTextNode(engineLabelText, activeEngine ? 'Motor:' : '');
+  setPerformanceStatsTextNode(engineValueText, activeEngine === 'ESPLUSPLAYER'
+    ? t('Native') : activeEngine === 'EMSS' ? 'EMSS' : '');
+  performanceStatsOverlayElements = {
+    container:container,text:textElement,textRows:textRows,captureTimingRow:captureTimingRow,
+    captureTimingValueText:captureTimingValueText,canvas:canvas,hostCanvas:hostCanvas,
+    captureCanvas:captureCanvas,captureWaiting:captureWaiting,encryptionStatus:encryptionStatus,
+    engineLabelText:engineLabelText,engineValueText:engineValueText,
+    slowOpusIndicator:slowOpusIndicator,pillsRow:pillsRow
+  };
+  if (typeof currentStreamEncryptionStatus === 'number' && currentStreamEncryptionStatus >= 0 &&
       typeof renderStreamEncryptionStatus === 'function') {
     renderStreamEncryptionStatus(currentStreamEncryptionStatus, ['performanceStatsEncryptionStatus']);
   }
-
-  return {
-    container: container,
-    text: textElement,
-    canvas: canvas,
-    hostCanvas: hostCanvas,
-    captureCanvas: captureCanvas,
-    captureWaiting: captureWaiting,
-    encryptionStatus: encryptionStatus
-  };
+  return performanceStatsOverlayElements;
 }
-
-
+function resetPerformanceStatsOverlayElementsCache() {
+  performanceStatsOverlayElements = null;
+}
+function getPerformanceStatsOverlayCanvasWidth(elements) {
+  var style = window.getComputedStyle ? window.getComputedStyle(elements.container) : null;
+  var padding = style ? (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0) : 0;
+  var available = Math.round(elements.container.clientWidth - padding);
+  return Math.max(1, available || elements.container.clientWidth || 300);
+}
 
 function getPerformanceStatsGraphColor(sample) {
   if (sample.droppedFrames > 0 || sample.rtt >= 20 || sample.variance >= 50) {
@@ -746,18 +790,13 @@ function getPerformanceStatsGraphColor(sample) {
   return PERFORMANCE_STATS_GRAPH_COLORS.good;
 }
 
-function drawPerformanceStatsGraph() {
-  var elements = ensurePerformanceStatsOverlayElements();
+function drawPerformanceStatsGraph(elements, width) {
+  elements = elements || ensurePerformanceStatsOverlayElements();
   if (!elements) return;
 
   var canvas = elements.canvas;
-  var containerStyle = window.getComputedStyle ? window.getComputedStyle(elements.container) : null;
-  var horizontalPadding = containerStyle
-    ? (parseFloat(containerStyle.paddingLeft) || 0) + (parseFloat(containerStyle.paddingRight) || 0)
-    : 0;
-  var availableWidth = Math.round(elements.container.clientWidth - horizontalPadding);
   // Canvas intrinsic dimensions must never feed back into the overlay's layout width.
-  var width = Math.max(1, availableWidth || elements.container.clientWidth || 300);
+  width = Number.isFinite(width) ? width : getPerformanceStatsOverlayCanvasWidth(elements);
 
   var context = canvas.getContext('2d');
   if (!context) return;
@@ -933,10 +972,13 @@ function handlePerformanceStatsGraphMessage(message) {
 
   try {
     appendPerformanceStatsGraphSample(sample);
-    updatePerformanceStatsCaptureTimingRow(document.querySelector('#performance-stats .performance-stats-text'));
-    drawPerformanceStatsGraph();
-    drawHostProcessingLatencyGraph();
-    drawCaptureTimingLatencyGraph();
+    var elements = ensurePerformanceStatsOverlayElements();
+    if (!elements) return;
+    updatePerformanceStatsCaptureTimingRow(elements.text);
+    var width = getPerformanceStatsOverlayCanvasWidth(elements);
+    drawPerformanceStatsGraph(elements, width);
+    drawHostProcessingLatencyGraph(elements, width);
+    drawCaptureTimingLatencyGraph(elements, width);
   } catch (error) {
     console.warn('[messages.js] Unable to render performance statistics graph:', error);
   }
@@ -980,9 +1022,10 @@ function handlePerformanceStatsSnapshotComplete(message) {
       }
     }
     appendPerformanceStatsGraphSample(snapshot.graphSample);
-    drawPerformanceStatsGraph();
-    drawHostProcessingLatencyGraph();
-    drawCaptureTimingLatencyGraph();
+    var width = getPerformanceStatsOverlayCanvasWidth(elements);
+    drawPerformanceStatsGraph(elements, width);
+    drawHostProcessingLatencyGraph(elements, width);
+    drawCaptureTimingLatencyGraph(elements, width);
 
     performanceStatsInitialSnapshotReady = true;
     revealPerformanceStatsOverlayWhenReady();
@@ -1016,18 +1059,13 @@ function handlePerformanceStatsHostLatencyMessage(message) {
 
 // Repeat the most recently reported values on regular graph ticks until another
 // host sample arrives, producing continuous line series even for sparse updates.
-function drawHostProcessingLatencyGraph() {
-  var elements = ensurePerformanceStatsOverlayElements();
+function drawHostProcessingLatencyGraph(elements, width) {
+  elements = elements || ensurePerformanceStatsOverlayElements();
   if (!elements) return;
 
   var canvas = elements.hostCanvas;
-  var containerStyle = window.getComputedStyle ? window.getComputedStyle(elements.container) : null;
-  var horizontalPadding = containerStyle
-    ? (parseFloat(containerStyle.paddingLeft) || 0) + (parseFloat(containerStyle.paddingRight) || 0)
-    : 0;
-  var availableWidth = Math.round(elements.container.clientWidth - horizontalPadding);
   // Canvas intrinsic dimensions must never feed back into the overlay's layout width.
-  var width = Math.max(1, availableWidth || elements.container.clientWidth || 300);
+  width = Number.isFinite(width) ? width : getPerformanceStatsOverlayCanvasWidth(elements);
   if (canvas.width !== width) canvas.width = width;
   if (canvas.height !== PERFORMANCE_STATS_GRAPH_HEIGHT) canvas.height = PERFORMANCE_STATS_GRAPH_HEIGHT;
 
@@ -1113,32 +1151,27 @@ function drawHostProcessingLatencyGraph() {
   });
 }
 
-function drawCaptureTimingLatencyGraph() {
-  var elements = ensurePerformanceStatsOverlayElements();
+function drawCaptureTimingLatencyGraph(elements, width) {
+  elements = elements || ensurePerformanceStatsOverlayElements();
   if (!elements) return;
 
   var canvas = elements.captureCanvas;
   var waiting = elements.captureWaiting;
   if (performanceStatsCaptureTimingSupported !== true) {
-    canvas.style.display = 'none';
-    waiting.style.display = 'none';
+    setPerformanceStatsElementDisplay(canvas, 'none');
+    setPerformanceStatsElementDisplay(waiting, 'none');
     return;
   }
   if (!Number.isFinite(performanceStatsCaptureTimingLatest)) {
-    canvas.style.display = 'none';
-    waiting.style.display = 'flex';
+    setPerformanceStatsElementDisplay(canvas, 'none');
+    setPerformanceStatsElementDisplay(waiting, 'flex');
     return;
   }
-  waiting.style.display = 'none';
-  canvas.style.display = 'block';
+  setPerformanceStatsElementDisplay(waiting, 'none');
+  setPerformanceStatsElementDisplay(canvas, 'block');
 
-  var containerStyle = window.getComputedStyle ? window.getComputedStyle(elements.container) : null;
-  var horizontalPadding = containerStyle
-    ? (parseFloat(containerStyle.paddingLeft) || 0) + (parseFloat(containerStyle.paddingRight) || 0)
-    : 0;
-  var availableWidth = Math.round(elements.container.clientWidth - horizontalPadding);
   // Canvas intrinsic dimensions must never feed back into the overlay's layout width.
-  var width = Math.max(1, availableWidth || elements.container.clientWidth || 300);
+  width = Number.isFinite(width) ? width : getPerformanceStatsOverlayCanvasWidth(elements);
   if (canvas.width !== width) canvas.width = width;
   if (canvas.height !== PERFORMANCE_STATS_CAPTURE_GRAPH_HEIGHT) canvas.height = PERFORMANCE_STATS_CAPTURE_GRAPH_HEIGHT;
 
@@ -1209,46 +1242,25 @@ function drawCaptureTimingLatencyGraph() {
 }
 
 
-// Show the latest host-to-client arrival measurement as a regular statistics row.
-// The row exists only when the host negotiated captureTiming and a valid sample arrived.
 function updatePerformanceStatsCaptureTimingRow(textElement) {
-  if (!textElement) return;
-
-  var row = textElement.querySelector('#performance-stats-capture-timing-row');
-  if (performanceStatsCaptureTimingSupported !== true ||
-      !Number.isFinite(performanceStatsCaptureTimingLatest)) {
-    if (row && row.parentNode) row.parentNode.removeChild(row);
-    return;
-  }
-
-  if (!row) {
-    row = document.createElement('div');
-    row.id = 'performance-stats-capture-timing-row';
-    row.className = 'performance-stats-row';
-
-    var label = document.createElement('span');
-    label.className = 'performance-stats-label';
-    label.textContent = t('Host-client latency:');
-
-    var value = document.createElement('span');
-    value.className = 'performance-stats-value';
-    value.id = 'performance-stats-capture-timing-value';
-
-    row.appendChild(label);
-    row.appendChild(value);
-    textElement.appendChild(row);
-  }
-
-  var valueElement = row.querySelector('#performance-stats-capture-timing-value');
-  if (valueElement) valueElement.textContent = String(Math.round(performanceStatsCaptureTimingLatest)) + ' ms';
+  var elements = performanceStatsOverlayElements;
+  if (!elements || (textElement && elements.text !== textElement)) return;
+  var supported = performanceStatsCaptureTimingSupported === true &&
+    Number.isFinite(performanceStatsCaptureTimingLatest);
+  setPerformanceStatsElementDisplay(elements.captureTimingRow, supported ? '' : 'none');
+  if (supported) setPerformanceStatsTextNode(elements.captureTimingValueText,
+    String(Math.round(performanceStatsCaptureTimingLatest)) + ' ms');
 }
 
-// Render statistics as two-column rows: labels on the left and values on the right.
+// Render into preallocated rows. Periodic messages update existing text nodes,
+// classes and visibility; they do not replace, insert or remove DOM elements.
 function renderPerformanceStatsText(textElement, text, sourceText) {
-  var rawStats = String(sourceText || '');
-  var videoLine = rawStats.split('\n').filter(function(line) { return line.indexOf('Video stream:') === 0; })[0] || '';
-  var audioLine = rawStats.split('\n').filter(function(line) { return line.indexOf('Audio stream:') === 0; })[0] || '';
-  var decoderLine = rawStats.split('\n').filter(function(line) { return line.indexOf('Decoding mode:') === 0; })[0] || '';
+  var elements = performanceStatsOverlayElements;
+  if (!elements || elements.text !== textElement) return;
+  var sourceLines = String(sourceText || '').split('\n');
+  var videoLine = sourceLines.filter(function(line) { return line.indexOf('Video stream:') === 0; })[0] || '';
+  var audioLine = sourceLines.filter(function(line) { return line.indexOf('Audio stream:') === 0; })[0] || '';
+  var decoderLine = sourceLines.filter(function(line) { return line.indexOf('Decoding mode:') === 0; })[0] || '';
   setPerformanceStatsPill('h264', /H\.?264/i.test(videoLine));
   setPerformanceStatsPill('hevc', /HEVC|H\.?265/i.test(videoLine));
   setPerformanceStatsPill('av1', /AV1/i.test(videoLine));
@@ -1258,137 +1270,99 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
   var audioCodec = audioLine.match(/Audio stream:\s*(OPUS|AC-3|E-AC-3)/i);
   var audioLayout = audioLine.match(/\((Stereo|5\.1|7\.1)(?:,\s*\d+\s*channels?)?,\s*[\d.]+\s*kbps\)/i);
   if (audioCodec) {
-    var normalizedAudioCodec = audioCodec[1].toUpperCase();
-    setPerformanceStatsPill('opus', normalizedAudioCodec === 'OPUS');
-    setPerformanceStatsPill('dd', normalizedAudioCodec === 'AC-3');
-    setPerformanceStatsPill('ddplus', normalizedAudioCodec === 'E-AC-3');
+    var codec = audioCodec[1].toUpperCase();
+    setPerformanceStatsPill('opus', codec === 'OPUS');
+    setPerformanceStatsPill('dd', codec === 'AC-3');
+    setPerformanceStatsPill('ddplus', codec === 'E-AC-3');
   }
   if (audioLayout) {
-    var normalizedLayout = audioLayout[1];
-    setPerformanceStatsPill('stereo', normalizedLayout === 'Stereo');
-    setPerformanceStatsPill('51', normalizedLayout === '5.1');
-    setPerformanceStatsPill('71', normalizedLayout === '7.1');
+    setPerformanceStatsPill('stereo', audioLayout[1] === 'Stereo');
+    setPerformanceStatsPill('51', audioLayout[1] === '5.1');
+    setPerformanceStatsPill('71', audioLayout[1] === '7.1');
   }
-  // The decoder mode is embedded in brackets in the Audio stream line.
-  // It is a guaranteed choice for enabled audio: Hardware or Software.
-  var hardwareDecoding = /\[\s*Hardware\s*\]/i.test(audioLine);
-  var softwareDecoding = /\[\s*Software\s*\]/i.test(audioLine);
-  setPerformanceStatsPill('harddec', hardwareDecoding);
-  setPerformanceStatsPill('softdec', !hardwareDecoding && (softwareDecoding || audioLine.indexOf('Audio stream:') === 0));
-  textElement.textContent = '';
-  var sourceLines = String(sourceText || '').split('\n');
-  String(text || '').split('\n').forEach(function(line, lineIndex) {
-    if (!line) return;
-    if (sourceLines[lineIndex] &&
-        sourceLines[lineIndex].indexOf('Frames dropped by your network connection:') === 0) {
-      var separator = document.createElement('div');
-      separator.className = 'performance-stats-separator';
-      separator.setAttribute('aria-hidden', 'true');
-      textElement.appendChild(separator);
+  var hardware = /\[\s*Hardware\s*\]/i.test(audioLine);
+  var software = /\[\s*Software\s*\]/i.test(audioLine);
+  setPerformanceStatsPill('harddec', hardware);
+  setPerformanceStatsPill('softdec', !hardware && (software || audioLine.indexOf('Audio stream:') === 0));
+
+  var lines = String(text || '').split('\n').filter(function(line) { return line.length > 0; });
+  var rows = elements.textRows;
+  for (var i = 0; i < rows.length; i++) {
+    var slot = rows[i];
+    var line = i < lines.length ? lines[i] : '';
+    if (!line) {
+      setPerformanceStatsElementDisplay(slot.separator, 'none');
+      setPerformanceStatsElementDisplay(slot.row, 'none');
+      continue;
     }
-    var row = document.createElement('div');
-    if (sourceLines[lineIndex] && sourceLines[lineIndex].indexOf('Audio FEC:') === 0) {
-      var fecMatch = sourceLines[lineIndex].match(/^Audio FEC: (\d+) recovered · (\d+) failed · (\d+) out-of-order$/);
-      var recovered = fecMatch ? Number(fecMatch[1]) : 0;
-      var failed = fecMatch ? Number(fecMatch[2]) : 0;
-      var outOfOrder = fecMatch ? Number(fecMatch[3]) : 0;
-      var severity = failed > 0 ? 'critical' : (recovered > 0 || outOfOrder > 0 ? 'warning' : 'normal');
-      row.className = 'performance-stats-row performance-stats-audio-fec performance-stats-audio-fec--' + severity;
+    var sourceLine = sourceLines[i] || '';
+    setPerformanceStatsElementDisplay(slot.separator,
+      sourceLine.indexOf('Frames dropped by your network connection:') === 0 ? '' : 'none');
+    setPerformanceStatsElementDisplay(slot.row, '');
+    var colon = line.indexOf(':');
+    var hasLabel = colon > 0;
+    var rowClass = hasLabel ? 'performance-stats-row' : 'performance-stats-message';
+    var fec = sourceLine.indexOf('Audio FEC:') === 0
+      ? sourceLine.match(/^Audio FEC: (\d+) recovered · (\d+) failed · (\d+) out-of-order$/) : null;
+    if (fec) {
+      var recovered = Number(fec[1]), failed = Number(fec[2]), outOfOrder = Number(fec[3]);
+      rowClass += ' performance-stats-audio-fec performance-stats-audio-fec--' +
+        (failed > 0 ? 'critical' : (recovered > 0 || outOfOrder > 0 ? 'warning' : 'normal'));
     }
-    var separator = line.indexOf(':');
-    if (separator > 0) {
-      row.className = row.className || 'performance-stats-row';
-      var label = document.createElement('span');
-      label.className = 'performance-stats-label';
-      label.textContent = line.slice(0, separator + 1);
-      var value = document.createElement('span');
-      value.className = 'performance-stats-value';
-      var valueText = line.slice(separator + 1).trim();
-      var sourceLine = sourceLines[lineIndex] || '';
-      var isAudioStreamLine = sourceLine.indexOf('Audio stream:') === 0;
-      var audioCodecMatch = isAudioStreamLine ? valueText.match(/^(\S+)([\s\S]*)$/) : null;
-      var hqMarkerMatch = audioCodecMatch && audioCodecMatch[1].match(/\|HQ(G)?$/);
-      var hasHqMarker = !!hqMarkerMatch;
-      var audioHighQualityConfirmed = !!(hqMarkerMatch && hqMarkerMatch[1] === 'G');
-      if (hasHqMarker) {
-        valueText = audioCodecMatch[1].replace(/\|HQG?$/, '') + audioCodecMatch[2];
-      }
-      var audioHighQuality = isAudioStreamLine && hasHqMarker;
-      var audioModeMatch = isAudioStreamLine
-        ? valueText.match(/\[(Hardware|Software)\]/)
-        : null;
-      // ESPlusPlayer normally forwards the negotiated codec to the native
-      // player. Preserve an explicit [Software] marker when the Tizen 5 OPUS
-      // preroll fallback is active; default to [Hardware] for native passthrough.
-      if (isAudioStreamLine && window._activeStreamingEngine === 'ESPLUSPLAYER') {
-        if (!audioModeMatch && valueText !== '-') {
-          valueText = valueText.replace(/^(\S+)(?=\s|\(|$)/, '$1 [Hardware]');
-          audioModeMatch = valueText.match(/\[Hardware\]/);
-        }
-      }
-      function appendAudioCodecPrefix(prefix, suffix) {
-        if (!audioHighQuality) {
-          value.appendChild(document.createTextNode(prefix + suffix));
-          return;
-        }
-        var codecMatch = prefix.match(/^(\S+)([\s\S]*)$/);
-        if (!codecMatch) {
-          value.appendChild(document.createTextNode(prefix + suffix));
-          return;
-        }
-        value.appendChild(document.createTextNode(codecMatch[1]));
-        var hq = document.createElement('sup');
-        hq.className = 'performance-stats-audio-hq' +
-          (audioHighQualityConfirmed ? ' performance-stats-audio-hq--confirmed' : '');
-        hq.textContent = 'HQ';
-        hq.setAttribute('aria-label', 'High quality audio');
-        value.appendChild(hq);
-        value.appendChild(document.createTextNode(codecMatch[2] + suffix));
-      }
-      if (audioModeMatch) {
-        var modeStart = audioModeMatch.index;
-        var modeEnd = modeStart + audioModeMatch[0].length;
-        appendAudioCodecPrefix(valueText.slice(0, modeStart), '');
+    if (slot.row.className !== rowClass) slot.row.className = rowClass;
+    setPerformanceStatsElementDisplay(slot.label, hasLabel ? '' : 'none');
+    var valueText = hasLabel ? line.slice(colon + 1).trim() : line;
+    setPerformanceStatsTextNode(slot.labelText, hasLabel ? line.slice(0, colon + 1) : '');
+    setPerformanceStatsElementDisplay(slot.hq, 'none');
+    setPerformanceStatsElementDisplay(slot.hdr, 'none');
+    setPerformanceStatsElementDisplay(slot.modeGroup, 'none');
+    setPerformanceStatsTextNode(slot.prefixText, valueText);
+    setPerformanceStatsTextNode(slot.middleText, '');
+    setPerformanceStatsTextNode(slot.suffixText, '');
 
-        var modeGroup = document.createElement('span');
-        modeGroup.className = 'performance-stats-audio-mode-group';
-
-        var modeIcon = document.createElement('i');
-        modeIcon.className = 'material-icons performance-stats-audio-mode-icon performance-stats-audio-mode-icon--' +
-          audioModeMatch[1].toLowerCase();
-        modeIcon.setAttribute('aria-hidden', 'true');
-        modeIcon.textContent = audioModeMatch[1] === 'Hardware' ? 'check_circle' : 'error';
-
-        modeGroup.appendChild(document.createTextNode('['));
-        modeGroup.appendChild(modeIcon);
-        modeGroup.appendChild(document.createTextNode(' ' + audioModeMatch[1] + ']'));
-        value.appendChild(modeGroup);
-        value.appendChild(document.createTextNode(valueText.slice(modeEnd)));
-      } else if (isAudioStreamLine) {
-        appendAudioCodecPrefix(valueText, '');
-      } else if (sourceLine.indexOf('Video stream:') === 0 && valueText.indexOf('HDR') !== -1) {
-        var codecParts = valueText.split(/(HDR)/g);
-        codecParts.forEach(function(part) {
-          if (part === 'HDR') {
-            var hdrMarker = document.createElement('span');
-            hdrMarker.className = 'performance-stats-hdr-rainbow';
-            hdrMarker.textContent = part;
-            value.appendChild(hdrMarker);
-          } else if (part) {
-            value.appendChild(document.createTextNode(part));
-          }
-        });
+    if (sourceLine.indexOf('Audio stream:') === 0) {
+      var token = valueText.match(/^(\S+)([\s\S]*)$/);
+      var marker = token && token[1].match(/\|HQ(G)?$/);
+      var hasHq = !!marker;
+      var confirmed = !!(marker && marker[1] === 'G');
+      if (hasHq) valueText = token[1].replace(/\|HQG?$/, '') + token[2];
+      var modeMatch = valueText.match(/\[(Hardware|Software)\]/);
+      if (window._activeStreamingEngine === 'ESPLUSPLAYER' && !modeMatch && valueText !== '-') {
+        valueText = valueText.replace(/^(\S+)(?=\s|\(|$)/, '$1 [Hardware]');
+        modeMatch = valueText.match(/\[(Hardware|Software)\]/);
+      }
+      var modeStart = modeMatch ? modeMatch.index : -1;
+      var prefix = modeStart >= 0 ? valueText.slice(0, modeStart) : valueText;
+      var suffix = modeStart >= 0 ? valueText.slice(modeStart + modeMatch[0].length) : '';
+      var prefixToken = prefix.match(/^(\S+)([\s\S]*)$/);
+      if (hasHq && prefixToken) {
+        setPerformanceStatsTextNode(slot.prefixText, prefixToken[1]);
+        setPerformanceStatsTextNode(slot.middleText, prefixToken[2]);
+        var hqClass = 'performance-stats-audio-hq' + (confirmed ? ' performance-stats-audio-hq--confirmed' : '');
+        if (slot.hq.className !== hqClass) slot.hq.className = hqClass;
+        setPerformanceStatsElementDisplay(slot.hq, '');
       } else {
-        value.textContent = valueText;
+        setPerformanceStatsTextNode(slot.prefixText, prefix);
       }
-      row.appendChild(label);
-      row.appendChild(value);
-    } else {
-      row.className = 'performance-stats-message';
-      row.textContent = line;
+      if (modeMatch) {
+        var mode = modeMatch[1];
+        var iconClass = 'material-icons performance-stats-audio-mode-icon performance-stats-audio-mode-icon--' + mode.toLowerCase();
+        if (slot.modeIcon.className !== iconClass) slot.modeIcon.className = iconClass;
+        var iconText = mode === 'Hardware' ? 'check_circle' : 'error';
+        if (slot.modeIcon.textContent !== iconText) slot.modeIcon.textContent = iconText;
+        setPerformanceStatsTextNode(slot.modeText, ' ' + mode + ']');
+        setPerformanceStatsElementDisplay(slot.modeGroup, 'inline-block');
+        setPerformanceStatsTextNode(slot.suffixText, suffix);
+      }
+    } else if (sourceLine.indexOf('Video stream:') === 0) {
+      var hdrIndex = valueText.indexOf('HDR');
+      if (hdrIndex >= 0) {
+        setPerformanceStatsTextNode(slot.prefixText, valueText.slice(0, hdrIndex));
+        setPerformanceStatsElementDisplay(slot.hdr, 'inline');
+        setPerformanceStatsTextNode(slot.suffixText, valueText.slice(hdrIndex + 3));
+      }
     }
-    textElement.appendChild(row);
-  });
+  }
   updatePerformanceStatsCaptureTimingRow(textElement);
 }
 
@@ -2431,6 +2405,7 @@ function handleMessage(msg) {
               if (performanceStatsEnabled !== false) return;
               nativeStatsOverlay.style.background = 'transparent';
               nativeStatsOverlay.textContent = '';
+              resetPerformanceStatsOverlayElementsCache();
             });
           }
         }
@@ -2444,6 +2419,7 @@ function handleMessage(msg) {
       fadeOutUiElement('performance-stats', function() {
         $('#performance-stats').css('background', 'transparent');
         $('#performance-stats').text('');
+        resetPerformanceStatsOverlayElementsCache();
       });
     }
   } else if (msg.indexOf('GameModeStatus: ') === 0) {
