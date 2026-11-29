@@ -3183,3 +3183,15 @@ body[data-color-theme="black-orange"] #background-layer {
 #performance-stats .performance-stats-audio-hq--confirmed {
     color: #35c879;
 }
+
+
+/* Samsung PMS memory-limit notification. */
+#snackbar.is-memory-warning .mdl-snackbar__text {
+    color: #ffbf47;
+}
+#snackbar.is-memory-warning .mdl-snackbar__text::before {
+    content: "⏰";
+    display: inline-block;
+    margin-right: 0.65em;
+    color: #ffbf47;
+}
