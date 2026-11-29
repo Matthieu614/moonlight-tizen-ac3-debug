@@ -82,6 +82,8 @@ int ret = get_game_mode(save_type, &mode);
 
 The wrapper forwards `save_type` to `avoc_proxy_call_get_game_mode_sync` and copies the first reply field (`mode`) through the output pointer. The second reply field (`ret`) is handled separately as the AVOC method result.
 
+**Important register/return-value clarification for future disassembly:** do not interpret `r0` as an additional public C parameter of `avoc_get_game_mode`. In this wrapper, `r0` is the function's return register: the integer result returned by the native function to its caller. The observed `-2` is this returned result, not an input argument and not the Game Mode state. The wrapper's epilogue loads its separately maintained result into `r0` (`ldr r0, [r7, #0xc]` at `0x465b16d8`); the output pointer carries `mode` independently. When tracing ARM instructions, distinguish the wrapper's incoming arguments, the internal proxy/D-Bus call values, the output value written through `mode`, and the final C return value in `r0`. Never add `r0` to the public function-pointer declaration on the basis of its use as the return register.
+
 **Correction:** the previously documented `int reserved` argument and the leading-zero call were incorrect. The public getter has exactly two C arguments: `save_type` and the output pointer `mode`.
 
 The proxy helper confirms that `GetGameMode` sends one integer (`save_type`) and extracts two integer reply fields in this order: `mode`, then `ret`. The native wrapper writes `mode` through the caller's pointer; it does not substitute the method's `ret` field for that value. The D-Bus method result and the state value must therefore be kept distinct.
