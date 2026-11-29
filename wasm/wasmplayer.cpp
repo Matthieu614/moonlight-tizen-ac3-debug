@@ -1172,7 +1172,9 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
   // entry into this renderer callback. This is not decode-completion or display latency.
   bool captureTimingLatencyValid = false;
   uint64_t captureTimingLatencyUs = 0;
-  if (collectPerformanceStats && decodeUnit->hostCaptureTimeUs != 0) {
+  if (collectPerformanceStats &&
+      g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed) &&
+      decodeUnit->hostCaptureTimeUs != 0) {
     CAPTURE_TIMING_INFO captureTimingInfo = {};
     if (LiGetCaptureTimingInfo(&captureTimingInfo) &&
         captureTimingInfo.supported && captureTimingInfo.synchronized) {
@@ -1185,7 +1187,9 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     }
   }
 
-  if (collectPerformanceStats && !s_PerformanceStatsCollecting) {
+  if (collectPerformanceStats &&
+      g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed) &&
+      !s_PerformanceStatsCollecting) {
     // Start with a clean measurement window when statistics are enabled mid-stream.
     memset(&m_ActiveWndVideoStats, 0, sizeof(m_ActiveWndVideoStats));
     memset(&m_LastWndVideoStats, 0, sizeof(m_LastWndVideoStats));
@@ -1198,7 +1202,7 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     s_AudioFecStatsBaselineValid = false;
     UpdateAudioFecWindowStats();
     s_PerformanceStatsCollecting = true;
-  } else if (!collectPerformanceStats) {
+  } else if (!g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
     s_PerformanceStatsCollecting = false;
   }
 
