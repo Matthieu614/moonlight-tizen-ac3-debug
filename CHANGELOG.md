@@ -8,8 +8,10 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 ### Added
 
 ### Changed
+- **Default streaming optimizations:** Enabled automatic bitrate optimization and host-side game settings optimization by default for new installations and preferences without a saved value. Existing user choices are preserved, so users who have manually disabled either option keep it disabled.
 
 ### Fixed
+- **Native WMP control-channel lifecycle:** Hardened control-input forwarding so it uses only an already-established communication channel and never attempts to reconnect or start the native WMP service when that channel is unavailable. This prevents control messages from interfering with WMP service startup or shutdown.
 
 ## v1.3.3
 
