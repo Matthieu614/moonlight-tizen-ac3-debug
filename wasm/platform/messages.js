@@ -2512,10 +2512,10 @@ function handleMessage(msg) {
       var statsElements = ensurePerformanceStatsOverlayElements();
       if (statsElements) {
         try {
+          // StatMsg updates the textual counters only. GraphMsg owns graph
+          // samples and redraws, so repainting all canvases here duplicates
+          // the work once per statistics interval without adding new data.
           renderPerformanceStatsText(statsElements.text, translateBackendMessage(sourceStatsText), sourceStatsText);
-          drawPerformanceStatsGraph();
-          drawHostProcessingLatencyGraph();
-          drawCaptureTimingLatencyGraph();
         } catch (error) {
           console.warn('[messages.js] Unable to render performance statistics:', error);
         }
