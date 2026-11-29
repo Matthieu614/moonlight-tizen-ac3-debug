@@ -556,7 +556,7 @@ function schedulePerformanceStatsFirstRevealTimeout() {
         fadeInUiElement(overlay, 'inline-block');
       }
     }
-  }, 2000);
+  }, 3000);
 }
 
 function cancelPendingPerformanceStatsFirstReveal() {
