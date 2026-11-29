@@ -1980,7 +1980,8 @@ body[data-color-theme="black-orange"] #background-layer {
 #performance-stats .performance-stats-message {
     max-width: 100%;
     overflow: hidden;
-    overflow-wrap: anywhere;
+    word-wrap: break-word;
+    overflow-wrap: break-word;
     white-space: pre-wrap;
 }
 
