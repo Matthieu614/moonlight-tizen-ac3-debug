@@ -700,5 +700,5 @@
   "Host-client latency": "Latenza host-client",
   "Host-client latency:": "Latenza host-client:",
   "Memory usage: %1$s": "Memoria utilizzata: %1$s",
-  "L’applicazione ha superato il limite massimo di memoria di %1$s.": "L’applicazione ha superato il limite massimo di memoria di %1$s."
+  "The application has exceeded its maximum memory limit of %1$s.": "L’applicazione ha superato il limite massimo di memoria di %1$s."
 }
