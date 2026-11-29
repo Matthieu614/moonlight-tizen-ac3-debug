@@ -1242,8 +1242,8 @@ namespace MoonlightWmpHost
             return text.ToString();
         }
 
-        private static string FormatStats(StartRequest request, EngineApi.Stats stats,
-                                          EngineApi.StreamInfo stream, uint opusSoftwareDecodeAverageUs)
+        private static string FormatStats(StartRequest request, EngineApi.StreamInfo stream,
+                                          uint opusSoftwareDecodeAverageUs)
         {
             var text = new System.Text.StringBuilder(512);
             uint displayedFps = stream.VideoFpsTotal != 0 ? stream.VideoFpsTotal : (uint)request.Fps;
@@ -1657,7 +1657,7 @@ namespace MoonlightWmpHost
                     }
 
                     SendStatsUpdateIfEnabled(appId, remotePort,
-                        FormatStats(request, stats, streamInfo, opusSoftwareDecodeAverageUs));
+                        FormatStats(request, streamInfo, opusSoftwareDecodeAverageUs));
 
                     if (stop.WaitOne(0)) break;
                     lock (Gate) collectStats = _statsEnabled;
