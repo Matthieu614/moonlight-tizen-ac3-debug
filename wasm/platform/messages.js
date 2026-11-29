@@ -2296,12 +2296,13 @@ function handleMessage(msg) {
     if (streamTerminationTransitionActive) return;
     setPerformanceStatsPill('emss', window._activeStreamingEngine === 'EMSS');
     setPerformanceStatsPill('wmp', window._activeStreamingEngine === 'ESPLUSPLAYER');
-    window._confirmedGameMode = window._activeStreamingEngine === 'EMSS' && window._requestedGameMode === true;
-    setPerformanceStatsPill('game', window._confirmedGameMode);
-    // Connection Established is the definitive frontend session boundary for
-    // the requested Game Mode state. A later explicit status event, if present,
-    // is accepted only before the presentation is frozen.
-    performanceStatsGameModeStatusReady = true;
+    if (!performanceStatsGameModeStatusReady) {
+      window._confirmedGameMode = window._activeStreamingEngine === 'EMSS' && window._requestedGameMode === true;
+      setPerformanceStatsPill('game', window._confirmedGameMode);
+      // Connection Established is the definitive frontend session boundary for
+      // the requested Game Mode state when no explicit status arrived earlier.
+      performanceStatsGameModeStatusReady = true;
+    }
     if (performanceStatsSnapshotComplete && performanceStatsPendingFirstReveal) {
       handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
     }
