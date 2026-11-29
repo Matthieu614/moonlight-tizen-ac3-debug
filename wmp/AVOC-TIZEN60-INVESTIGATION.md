@@ -601,3 +601,108 @@ For the functions listed outside the limited Game Mode reference, the following 
 - Signal payloads, callback contracts, and subscription requirements.
 
 The names and partial argument clues are retained as useful starting points. They must not be treated as a complete API specification.
+
+## Reusable local disassembly workflow
+
+This section records the working environment and the commands to use for future AVOC investigations. Reuse this procedure instead of asking the operator to rediscover the tools and paths for each new disassembly.
+
+### Working directory and available artifacts
+
+The operator's AVOC analysis workspace is:
+
+```sh
+cd /home/fidoboy/tizen
+```
+
+The workspace has included these relevant files (confirm they still exist before relying on them):
+
+- `libavoc.so`: extracted AVOC shared library; the copy present during the November 2026 investigation was approximately 586 KB.
+- `avoc.c`, `avoc.h`: generated/extracted AVOC source and header artifacts.
+- `nm_output.txt`: previously captured symbol listing.
+- `avoc_sections.txt`: previously captured ELF section information.
+- `set_pm_proxy.txt` and `set_pm_literals.txt`: earlier proxy/literal investigation outputs.
+
+For every new investigation, first establish which exact library is being examined. Record its origin (TV model, firmware/build, extraction date and extraction method), architecture, file size, and cryptographic hash. Do not assume that a library extracted from another TV or firmware has the same wrapper ABI.
+
+Recommended initial capture:
+
+```sh
+cd /home/fidoboy/tizen
+file libavoc.so
+readelf -h libavoc.so
+sha256sum libavoc.so
+readelf -Ws libavoc.so > nm_output.txt
+```
+
+### Required disassembler and target
+
+Use LLVM objdump with the explicit ARM Thumb target triple:
+
+```sh
+llvm-objdump -d --triple=thumbv7-linux-gnueabi libavoc.so
+```
+
+This is the preferred disassembly command for the ARMv7 Thumb AVOC library in this workspace. When capturing a complete listing for later inspection, redirect it to a file:
+
+```sh
+llvm-objdump -d --triple=thumbv7-linux-gnueabi libavoc.so > libavoc.thumbv7.disasm.txt
+```
+
+Do not silently substitute the host's default `objdump` architecture or omit the target triple. The explicit triple ensures that the instruction stream is decoded for the intended Thumb ARM target.
+
+For a focused symbol listing, if the installed LLVM version supports the option:
+
+```sh
+llvm-objdump -d --triple=thumbv7-linux-gnueabi \
+  --disassemble-symbols=avoc_get_game_mode libavoc.so
+```
+
+If symbol filtering is unsupported or the symbol is not present in the symbol table, disassemble the full library and locate the function using the symbol table, relocation/call references, strings, and surrounding proxy helper code. A missing exported symbol does not by itself prove that the implementation is absent.
+
+### Symbol and ELF inventory
+
+Before interpreting instructions, capture the ELF identity and symbol information:
+
+```sh
+file libavoc.so
+readelf -h libavoc.so | grep -E 'Class:|Data:|Machine:|Type:'
+readelf -Ws libavoc.so | grep -iE 'avoc_(get|check)_game_mode'
+nm -D -C libavoc.so | grep -iE 'avoc_(get|check)_game_mode'
+objdump -T libavoc.so | grep -iE 'avoc_(get|check)_game_mode'
+strings -a -t x libavoc.so | grep -iE 'get_game_mode|check_game_mode'
+```
+
+Keep the raw command output with the investigation notes. If a command is unavailable, record that fact rather than treating an empty result as evidence that the symbol does not exist.
+
+### Getter ABI verification checklist
+
+For `avoc_get_game_mode`, the current working hypothesis—previously established by disassembly of a different Samsung UE50AU7172 library—is:
+
+```c
+int avoc_get_game_mode(int save_type, int *mode);
+```
+
+This must be independently checked against each newly examined binary. Under the ARM 32-bit procedure-call convention, the expected incoming arguments are `r0 = save_type` and `r1 = mode output pointer`; the function's final `r0` is its C return value.
+
+Trace the complete wrapper control flow and establish all of the following before confirming the prototype:
+
+1. The entry point consumes `r0` as the `save_type` input.
+2. The entry point preserves/uses `r1` as an address, rather than as an ordinary integer value.
+3. The wrapper writes the returned mode through that address (for example, a store based on the preserved pointer register).
+4. The value written through the pointer is the first `GetGameMode` reply field (`mode`).
+5. The separate AVOC method result (`ret`) is returned through the C function's `r0`, or otherwise trace exactly how the wrapper handles it.
+6. The wrapper-to-proxy call's internal stack/register arguments are not mistaken for additional public C arguments.
+
+Also inspect `avoc_proxy_call_get_game_mode_sync`: the previously examined implementation builds a one-integer request tuple and extracts two integer reply fields in the order `mode`, then `ret`. Verify this again in the current binary rather than assuming it is unchanged.
+
+For `avoc_check_game_mode`, the prior UE50AU7172 analysis found a no-argument wrapper and a one-integer proxy reply. Treat that as a comparison point, not proof of the ABI or semantics in a different library.
+
+### Evidence and reporting discipline
+
+- Distinguish the native exported C wrapper, its synchronous proxy helper, the D-Bus/GVariant method tuple, and the server-side handler. They are separate interfaces.
+- Do not infer C argument count from the number of values visible at an internal proxy call boundary.
+- Do not infer the meaning of a return code from its numeric value alone. In particular, a service-level `ret` value must be distinguished from GDBus transport/dispatch errors.
+- If the getter returns a nonzero error, treat the output `mode` as invalid/unknown unless the wrapper and handler establish otherwise. Do not interpret a default-initialized output variable as a confirmed TV state.
+- Record the exact instruction addresses and relevant disassembly excerpts supporting each ABI conclusion, together with the library hash and device/firmware provenance.
+- Keep hypotheses and unresolved behavior explicitly labelled. Do not promote findings from one TV/firmware to a universal Samsung AVOC contract.
+
