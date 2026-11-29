@@ -1566,6 +1566,100 @@ namespace MoonlightWmpHost
             lock (Gate) return _stopRequested;
         }
 
+        // Performance sampling, formatting and MessagePort delivery run independently
+        // from the session lifecycle worker. No engine statistics are queried while the
+        // overlay is disabled; the native ESPlus playback-clock sampler remains untouched.
+        private static void RunPerformanceStatsLoop(StartRequest request, string appId,
+                                                    string remotePort, ManualResetEvent stop)
+        {
+            DateTime nextStatsMessage = DateTime.UtcNow;
+            uint lastReportedPlayerErrors = 0;
+            while (!stop.WaitOne(200))
+            {
+                bool collectStats;
+                lock (Gate) collectStats = _statsEnabled;
+                if (!collectStats)
+                {
+                    nextStatsMessage = DateTime.UtcNow;
+                    continue;
+                }
+                if (DateTime.UtcNow < nextStatsMessage) continue;
+                try
+                {
+                    if (_engine == null || _engine.Running() == 0) break;
+                    var stats = new EngineApi.Stats();
+                    stats.StructSize = Marshal.SizeOf(typeof(EngineApi.Stats));
+                    if (_engine.GetStats(ref stats) != 0)
+                    {
+                        nextStatsMessage = DateTime.UtcNow.AddSeconds(1);
+                        continue;
+                    }
+                    lock (Gate) collectStats = _statsEnabled;
+                    if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
+
+                    if (stats.Errors > lastReportedPlayerErrors)
+                    {
+                        lastReportedPlayerErrors = stats.Errors;
+                        string playerError = "ESPlus player error 0x" +
+                            stats.LastError.ToString("X", CultureInfo.InvariantCulture);
+                        RecordDiagnostic("player error callback observed: " + playerError +
+                            ", total=" + stats.Errors.ToString(CultureInfo.InvariantCulture));
+                        SendStatsEventIfEnabled(appId, remotePort,
+                            "wmpPlayerError: " + stats.LastError.ToString(CultureInfo.InvariantCulture),
+                            playerError);
+                    }
+
+                    var streamInfo = new EngineApi.StreamInfo();
+                    streamInfo.StructSize = Marshal.SizeOf(typeof(EngineApi.StreamInfo));
+                    if (_engine.GetStreamInfo(ref streamInfo) != 0)
+                        streamInfo = new EngineApi.StreamInfo();
+                    lock (Gate) collectStats = _statsEnabled;
+                    if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
+
+                    uint opusSoftwareDecodeAverageUs = streamInfo.AudioCodec == 4
+                        ? _engine.TakeOpusSoftwareDecodeAverageUs() : 0;
+                    SendStatsUpdateIfEnabled(appId, remotePort,
+                        FormatStats(request, stats, streamInfo, opusSoftwareDecodeAverageUs,
+                            _engine.GetRequestedAudioQuality(), _engine.GetHostReportedAudioQuality()));
+
+                    if (stop.WaitOne(0)) break;
+                    lock (Gate) collectStats = _statsEnabled;
+                    if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
+
+                    var captureTiming = new EngineApi.CaptureTimingInfo();
+                    captureTiming.StructSize = Marshal.SizeOf(typeof(EngineApi.CaptureTimingInfo));
+                    if (_engine.GetCaptureTimingInfo(ref captureTiming) != 0)
+                        captureTiming = new EngineApi.CaptureTimingInfo();
+                    string graphMessage = "GraphMsg: " +
+                        streamInfo.NetworkRttMs.ToString(CultureInfo.InvariantCulture) + "," +
+                        streamInfo.NetworkVarianceMs.ToString(CultureInfo.InvariantCulture) + "," +
+                        streamInfo.VideoDroppedFramesInterval.ToString(CultureInfo.InvariantCulture) + "," +
+                        streamInfo.AudioFecRecovered.ToString(CultureInfo.InvariantCulture) + "," +
+                        streamInfo.AudioFecFailed.ToString(CultureInfo.InvariantCulture) + "," +
+                        streamInfo.AudioFecOutOfOrder.ToString(CultureInfo.InvariantCulture) + "," +
+                        captureTiming.Supported.ToString(CultureInfo.InvariantCulture) + "," +
+                        captureTiming.SampleCount.ToString(CultureInfo.InvariantCulture) + "," +
+                        captureTiming.MinLatencyUs.ToString(CultureInfo.InvariantCulture) + "," +
+                        captureTiming.MaxLatencyUs.ToString(CultureInfo.InvariantCulture) + "," +
+                        captureTiming.AverageLatencyUs.ToString(CultureInfo.InvariantCulture);
+                    SendStatsEventIfEnabled(appId, remotePort, graphMessage, null);
+                    if (streamInfo.HostLatencyMaxTenthsMs != 0)
+                    {
+                        string hostLatency = "HostLatencyMsg: " +
+                            (streamInfo.HostLatencyMinTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "," +
+                            (streamInfo.HostLatencyMaxTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "," +
+                            (streamInfo.HostLatencyAvgTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
+                        SendStatsEventIfEnabled(appId, remotePort, hostLatency, null);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("WMP performance statistics worker failed: " + ex.Message);
+                }
+                nextStatsMessage = DateTime.UtcNow.AddSeconds(1);
+            }
+        }
+
         private static void RunSession(StartRequest request, string appId, string remotePort)
         {
             Log.Info("WMP_LIFECYCLE session_worker_enter thread=" +
@@ -1582,7 +1676,8 @@ namespace MoonlightWmpHost
             DateTime nextDiagnosticLog = DateTime.UtcNow.AddSeconds(1);
             DateTime nextStatsMessage = DateTime.UtcNow;
             bool encryptionStatusPublished = false;
-            uint lastReportedPlayerErrors = 0;
+            ManualResetEvent statsStop = new ManualResetEvent(false);
+            Thread statsThread = null;
 
             try
             {
@@ -1705,7 +1800,7 @@ namespace MoonlightWmpHost
 
                     EngineApi.Stats stats = new EngineApi.Stats();
                     stats.StructSize = Marshal.SizeOf(typeof(EngineApi.Stats));
-                    int statsResult = _engine.GetStats(ref stats);
+                    int statsResult = !videoReady ? _engine.GetStats(ref stats) : -1;
                     if (!videoReady && _engine.VideoReady() != 0)
                     {
                         if (!NotifySupervisorStartupReady())
@@ -1738,21 +1833,15 @@ namespace MoonlightWmpHost
                                 (ambilightFullRange ? "1" : "0"), null);
                         }
                         Event(appId, remotePort, "displayVideo", null);
-                    }
-                    if (statsResult == 0 && stats.Errors > lastReportedPlayerErrors)
-                    {
-                        lastReportedPlayerErrors = stats.Errors;
-                        string playerError = "ESPlus player error 0x" +
-                            stats.LastError.ToString("X", CultureInfo.InvariantCulture);
-                        RecordDiagnostic("player error callback observed: " + playerError +
-                            ", total=" + stats.Errors.ToString(CultureInfo.InvariantCulture));
-                        Event(appId, remotePort, "wmpPlayerError: " +
-                            stats.LastError.ToString(CultureInfo.InvariantCulture), playerError);
-                        // Match the reference WMP player lifecycle: a player error callback
-                        // is diagnostic, not a session-termination decision. In particular,
-                        // prepare_async_done may still arrive with ok=0, after which the native
-                        // ESPlus path makes its one permitted start() attempt. Common C remains
-                        // authoritative for session state and termination.
+
+                        statsStop.Reset();
+                        statsThread = new Thread(delegate()
+                        {
+                            RunPerformanceStatsLoop(request, appId, remotePort, statsStop);
+                        });
+                        statsThread.IsBackground = true;
+                        statsThread.Name = "WMP-PerformanceStats";
+                        statsThread.Start();
                     }
                     if (DateTime.UtcNow >= nextStatsMessage)
                     {
@@ -1770,49 +1859,7 @@ namespace MoonlightWmpHost
                             }
                         }
 
-                        if (statsResult == 0)
-                        {
-                            bool collectStats;
-                            lock (Gate) collectStats = _statsEnabled;
-                            if (collectStats)
-                            {
-                                var streamInfo = new EngineApi.StreamInfo();
-                                streamInfo.StructSize = Marshal.SizeOf(typeof(EngineApi.StreamInfo));
-                                if (_engine.GetStreamInfo(ref streamInfo) != 0)
-                                    streamInfo = new EngineApi.StreamInfo();
-                                uint opusSoftwareDecodeAverageUs = streamInfo.AudioCodec == 4
-                                    ? _engine.TakeOpusSoftwareDecodeAverageUs() : 0;
-                                SendStatsUpdateIfEnabled(appId, remotePort,
-                                    FormatStats(request, stats, streamInfo, opusSoftwareDecodeAverageUs,
-                                        _engine.GetRequestedAudioQuality(), _engine.GetHostReportedAudioQuality()));
-                                var captureTiming = new EngineApi.CaptureTimingInfo();
-                                captureTiming.StructSize = Marshal.SizeOf(typeof(EngineApi.CaptureTimingInfo));
-                                if (_engine.GetCaptureTimingInfo(ref captureTiming) != 0)
-                                    captureTiming = new EngineApi.CaptureTimingInfo();
-                                string graphMessage = "GraphMsg: " +
-                                    streamInfo.NetworkRttMs.ToString(CultureInfo.InvariantCulture) + "," +
-                                    streamInfo.NetworkVarianceMs.ToString(CultureInfo.InvariantCulture) + "," +
-                                    streamInfo.VideoDroppedFramesInterval.ToString(CultureInfo.InvariantCulture) + "," +
-                                    streamInfo.AudioFecRecovered.ToString(CultureInfo.InvariantCulture) + "," +
-                                    streamInfo.AudioFecFailed.ToString(CultureInfo.InvariantCulture) + "," +
-                                    streamInfo.AudioFecOutOfOrder.ToString(CultureInfo.InvariantCulture) + "," +
-                                    captureTiming.Supported.ToString(CultureInfo.InvariantCulture) + "," +
-                                    captureTiming.SampleCount.ToString(CultureInfo.InvariantCulture) + "," +
-                                    captureTiming.MinLatencyUs.ToString(CultureInfo.InvariantCulture) + "," +
-                                    captureTiming.MaxLatencyUs.ToString(CultureInfo.InvariantCulture) + "," +
-                                    captureTiming.AverageLatencyUs.ToString(CultureInfo.InvariantCulture);
-                                SendStatsEventIfEnabled(appId, remotePort, graphMessage, null);
-                                if (streamInfo.HostLatencyMaxTenthsMs != 0)
-                                {
-                                    string hostLatency = "HostLatencyMsg: " +
-                                        (streamInfo.HostLatencyMinTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "," +
-                                        (streamInfo.HostLatencyMaxTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "," +
-                                        (streamInfo.HostLatencyAvgTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
-                                    SendStatsEventIfEnabled(appId, remotePort, hostLatency, null);
-                                }
-                            }
-                        }
-                        nextStatsMessage = DateTime.UtcNow.AddSeconds(1);
+                        // Performance statistics are collected by the dedicated worker.
                     }
 
                     if (DateTime.UtcNow >= nextDiagnosticLog)
@@ -1845,6 +1892,8 @@ namespace MoonlightWmpHost
                     " diagnostic=" + (diagnostic ?? "<none>"));
                 RecordDiagnostic("host session ended: code=" + terminationCode.ToString(CultureInfo.InvariantCulture) +
                     (String.IsNullOrEmpty(diagnostic) ? String.Empty : ", diagnostic=" + diagnostic));
+                statsStop.Set();
+                if (statsThread != null) statsThread.Join();
                 Log.Info("WMP_LIFECYCLE engine_stop_after_loop_begin");
                 _engine.Stop();
                 Log.Info("WMP_LIFECYCLE engine_stop_after_loop_complete");
@@ -1855,6 +1904,8 @@ namespace MoonlightWmpHost
             catch (Exception ex)
             {
                 Log.Error("WMP_LIFECYCLE session_worker_exception " + ex);
+                statsStop.Set();
+                if (statsThread != null) statsThread.Join();
                 try { _engine.Stop(); } catch (Exception stopError) {
                     Log.Error("WMP_LIFECYCLE engine_stop_after_exception_failed " + stopError);
                 }
@@ -1866,6 +1917,8 @@ namespace MoonlightWmpHost
             }
             finally
             {
+                statsStop.Set();
+                if (statsThread != null && statsThread.IsAlive) statsThread.Join();
                 Log.Info("WMP_LIFECYCLE session_worker_finally_begin");
                 lock (Gate)
                 {
