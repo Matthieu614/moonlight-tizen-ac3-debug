@@ -22,6 +22,7 @@ namespace MoonlightWmpHost
         private const int StartupTimeoutSeconds = 15;
 
         private static readonly object Gate = new object();
+        private static readonly AutoResetEvent StatsStateChanged = new AutoResetEvent(false);
         // Native libgamestream HTTP state is process-global. Serialize HTTP
         // operations, while allowing cancel_request to interrupt an active call.
         private static readonly object NativeHttpGate = new object();
@@ -1148,6 +1149,7 @@ namespace MoonlightWmpHost
                 _statsEnabled = !_statsEnabled;
                 enabled = _statsEnabled;
                 _statsSnapshotPending = enabled;
+                StatsStateChanged.Set();
                 if (_engine != null) _engine.SetPerformanceStatsEnabled(enabled ? 1 : 0);
 
                 // Publish the authoritative state before any data event. The client uses
@@ -1574,16 +1576,26 @@ namespace MoonlightWmpHost
         {
             DateTime nextStatsMessage = DateTime.UtcNow;
             uint lastReportedPlayerErrors = 0;
-            while (!stop.WaitOne(200))
+            WaitHandle[] waitHandles = new WaitHandle[] { stop, StatsStateChanged };
+            while (true)
             {
                 bool collectStats;
                 lock (Gate) collectStats = _statsEnabled;
                 if (!collectStats)
                 {
+                    if (WaitHandle.WaitAny(waitHandles) == 0)
+                        break;
                     nextStatsMessage = DateTime.UtcNow;
                     continue;
                 }
-                if (DateTime.UtcNow < nextStatsMessage) continue;
+
+                int waitMilliseconds = (int)Math.Max(0,
+                    Math.Min(Int32.MaxValue, (nextStatsMessage - DateTime.UtcNow).TotalMilliseconds));
+                int waitResult = WaitHandle.WaitAny(waitHandles, waitMilliseconds);
+                if (waitResult == 0)
+                    break;
+                if (waitResult == 1)
+                    continue;
                 try
                 {
                     if (_engine == null || _engine.Running() == 0) break;
