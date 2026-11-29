@@ -1741,6 +1741,17 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
         instance->m_PerformanceStatsGeneration.load(std::memory_order_relaxed) ==
           snapshot.generation;
     };
+    auto postIfCurrent = [&](const std::string& message) {
+      std::lock_guard<std::mutex> lock(instance->m_PerformanceStatsMutex);
+      if (instance->m_PerformanceStatsThreadStop ||
+          !instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed) ||
+          instance->m_PerformanceStatsGeneration.load(std::memory_order_relaxed) !=
+            snapshot.generation) {
+        return false;
+      }
+      PostToJsAsync(message);
+      return true;
+    };
     if (!snapshotIsCurrent()) {
       continue;
     }
@@ -1772,7 +1783,7 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
     std::fill(s_StatString.begin(), s_StatString.end(), '\0');
     FormatVideoStats(stats, s_StatString.data(), static_cast<int>(s_StatString.size()));
     if (!snapshotIsCurrent()) continue;
-    PostToJsAsync(std::string("StatMsg: ") + s_StatString.data());
+    if (!postIfCurrent(std::string("StatMsg: ") + s_StatString.data())) continue;
 
     if (stats.framesWithHostProcessingLatency > 0) {
       char hostLatencyMessage[128];
@@ -1786,7 +1797,7 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
       );
       if (snapshotIsCurrent() && hostLatencyMessageLength > 0 &&
           hostLatencyMessageLength < (int)sizeof(hostLatencyMessage)) {
-        PostToJsAsync(hostLatencyMessage);
+        if (!postIfCurrent(hostLatencyMessage)) continue;
       }
     }
 
@@ -1815,7 +1826,7 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
     );
     if (snapshotIsCurrent() && graphMessageLength > 0 &&
         graphMessageLength < (int)sizeof(graphMessage)) {
-      PostToJsAsync(graphMessage);
+      if (!postIfCurrent(graphMessage)) continue;
     }
 
     const bool hasStatisticsValues =
@@ -1829,8 +1840,8 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
       stats.framesWithCaptureTimingLatency > 0 ||
       snapshot.audioBytesReceived > 0;
     if (snapshotIsCurrent()) {
-      PostToJsAsync(std::string("StatsSnapshotMsg: ") +
-        (hasStatisticsValues ? "1" : "0"));
+      if (!postIfCurrent(std::string("StatsSnapshotMsg: ") +
+          (hasStatisticsValues ? "1" : "0"))) continue;
     }
 
     AddVideoStats(snapshot.activeWindow, m_GlobalVideoStats);
@@ -1838,12 +1849,17 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
 }
 
 void MoonlightInstance::TogglePerformanceStats() {
-  // The generation invalidates any queued snapshot from the previous visibility period.
-  const bool enabled = !m_PerformanceStatsEnabled.load(std::memory_order_relaxed);
-  m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
-  m_PerformanceStatsEnabled.store(enabled, std::memory_order_relaxed);
-  if (!enabled) {
-    s_PerformanceStatsCollecting.store(false, std::memory_order_relaxed);
+  // Serialize visibility transitions with statistics message delivery.
+  bool enabled;
+  {
+    std::lock_guard<std::mutex> lock(m_PerformanceStatsMutex);
+    enabled = !m_PerformanceStatsEnabled.load(std::memory_order_relaxed);
+    m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+    m_PerformanceStatsEnabled.store(enabled, std::memory_order_relaxed);
+    if (!enabled) {
+      m_PerformanceStatsSnapshotPending = false;
+      s_PerformanceStatsCollecting.store(false, std::memory_order_relaxed);
+    }
   }
   LiSetPerformanceStatsEnabled(enabled);
 
