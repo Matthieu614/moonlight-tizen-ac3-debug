@@ -695,5 +695,6 @@
   "Stopping Ambilight service...": "Arrêt du service Ambilight...",
   "Requesting to close application %1$s...": "Demande de fermeture de l’application %1$s...",
   "Host-to-client arrival latency (ms)": "Latence d’arrivée de l’hôte au client (ms)",
-  "Waiting for clock synchronization": "En attente de la synchronisation des horloges"
+  "Waiting for clock synchronization": "En attente de la synchronisation des horloges",
+  "Host-to-client arrival latency:": "Latence d’arrivée de l’hôte au client :"
 }
