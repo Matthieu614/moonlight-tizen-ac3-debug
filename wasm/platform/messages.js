@@ -2558,8 +2558,12 @@ function handleMessage(msg) {
     $('#connection-warnings').text(translateBackendMessage(msg.replace('WarningMsg: ', '')));
     fadeInUiElement('connection-warnings', 'inline-block');
   } else if (msg.indexOf('StatsStateMsg: ') === 0) {
-    if (window._activeStreamingEngine === 'ESPLUSPLAYER') {
-      var nextStatsEnabled = msg.replace('StatsStateMsg: ', '').trim() === '1';
+    var nextStatsEnabled = msg.replace('StatsStateMsg: ', '').trim() === '1';
+    if (window._activeStreamingEngine !== 'ESPLUSPLAYER') {
+      // EMSS also publishes the authoritative state before its visibility event.
+      // This rejects callbacks that were already queued when the overlay was hidden.
+      performanceStatsEnabled = nextStatsEnabled;
+    } else {
       if (performanceStatsEnabled !== nextStatsEnabled) {
         performanceStatsEnabled = nextStatsEnabled;
 
@@ -2596,6 +2600,7 @@ function handleMessage(msg) {
   } else if (msg.indexOf('NoStatMsg: ') === 0) {
     // Common C uses this event directly. For ESPlusPlayer, StatsStateMsg above
     // already performed the complete transition and this event is redundant.
+    performanceStatsEnabled = false;
     if (window._activeStreamingEngine !== 'ESPLUSPLAYER') {
       performanceStatsOverlayVisible = false;
       cancelPendingPerformanceStatsFirstReveal();
@@ -2636,8 +2641,8 @@ function handleMessage(msg) {
       }
     }
   } else if (msg.indexOf('StatsSessionInfoMsg: ') === 0) {
-    // The three-second fallback may already have frozen the DOM layout without
-    // session metadata. Late metadata must not shift rows in a visible overlay.
+    // A one-time metadata event may already be queued when the overlay is hidden.
+    // Cache it for the next reveal, but never mutate the frozen/visible layout.
     if (performanceStatsStreamTerminated || performanceStatsPresentationInitialized) return;
     var sessionInfoPayload = msg.replace('StatsSessionInfoMsg: ', '');
     var sessionInfoNewline = sessionInfoPayload.indexOf('\n');
@@ -2652,11 +2657,6 @@ function handleMessage(msg) {
         performanceStatsSlowOpusStatusReady = true;
       }
       performanceStatsSessionInfoText = sessionInfoPayload.slice(sessionInfoNewline + 1);
-      var sessionSlowOpusIndicator = document.querySelector('#performance-stats .performance-stats-slow-opus');
-      if (sessionSlowOpusIndicator && !performanceStatsPresentationInitialized) {
-        setPerformanceStatsElementDisplay(sessionSlowOpusIndicator,
-          window._slowOpusDecoderActive ? 'table' : 'none');
-      }
     } else {
       performanceStatsCaptureTimingSupported = false;
       performanceStatsSessionInfoText = sessionInfoPayload;
@@ -2665,8 +2665,7 @@ function handleMessage(msg) {
       handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
     }
   } else if (msg.indexOf('StatMsg: ') === 0) {
-    if (performanceStatsStreamTerminated ||
-        (window._activeStreamingEngine === 'ESPLUSPLAYER' && performanceStatsEnabled === false)) return;
+    if (performanceStatsStreamTerminated || performanceStatsEnabled === false) return;
 
     var statsOverlay = document.getElementById('performance-stats');
     if (!statsOverlay) return;
@@ -2729,18 +2728,15 @@ function handleMessage(msg) {
       }
     }
   } else if (msg.indexOf('HostLatencyMsg: ') === 0) {
-    if (!performanceStatsStreamTerminated &&
-        !(window._activeStreamingEngine === 'ESPLUSPLAYER' && performanceStatsEnabled === false)) {
+    if (!performanceStatsStreamTerminated && performanceStatsEnabled !== false) {
       handlePerformanceStatsHostLatencyMessage(msg);
     }
   } else if (msg.indexOf('GraphMsg: ') === 0) {
-    if (!performanceStatsStreamTerminated &&
-        !(window._activeStreamingEngine === 'ESPLUSPLAYER' && performanceStatsEnabled === false)) {
+    if (!performanceStatsStreamTerminated && performanceStatsEnabled !== false) {
       handlePerformanceStatsGraphMessage(msg);
     }
   } else if (msg.indexOf('StatsSnapshotMsg: ') === 0) {
-    if (!performanceStatsStreamTerminated &&
-        !(window._activeStreamingEngine === 'ESPLUSPLAYER' && performanceStatsEnabled === false)) {
+    if (!performanceStatsStreamTerminated && performanceStatsEnabled !== false) {
       handlePerformanceStatsSnapshotComplete(msg);
     }
   } else if (msg.indexOf('controllerRumble: ') === 0) {
