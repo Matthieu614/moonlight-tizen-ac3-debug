@@ -535,8 +535,18 @@ function schedulePerformanceStatsFirstRevealTimeout() {
   if (!performanceStatsGameModeStatusReady) {
     window._confirmedGameMode =
       window._activeStreamingEngine === 'EMSS' && window._requestedGameMode === true;
-    setPerformanceStatsPill('game', window._confirmedGameMode);
     performanceStatsGameModeStatusReady = true;
+  }
+  // Apply immutable indicator states only when the overlay is requested.
+  setPerformanceStatsPill('game', window._confirmedGameMode);
+  setPerformanceStatsPill('emss', window._activeStreamingEngine === 'EMSS');
+  setPerformanceStatsPill('wmp', window._activeStreamingEngine === 'ESPLUSPLAYER');
+  if (performanceStatsSlowOpusStatusReady) {
+    var slowOpusIndicator = document.querySelector('#performance-stats .performance-stats-slow-opus');
+    if (slowOpusIndicator) {
+      setPerformanceStatsElementDisplay(slowOpusIndicator,
+        window._slowOpusDecoderActive ? 'table' : 'none');
+    }
   }
   // Tizen's network lookup is asynchronous. Start it as soon as the overlay is
   // requested so it can complete while the first statistics snapshot is built.
@@ -2394,7 +2404,6 @@ function handleMessage(msg) {
   } else if (msg.indexOf('NegotiatedAudio: ') === 0) {
     var negotiatedAudioMessage = msg.replace('NegotiatedAudio: ', '');
     window._negotiatedAudioInfo = negotiatedAudioMessage;
-    updatePerformanceStatsPillsFromNegotiatedAudio(negotiatedAudioMessage);
     var negotiatedAudio = negotiatedAudioMessage.split('|');
     if (typeof isBitrateOptimizationEnabled === 'function' && isBitrateOptimizationEnabled() &&
         typeof updateOptimizedBitrateAfterNegotiation === 'function') {
@@ -2402,15 +2411,6 @@ function handleMessage(msg) {
     }
   } else if (msg === 'Connection Established') {
     if (streamTerminationTransitionActive) return;
-    setPerformanceStatsPill('emss', window._activeStreamingEngine === 'EMSS');
-    setPerformanceStatsPill('wmp', window._activeStreamingEngine === 'ESPLUSPLAYER');
-    if (!performanceStatsGameModeStatusReady) {
-      window._confirmedGameMode = window._activeStreamingEngine === 'EMSS' && window._requestedGameMode === true;
-      setPerformanceStatsPill('game', window._confirmedGameMode);
-      // Connection Established is the definitive frontend session boundary for
-      // the requested Game Mode state when no explicit status arrived earlier.
-      performanceStatsGameModeStatusReady = true;
-    }
     if (performanceStatsSnapshotComplete && performanceStatsPendingFirstReveal) {
       handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
     }
@@ -2608,7 +2608,6 @@ function handleMessage(msg) {
     if (performanceStatsGameModeStatusReady || performanceStatsPresentationInitialized) return;
     window._confirmedGameMode = msg.replace('GameModeStatus: ', '').trim() === '1';
     performanceStatsGameModeStatusReady = true;
-    setPerformanceStatsPill('game', window._confirmedGameMode);
     if (performanceStatsSnapshotComplete && performanceStatsPendingFirstReveal) {
       handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
     }
@@ -2616,10 +2615,6 @@ function handleMessage(msg) {
     if (performanceStatsSlowOpusStatusReady) return;
     window._slowOpusDecoderActive = msg.replace('SlowOpusDecoderStatus: ', '').trim() === '1';
     performanceStatsSlowOpusStatusReady = true;
-    var slowOpusIndicator = document.querySelector('#performance-stats .performance-stats-slow-opus');
-    if (slowOpusIndicator && !performanceStatsPresentationInitialized) {
-      setPerformanceStatsElementDisplay(slowOpusIndicator, window._slowOpusDecoderActive ? 'table' : 'none');
-    }
     if (performanceStatsSnapshotComplete && performanceStatsPendingFirstReveal) {
       handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
     }
@@ -2645,11 +2640,21 @@ function handleMessage(msg) {
     var sessionInfoPayload = msg.replace('StatsSessionInfoMsg: ', '');
     var sessionInfoNewline = sessionInfoPayload.indexOf('\n');
     if (sessionInfoNewline >= 0) {
-      var captureTimingFlag = sessionInfoPayload.slice(0, sessionInfoNewline).trim();
-      if (captureTimingFlag === '0' || captureTimingFlag === '1') {
-        performanceStatsCaptureTimingSupported = captureTimingFlag === '1';
+      var sessionInfoFlags = sessionInfoPayload.slice(0, sessionInfoNewline).trim().split('|');
+      if (sessionInfoFlags[0] === '0' || sessionInfoFlags[0] === '1') {
+        performanceStatsCaptureTimingSupported = sessionInfoFlags[0] === '1';
+      }
+      if (sessionInfoFlags.length > 1 &&
+          (sessionInfoFlags[1] === '0' || sessionInfoFlags[1] === '1')) {
+        window._slowOpusDecoderActive = sessionInfoFlags[1] === '1';
+        performanceStatsSlowOpusStatusReady = true;
       }
       performanceStatsSessionInfoText = sessionInfoPayload.slice(sessionInfoNewline + 1);
+      var sessionSlowOpusIndicator = document.querySelector('#performance-stats .performance-stats-slow-opus');
+      if (sessionSlowOpusIndicator && !performanceStatsPresentationInitialized) {
+        setPerformanceStatsElementDisplay(sessionSlowOpusIndicator,
+          window._slowOpusDecoderActive ? 'table' : 'none');
+      }
     } else {
       performanceStatsCaptureTimingSupported = false;
       performanceStatsSessionInfoText = sessionInfoPayload;
