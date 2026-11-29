@@ -76,6 +76,9 @@ MoonlightInstance::MoonlightInstance()
     }
 
 MoonlightInstance::~MoonlightInstance() {
+  m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+  m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+  LiSetCaptureTimingStatsEnabled(false);
   StopPerformanceStatsThread();
   m_Dispatcher.stop();
 }
@@ -368,6 +371,11 @@ void* MoonlightInstance::ConnectionThreadFunc(void* context) {
     &MoonlightInstance::s_DrCallbacks, &MoonlightInstance::s_ArCallbacks, NULL, 0, NULL, 0,
     me->m_AudioBackend != AudioBackend::Disabled);
   if (err != 0) {
+    me->m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+    me->m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+    LiSetCaptureTimingStatsEnabled(false);
+    me->StopPerformanceStatsThread();
+
     // A failed media setup may leave the source attached. Clean it up before
     // telling JavaScript the stream ended, so the next session can start cleanly.
     if (!me->m_ConnectionCancelled && me->m_SourceAttached) {
