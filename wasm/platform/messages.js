@@ -1166,9 +1166,11 @@ function drawCaptureTimingLatencyGraph() {
   context.fillText(String(scaleMaximum), 2, plotTop);
   context.fillText(String(midpointLatency), 8, plotTop + plotHeight / 2);
   context.fillText('0', 14, plotBottom);
-  context.strokeStyle = 'rgba(255,255,255,0.20)';
+  // Keep the labelled scale sparse, with two additional unlabelled guides.
+  context.strokeStyle = 'rgba(53,200,121,0.20)';
   context.lineWidth = 1;
-  [plotTop + 0.5, plotTop + plotHeight / 2 + 0.5, plotBottom + 0.5].forEach(function(y) {
+  [0, 0.25, 0.5, 0.75, 1].forEach(function(fraction) {
+    var y = plotTop + plotHeight * fraction + 0.5;
     context.beginPath();
     context.moveTo(plotLeft, y);
     context.lineTo(plotRight, y);
@@ -1177,27 +1179,33 @@ function drawCaptureTimingLatencyGraph() {
 
   var slotWidth = plotWidth / PERFORMANCE_STATS_GRAPH_SECONDS;
   var firstSlot = PERFORMANCE_STATS_GRAPH_SECONDS - performanceStatsGraphSamples.length;
-  context.beginPath();
-  context.strokeStyle = '#35c879';
-  context.lineWidth = 2;
-  var hasPreviousPoint = false;
-  var previousY = 0;
+  var points = [];
   performanceStatsGraphSamples.forEach(function(sample, index) {
     if (!sample.captureTiming || !Number.isFinite(sample.captureTiming.value)) return;
     var value = Math.max(0, Math.min(scaleMaximum, sample.captureTiming.value));
-    var x = plotLeft + (firstSlot + index + 0.5) * slotWidth;
-    var y = plotBottom - (value / scaleMaximum) * plotHeight;
-    if (hasPreviousPoint) {
-      // Hold the previous value horizontally until this sample's timestamp,
-      // then step vertically to the newly received measurement.
-      context.lineTo(x, previousY);
-      context.lineTo(x, y);
-    } else {
-      context.moveTo(x, y);
-    }
-    previousY = y;
-    hasPreviousPoint = true;
+    points.push({
+      x: plotLeft + (firstSlot + index + 0.5) * slotWidth,
+      y: plotBottom - (value / scaleMaximum) * plotHeight
+    });
   });
+
+  context.beginPath();
+  context.strokeStyle = '#35c879';
+  context.lineWidth = 2;
+  context.lineJoin = 'round';
+  context.lineCap = 'round';
+  if (points.length > 0) {
+    context.moveTo(points[0].x, points[0].y);
+    for (var pointIndex = 1; pointIndex < points.length; pointIndex++) {
+      var previous = points[pointIndex - 1];
+      var current = points[pointIndex];
+      var midpointX = (previous.x + current.x) / 2;
+      var midpointY = (previous.y + current.y) / 2;
+      context.quadraticCurveTo(previous.x, previous.y, midpointX, midpointY);
+    }
+    var lastPoint = points[points.length - 1];
+    context.lineTo(lastPoint.x, lastPoint.y);
+  }
   context.stroke();
 }
 
