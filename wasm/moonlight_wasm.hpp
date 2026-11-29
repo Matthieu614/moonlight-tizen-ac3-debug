@@ -194,6 +194,7 @@ class MoonlightInstance {
   static void VidDecCleanup(void);
   static int VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
   static void AddVideoStats(VIDEO_STATS& src, VIDEO_STATS& dst);
+  static void FormatVideoSessionInfo(char* output, int length);
   static void FormatVideoStats(VIDEO_STATS& stats, char* output, int length);
   void TogglePerformanceStats();
   bool StartPerformanceStatsThread();
@@ -301,6 +302,7 @@ class MoonlightInstance {
   bool m_DisableWarningsEnabled;
   std::atomic<bool> m_PerformanceStatsEnabled {false};
   std::atomic<uint32_t> m_PerformanceStatsGeneration{0};
+  std::atomic<bool> m_PerformanceStatsSessionInfoSent{false};
   pthread_t m_PerformanceStatsThread{0};
   bool m_PerformanceStatsThreadStarted{false};
   bool m_PerformanceStatsThreadStop{false};
