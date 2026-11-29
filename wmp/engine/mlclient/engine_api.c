@@ -340,7 +340,7 @@ int ml_engine_start(const char *host, int appId, const char *pin,
 
 void ml_engine_set_performance_stats_enabled(int enabled) {
   esplus_set_performance_stats_enabled(enabled);
-  LiSetCaptureTimingStatsEnabled(enabled != 0);
+  LiSetPerformanceStatsEnabled(enabled != 0);
   g_stream_info_last_time_ms = 0;
   g_stream_info_last_video_bytes = 0;
   g_stream_info_last_audio_bytes = 0;
