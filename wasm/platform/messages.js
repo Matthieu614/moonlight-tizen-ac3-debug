@@ -1082,9 +1082,14 @@ function handlePerformanceStatsSnapshotComplete(message, forceReveal) {
   if (!snapshot ||
       (!forceReveal && !snapshot.statsText && !snapshot.graphSample && !snapshot.hostLatency)) return;
 
-  // Session properties normally settle before layout creation. The deadline
+  // Freeze the current Slow Opus value on the first presentation attempt.
+  // Some hosts never send this optional status; its current value is definitive
+  // for this session and must not delay the overlay.
+  performanceStatsSlowOpusStatusReady = true;
+
+  // Game Mode remains a separate initialization condition. The deadline
   // fallback uses the best available values rather than waiting indefinitely.
-  if (!forceReveal && (!performanceStatsGameModeStatusReady || !performanceStatsSlowOpusStatusReady)) return;
+  if (!forceReveal && !performanceStatsGameModeStatusReady) return;
   // Read network type once, immediately before the first presentation. The
   // asynchronous result is part of the initialization barrier, not a live update.
   if (!forceReveal && !performanceStatsNetworkStatusReady) {
