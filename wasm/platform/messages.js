@@ -539,6 +539,23 @@ function schedulePerformanceStatsFirstRevealTimeout() {
     performanceStatsNetworkStatusReady = true;
     if (!performanceStatsPendingSnapshot) performanceStatsPendingSnapshot = {};
     handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1', true);
+
+    // Last-resort presentation fallback: even a malformed/missing first stats
+    // payload or a rendering exception must not leave the requested overlay hidden.
+    if (!performanceStatsFirstRevealCompleted) {
+      var overlay = document.getElementById('performance-stats');
+      if (overlay) {
+        performanceStatsInitialSnapshotReady = true;
+        performanceStatsPendingFirstReveal = false;
+        performanceStatsFirstRevealAt = 0;
+        performanceStatsFirstRevealCompleted = true;
+        performanceStatsOverlayVisible = true;
+        overlay.style.display = 'inline-block';
+        overlay.style.visibility = 'visible';
+        overlay.style.background = getPerformanceStatsOverlayBackground();
+        fadeInUiElement(overlay, 'inline-block');
+      }
+    }
   }, 2000);
 }
 
