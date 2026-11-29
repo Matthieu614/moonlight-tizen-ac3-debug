@@ -517,28 +517,6 @@ function resetPerformanceStatsPills() {
   var pills = document.querySelectorAll('#performance-stats .performance-stats-pill');
   Array.prototype.forEach.call(pills, function(pill) { pill.classList.remove('is-active', 'is-soft-active'); });
 }
-function ensurePerformanceStatsPills(container) {
-  var row = container.querySelector('.performance-stats-pills');
-  if (!row) {
-    row = document.createElement('div');
-    row.className = 'performance-stats-pills';
-    row.setAttribute('aria-label', 'Stream feature indicators');
-    PERFORMANCE_STATS_PILL_DEFINITIONS.forEach(function(def) {
-      var pill = document.createElement('span');
-      pill.className = 'performance-stats-pill';
-      pill.dataset.pill = def[0];
-      pill.textContent = def[1];
-      row.appendChild(pill);
-    });
-    container.insertBefore(row, container.firstChild);
-  }
-  PERFORMANCE_STATS_PILL_DEFINITIONS.forEach(function(def) {
-    var active = window._performanceStatsPillState[def[0]] === true;
-    var pill = row.querySelector('[data-pill="' + def[0] + '"]');
-    if (pill) pill.classList.toggle('is-active', active);
-  });
-  return row;
-}
 function updatePerformanceStatsNetworkPills() {
   if (typeof tizen === 'undefined' || !tizen.systeminfo ||
       typeof tizen.systeminfo.getPropertyValue !== 'function') return;
