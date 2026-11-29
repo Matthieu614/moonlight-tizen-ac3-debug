@@ -1114,12 +1114,6 @@ function drawHostProcessingLatencyGraph() {
   });
 }
 
-const PERFORMANCE_STATS_CAPTURE_GRAPH_SERIES = [
-  { key: 'min', color: '#4fc3f7', label: 'Minimum' },
-  { key: 'max', color: '#ff7043', label: 'Maximum' },
-  { key: 'avg', color: '#c084fc', label: 'Average' }
-];
-
 function drawCaptureTimingLatencyGraph() {
   var elements = ensurePerformanceStatsOverlayElements();
   if (!elements) return;
