@@ -425,7 +425,8 @@ void MoonlightInstance::AudDecCleanup(void) {
 
 void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLength) {
   // Count compressed payload bytes for a measured incoming audio bitrate in the stats overlay.
-  if (g_Instance != nullptr && sampleLength > 0) {
+  if (g_Instance != nullptr && sampleLength > 0 &&
+      g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
     g_Instance->m_AudioBytesReceived.fetch_add(static_cast<uint64_t>(sampleLength), std::memory_order_relaxed);
   }
 
@@ -538,18 +539,22 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       return;
     }
 
+    const bool collectPerformanceStats =
+      g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed);
     if (!s_OpusDolbyTranscoder.Transcode(
           reinterpret_cast<const uint8_t*>(sampleData), sampleLength,
-          s_EncodedDolbyPackets)) {
+          s_EncodedDolbyPackets, collectPerformanceStats)) {
       if (++s_OpusDolbyTranscodeErrors % 100 == 1) {
         ClLogMessage("FFmpeg Opus-to-%s transcoder failed (%d consecutive errors)\n",
           kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3", s_OpusDolbyTranscodeErrors);
       }
       return;
     }
-    g_Instance->m_OpusDolbyTranscodeLatencyMs.store(
-      s_OpusDolbyTranscoder.GetAverageProcessingLatencyMs(),
-      std::memory_order_relaxed);
+    if (collectPerformanceStats) {
+      g_Instance->m_OpusDolbyTranscodeLatencyMs.store(
+        s_OpusDolbyTranscoder.GetAverageProcessingLatencyMs(),
+        std::memory_order_relaxed);
+    }
 
     // E-AC-3 frame duration is not the 32 ms used by native AC-3/E-AC-3
     // passthrough. Derive pacing from FFmpeg's actual encoder frame size so
@@ -580,8 +585,10 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
           kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3");
         continue;
       }
-      g_Instance->m_AudioBytesOutput.fetch_add(
-        static_cast<uint64_t>(encodedPacket.size()), std::memory_order_relaxed);
+      if (collectPerformanceStats) {
+        g_Instance->m_AudioBytesOutput.fetch_add(
+          static_cast<uint64_t>(encodedPacket.size()), std::memory_order_relaxed);
+      }
       s_pktPts += encodedFrameDuration;
       s_estimatedAudioEnd = std::max(s_estimatedAudioEnd, ntp) + encodedFrameDuration;
       s_OpusDolbyTranscodeErrors = 0;
