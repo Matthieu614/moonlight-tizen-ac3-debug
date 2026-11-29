@@ -440,6 +440,12 @@ int ml_engine_get_stream_info(ml_engine_stream_info *out) {
   out->average_decode_us = 0;
   out->average_render_us = 0;
   out->video_dropped_frames_interval = 0;
+  out->audio_fec_recovered = 0;
+  out->audio_fec_failed = 0;
+  out->audio_fec_out_of_order = 0;
+  out->host_latency_min_tenths_ms = 0;
+  out->host_latency_max_tenths_ms = 0;
+  out->host_latency_avg_tenths_ms = 0;
 
   // Ambilight and other session consumers need the immutable stream metadata
   // above even when the statistics overlay is disabled. Skip all overlay-only
