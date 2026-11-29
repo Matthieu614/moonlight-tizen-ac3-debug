@@ -4292,10 +4292,12 @@ function showSettings() {
   // Stop every ambient background before the Settings loading/transition screen is shown.
   updateAmbientBackgroundActivation(false);
 
-  // Restore the last visited category while keeping focus in the left navigation.
+  // Every time Settings is opened, start from the first category.
+  // The category order in the navigation defines which one is first (Basic settings).
   const categories = Array.from(document.querySelectorAll('.settings-category'));
-  const rememberedIndex = categories.findIndex(item => item.dataset.category === lastSettingsCategory);
-  Views.Settings.view.index = rememberedIndex >= 0 ? rememberedIndex : 0;
+  lastSettingsCategory = categories.length && categories[0].dataset.category
+    ? categories[0].dataset.category : 'basicSettings';
+  Views.Settings.view.index = 0;
   showSettingsOverview(lastSettingsCategory);
   const settingsPane = document.getElementById('settings-right-pane');
   if (settingsPane) {
