@@ -414,21 +414,6 @@ int ml_engine_get_stream_info(ml_engine_stream_info *out) {
   RTP_AUDIO_FEC_STATS audio_fec = {0};
   if (!out || out->struct_size < (int32_t)sizeof *out) return GS_INVALID;
 
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  now_ms = (uint64_t)ts.tv_sec * 1000ull + (uint64_t)ts.tv_nsec / 1000000ull;
-  video_bytes = __atomic_load_n(&esplus_stats.video_bytes_received, __ATOMIC_RELAXED);
-  audio_bytes = __atomic_load_n(&esplus_stats.audio_bytes_received, __ATOMIC_RELAXED);
-  received = __atomic_load_n(&esplus_stats.video_frames_received, __ATOMIC_RELAXED);
-  decoded = __atomic_load_n(&esplus_stats.video_frames_decoded, __ATOMIC_RELAXED);
-  rendered = __atomic_load_n(&esplus_stats.video_frames_rendered, __ATOMIC_RELAXED);
-  total_frames = __atomic_load_n(&esplus_stats.video_total_frames, __ATOMIC_RELAXED);
-  dropped_frames = __atomic_load_n(&esplus_stats.video_network_dropped_frames, __ATOMIC_RELAXED);
-  reassembly_us = __atomic_load_n(&esplus_stats.total_reassembly_us, __ATOMIC_RELAXED);
-  decode_us = __atomic_load_n(&esplus_stats.total_decode_us, __ATOMIC_RELAXED);
-  render_us = __atomic_load_n(&esplus_stats.total_render_us, __ATOMIC_RELAXED);
-
-  /* Common C owns transport RTT and RTP audio FEC, independently of the renderer. */
-  if (g_audio_enabled) LiGetRTPAudioFecStats(&audio_fec);
   out->encryption_status = LiGetEncryptionStatus();
   out->video_hdr_active = LiGetCurrentHostDisplayHdrMode() ? 1u : 0u;
   out->video_format = __atomic_load_n(&esplus_stats.video_format, __ATOMIC_RELAXED);
@@ -440,7 +425,7 @@ int ml_engine_get_stream_info(ml_engine_stream_info *out) {
   out->audio_channels = __atomic_load_n(&esplus_stats.audio_channels, __ATOMIC_RELAXED);
   out->audio_sample_rate = __atomic_load_n(&esplus_stats.audio_sample_rate, __ATOMIC_RELAXED);
   out->audio_input_channels = __atomic_load_n(&esplus_stats.audio_input_channels, __ATOMIC_RELAXED);
-  out->audio_transcode_latency_us = __atomic_load_n(&esplus_stats.audio_transcode_latency_us, __ATOMIC_RELAXED);
+  out->audio_transcode_latency_us = 0;
   out->video_bitrate_kbps = 0;
   out->audio_bitrate_kbps = 0;
   out->audio_output_bitrate_kbps = 0;
@@ -455,6 +440,30 @@ int ml_engine_get_stream_info(ml_engine_stream_info *out) {
   out->average_decode_us = 0;
   out->average_render_us = 0;
   out->video_dropped_frames_interval = 0;
+
+  // Ambilight and other session consumers need the immutable stream metadata
+  // above even when the statistics overlay is disabled. Skip all overlay-only
+  // sampling and rolling calculations unless the overlay is currently requested.
+  if (!__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
+    return 0;
+
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  now_ms = (uint64_t)ts.tv_sec * 1000ull + (uint64_t)ts.tv_nsec / 1000000ull;
+  video_bytes = __atomic_load_n(&esplus_stats.video_bytes_received, __ATOMIC_RELAXED);
+  audio_bytes = __atomic_load_n(&esplus_stats.audio_bytes_received, __ATOMIC_RELAXED);
+  received = __atomic_load_n(&esplus_stats.video_frames_received, __ATOMIC_RELAXED);
+  decoded = __atomic_load_n(&esplus_stats.video_frames_decoded, __ATOMIC_RELAXED);
+  rendered = __atomic_load_n(&esplus_stats.video_frames_rendered, __ATOMIC_RELAXED);
+  total_frames = __atomic_load_n(&esplus_stats.video_total_frames, __ATOMIC_RELAXED);
+  dropped_frames = __atomic_load_n(&esplus_stats.video_network_dropped_frames, __ATOMIC_RELAXED);
+  reassembly_us = __atomic_load_n(&esplus_stats.total_reassembly_us, __ATOMIC_RELAXED);
+  decode_us = __atomic_load_n(&esplus_stats.total_decode_us, __ATOMIC_RELAXED);
+  render_us = __atomic_load_n(&esplus_stats.total_render_us, __ATOMIC_RELAXED);
+  out->audio_transcode_latency_us =
+      __atomic_load_n(&esplus_stats.audio_transcode_latency_us, __ATOMIC_RELAXED);
+
+  /* Common C owns transport RTT and RTP audio FEC, independently of the renderer. */
+  if (g_audio_enabled) LiGetRTPAudioFecStats(&audio_fec);
 
   if (g_stream_info_fec_baseline_valid) {
     out->audio_fec_recovered = audio_fec.recoveredPackets >= g_stream_info_last_fec_recovered
@@ -591,6 +600,8 @@ int ml_engine_get_capture_timing_info(ml_engine_capture_timing_info *out) {
   if (!out || out->struct_size < (int32_t)sizeof(*out)) return GS_INVALID;
   out->supported = out->synchronized = out->sample_count = 0;
   out->min_latency_us = out->max_latency_us = out->average_latency_us = 0;
+  if (!__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
+    return 0;
   if (!LiGetCaptureTimingInfo(&timing) || !timing.supported) return 0;
   out->supported = 1;
   out->synchronized = timing.synchronized ? 1u : 0u;
