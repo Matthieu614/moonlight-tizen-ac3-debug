@@ -173,6 +173,10 @@ try {
   pmsMemoryApiSupported = false;
   console.warn('%c[index.js, PMS]', 'color: gray;', 'PMS API version detection failed; memory APIs will remain disabled:', error);
 }
+// Publish the single startup capability decision globally. No PMS method may
+// be called later unless this version-and-method check succeeded at startup.
+window._pmsApiVersion = pmsApiVersion;
+window._pmsMemoryApiSupported = pmsMemoryApiSupported;
 
 var modelSeries = webapis.productinfo.getModel(); // Retrieve the device model series
 var modelName = webapis.productinfo.getRealModel(); // Retrieve the device model name
@@ -9097,7 +9101,9 @@ function destroyAmbientBackground(preset) {
 function restoreAmbientWaveBackground() {
   var waveWrapper = document.getElementById('ambient-trails');
   if (!waveWrapper || document.getElementById('ambient-wave-svg') || !ambientWaveTemplate) return;
-  waveWrapper.appendChild(ambientWaveTemplate.cloneNode(true));
+  // Reattach the detached SVG instead of cloning it, keeping only one copy
+  // of the animated wave tree in memory across hide/show cycles.
+  waveWrapper.appendChild(ambientWaveTemplate);
 }
 
 function updateAmbientBackgroundActivation(activate) {
@@ -9117,20 +9123,19 @@ function updateAmbientBackgroundActivation(activate) {
     mainUi.classList.add(activeClass);
   }
 
-  if (activate && ambientBackgroundPreferenceLoaded && ambientBackgroundPreset === 'waves') {
-    restoreAmbientWaveBackground();
-  }
-
-  if (activate && ambientBackgroundPreferenceLoaded && ambientBackgroundPreset === 'bubbles') {
-    startAmbientBubbleAnimation();
-  } else {
-    stopAmbientBubbleAnimation();
-  }
-
-  if (activate && ambientBackgroundPreferenceLoaded && ambientBackgroundPreset === 'symbols') {
-    startAmbientSymbolsAnimation();
-  } else {
-    stopAmbientSymbolsAnimation();
+  if (activate && ambientBackgroundPreferenceLoaded) {
+    if (ambientBackgroundPreset === 'waves') {
+      restoreAmbientWaveBackground();
+    } else if (ambientBackgroundPreset === 'bubbles') {
+      startAmbientBubbleAnimation();
+    } else if (ambientBackgroundPreset === 'symbols') {
+      startAmbientSymbolsAnimation();
+    }
+  } else if (!activate && ambientBackgroundPreferenceLoaded) {
+    // Remove the inactive animation subtree entirely. This stops animation
+    // work and releases per-particle DOM nodes while Settings/other screens
+    // are visible; each preset recreates or reattaches its nodes on demand.
+    destroyAmbientBackground(ambientBackgroundPreset);
   }
 }
 
@@ -10510,10 +10515,10 @@ function formatMemoryLimitFromKb(memoryKb) {
 }
 
 function unregisterMemoryUsageCallback() {
-  if (!pmsMemoryApiSupported || !memoryUsageCallbackRegistered) return;
+  if (window._pmsMemoryApiSupported !== true || !memoryUsageCallbackRegistered) return;
   memoryUsageCallbackRegistered = false;
   try {
-    var pms = pmsMemoryApiSupported && typeof webapis !== 'undefined' ? webapis.pms : null;
+    var pms = window._pmsMemoryApiSupported === true && typeof webapis !== 'undefined' ? webapis.pms : null;
     if (pms && typeof pms.unsetMemoryUsageCallback === 'function') {
       pms.unsetMemoryUsageCallback();
     }
@@ -10523,7 +10528,7 @@ function unregisterMemoryUsageCallback() {
 }
 
 function registerMemoryUsageCallback() {
-  if (!pmsMemoryApiSupported || memoryUsageCallbackRegistered) return;
+  if (window._pmsMemoryApiSupported !== true || memoryUsageCallbackRegistered) return;
   try {
     var pms = typeof webapis !== 'undefined' ? webapis.pms : null;
     if (!pms || typeof pms.setMemoryUsageCallback !== 'function') return;
@@ -10591,7 +10596,7 @@ function loadSystemInfo() {
     // Samsung's PMS API reports the calling web app's combined PSS, SWAP,
     // GEM and GPU memory in KB. It is available on supported Tizen 10.0+ TVs.
     // These methods take no process-name argument: they identify this app.
-    var pms = pmsMemoryApiSupported && typeof webapis !== 'undefined' ? webapis.pms : null;
+    var pms = window._pmsMemoryApiSupported === true && typeof webapis !== 'undefined' ? webapis.pms : null;
     if (pms &&
         typeof pms.getWebAppMemoryUsage === 'function' &&
         typeof pms.getWebAppMemoryLimit === 'function') {
@@ -10638,7 +10643,7 @@ function loadSystemInfo() {
       t('Network connection: %1$s', networkDetails.connection),
       t('Internet access: %1$s', networkDetails.internet)
     ];
-    if (pmsMemoryApiSupported && memoryUsageText !== null) {
+    if (window._pmsMemoryApiSupported === true && memoryUsageText !== null) {
       systemInfoLines.push(t('Memory usage: %1$s', memoryUsageText));
     }
     systemInfoPlaceholder.textContent = systemInfoLines.join('\n');
