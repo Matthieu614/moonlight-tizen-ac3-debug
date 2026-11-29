@@ -480,7 +480,7 @@ static bool s_FramePacingEnabled = false;
 
 static uint32_t total_bytes = 0;
 static int m_LastFrameNumber = 0;
-static bool s_PerformanceStatsCollecting = false;
+static std::atomic<bool> s_PerformanceStatsCollecting{false};
 
 // Fixed-size writable buffer used by FormatVideoStats().
 static std::string s_StatString(2048, '\0');
@@ -1189,7 +1189,7 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
 
   if (collectPerformanceStats &&
       g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed) &&
-      !s_PerformanceStatsCollecting) {
+      !s_PerformanceStatsCollecting.load(std::memory_order_relaxed)) {
     // Start with a clean measurement window when statistics are enabled mid-stream.
     memset(&m_ActiveWndVideoStats, 0, sizeof(m_ActiveWndVideoStats));
     memset(&m_LastWndVideoStats, 0, sizeof(m_LastWndVideoStats));
@@ -1197,9 +1197,9 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     total_bytes = 0;
     g_Instance->m_AudioBytesReceived.store(0, std::memory_order_relaxed);
     g_Instance->m_AudioBytesOutput.store(0, std::memory_order_relaxed);
-    s_PerformanceStatsCollecting = true;
+    s_PerformanceStatsCollecting.store(true, std::memory_order_relaxed);
   } else if (!g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
-    s_PerformanceStatsCollecting = false;
+    s_PerformanceStatsCollecting.store(false, std::memory_order_relaxed);
   }
 
   // Declare variables for entry data, offset, and total length
@@ -1842,6 +1842,9 @@ void MoonlightInstance::TogglePerformanceStats() {
   const bool enabled = !m_PerformanceStatsEnabled.load(std::memory_order_relaxed);
   m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
   m_PerformanceStatsEnabled.store(enabled, std::memory_order_relaxed);
+  if (!enabled) {
+    s_PerformanceStatsCollecting.store(false, std::memory_order_relaxed);
+  }
   LiSetCaptureTimingStatsEnabled(enabled);
 
   if (enabled) {
