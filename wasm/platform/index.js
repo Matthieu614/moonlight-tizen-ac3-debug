@@ -10080,8 +10080,8 @@ function restoreDefaultsSettingsValues() {
   document.querySelector('#sortAppsByUsageBtn').MaterialSwitch.off();
   storeData('sortAppsByUsage', defaultSortAppsByUsage, null);
 
-  const defaultOptimizeGames = false;
-  document.querySelector('#optimizeGamesBtn').MaterialSwitch.off();
+  const defaultOptimizeGames = true;
+  document.querySelector('#optimizeGamesBtn').MaterialSwitch.on();
   storeData('optimizeGames', defaultOptimizeGames, null);
 
   const defaultQuitAppAfterDisconnect = false;
@@ -10685,7 +10685,7 @@ function readStreamingSettingsSnapshot() {
     var gameModeDefault = parseFloat(platformVer) >= 9.0 || parseFloat(platformVer) === 5.5 ? false : true;
     var defaults = {
       resolution: '1280:720', frameRate: '60', bitrate: 10,
-      framePacing: true, optimizeGames: false, rumbleFeedback: true,
+      framePacing: true, optimizeGames: true, rumbleFeedback: true,
       mouseEmulation: false, mouseEmulationStick: 'right', selectHoldStreamMenu: true, flipABfaceButtons: false,
       flipXYfaceButtons: false, audioBackend: 'EMSS', audioConfig: 'Stereo',
       ac3AudioMode: false, audioSync: false, audioJitter: 100,
@@ -11036,7 +11036,7 @@ function loadUserDataCb() {
   console.log('%c[index.js, loadUserDataCb]', 'color: green;', 'Load stored optimizeGames preferences.');
   getData('optimizeGames', function(previousValue) {
     if (previousValue.optimizeGames == null) {
-      document.querySelector('#optimizeGamesBtn').MaterialSwitch.off(); // Set the default state
+      document.querySelector('#optimizeGamesBtn').MaterialSwitch.on(); // Set the default state
     } else if (previousValue.optimizeGames == false) {
       document.querySelector('#optimizeGamesBtn').MaterialSwitch.off();
     } else {
