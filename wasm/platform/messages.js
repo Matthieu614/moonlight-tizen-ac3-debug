@@ -650,22 +650,6 @@ function ensurePerformanceStatsOverlayElements() {
     container.appendChild(encryptionStatus);
   }
 
-  // Enforce the visual order only when it is actually wrong. This helper is
-  // called by every graph renderer; moving existing nodes on every call forces
-  // repeated DOM mutations and layout work on the UI thread.
-  if (textElement.nextElementSibling !== captureWaiting ||
-      captureWaiting.nextElementSibling !== captureCanvas ||
-      captureCanvas.nextElementSibling !== canvas ||
-      canvas.nextElementSibling !== hostCanvas ||
-      hostCanvas.nextElementSibling !== encryptionStatus) {
-    container.appendChild(textElement);
-    container.appendChild(captureWaiting);
-    container.appendChild(captureCanvas);
-    container.appendChild(canvas);
-    container.appendChild(hostCanvas);
-    container.appendChild(encryptionStatus);
-  }
-
   ensurePerformanceStatsPills(container);
 
   // Keep the selected engine visible above the shared statistics for both
