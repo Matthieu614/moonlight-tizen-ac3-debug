@@ -9,9 +9,21 @@ Evidence is stated explicitly:
 
 Do not infer argument types, accepted values, return-code meanings, availability, or behavior from names alone.
 
-## ARM register interpretation rule for all AVOC functions
+## Public AVOC C API register interpretation rule
 
-Apply this rule to every AVOC native function and wrapper being investigated, not only the Game Mode getter: **at a function's return boundary, `r0` contains the return value delivered to the caller.** Do not mistake that returned value (including observed values such as `-2`) for an additional public C parameter. ARM AAPCS also uses `r0` to carry the first argument on function entry, so always distinguish the entry state from the return state: incoming `r0` may be argument 1, while `r0` at the function's return is the function result. Trace the function's control flow and the value loaded/moved into `r0` on each return path before assigning meaning to it. This rule applies across the AVOC investigation; it is not specific to any one API or proxy helper.
+For the public AVOC C function signatures being reconstructed for use by Moonlight, apply this project-specific register mapping to **every AVOC function**:
+
+- `r0` is the function's return value: the success code or error code returned to the caller. It is **not counted as a public C parameter**.
+- `r1` carries the first public C parameter.
+- `r2` carries the second public C parameter.
+- `r3` carries the third public C parameter.
+- Further public parameters, if present, must be established from the relevant stack locations.
+
+Therefore, a function whose public inputs are `source_type` and `mode` has two parameters, corresponding to `r1` and `r2`; it does not have a third parameter merely because `r0` also contains a value. A function with only one public input has that input in `r1`, not an additional parameter in `r0`.
+
+When reconstructing a prototype, count only the public input/output parameters identified by this mapping and the wrapper's data flow. Separately trace the value returned in `r0` on every exit path to establish its success/error behavior. Do not count the return code as an argument, and do not promote internal proxy/D-Bus call values or stack temporaries into public C parameters.
+
+This is the working convention for the AVOC public API investigation in this project. Do not silently replace it with a generic register-argument assumption when documenting the AVOC prototypes.
 
 ## Game Mode
 
@@ -19,7 +31,7 @@ Apply this rule to every AVOC native function and wrapper being investigated, no
 
 | Function | Known information |
 |---|---|
-| `avoc_set_game_mode` | Setter with a two-argument C interface: `save_type`, `mode`. The examined ARM implementations use the first two C argument registers (`r0`, `r1`) for these values. A later value observed during disassembly belongs to the internal call/stack path used to reach the D-Bus proxy and is not a third public C parameter. See the corrected cross-library ABI discussion below. |
+| `avoc_set_game_mode` | Setter with a two-argument C interface: `save_type`, `mode`. Under the project's AVOC public-API register interpretation rule, `save_type` and `mode` correspond to `r1` and `r2`, respectively; `r0` is the function's return code. A later value observed during disassembly belongs to the internal call/stack path used to reach the D-Bus proxy and is not a third public C parameter. See the corrected cross-library ABI discussion below. |
 | `avoc_get_game_mode` | Getter. Proxy metadata: input `save_type`; outputs `mode`, `ret`. |
 | `avoc_check_game_mode` | Check operation. Proxy metadata: no input arguments observed; output `ret`. |
 | `avoc_set_game_mode_by_source` | Setter by source. Proxy metadata: inputs `save_type`, `source`, `game_mode`; output `ret`. |
@@ -57,7 +69,7 @@ The exported `avoc_set_game_mode` entry point was disassembled from three ARM li
 
 The three implementations exhibit the same two-argument public C interface. The caller supplies `save_type` and `mode`; these are the only two arguments in the exported function signature and are forwarded to `avoc_proxy_call_set_game_mode_sync`, which constructs the two-integer `SetGameMode(ii)` request. During disassembly, a third, final value/stack argument is visible deeper in the wrapper's internal call path. That value belongs to the internal proxy/D-Bus call sequence, not to the exported C entry point. It must not be added to the caller's function-pointer declaration or passed by Moonlight.
 
-Under the ARM procedure-call convention, a normal C call through `int (*)(int save_type, int mode)` places the two arguments in `r0` and `r1`, matching the two-argument interface confirmed across the examined implementations. The third/final value seen while tracing the wrapper's internal path is used by the internal proxy/D-Bus call; it is not an incoming argument to `avoc_set_game_mode` and must not be promoted to a public C parameter.
+For the public AVOC C API mapping used in this investigation, the two public arguments `save_type` and `mode` correspond to `r1` and `r2`, respectively; `r0` carries the function's return code. The third/final value seen while tracing the wrapper's internal path is used by the internal proxy/D-Bus call; it is not an incoming argument to `avoc_set_game_mode` and must not be promoted to a public C parameter.
 
 The correct function-pointer shape is `int (*)(int save_type, int mode)`. There is no leading placeholder and no third public argument. The extra final argument belongs exclusively to the internal call path toward the D-Bus proxy. This setter finding is independent of the getter ABI described in the following section; the getter has a different signature and must not be used to infer the setter's argument count.
 
@@ -684,12 +696,12 @@ For `avoc_get_game_mode`, the current working hypothesis—previously establishe
 int avoc_get_game_mode(int save_type, int *mode);
 ```
 
-This must be independently checked against each newly examined binary. Under the ARM 32-bit procedure-call convention, the expected incoming arguments are `r0 = save_type` and `r1 = mode output pointer`; the function's final `r0` is its C return value.
+This must be independently checked against each newly examined binary. Under the public AVOC C API register interpretation rule used in this project, the expected public arguments are `r1 = save_type` and `r2 = mode output pointer`; `r0` is the function's success/error return code.
 
 Trace the complete wrapper control flow and establish all of the following before confirming the prototype:
 
-1. The entry point consumes `r0` as the `save_type` input.
-2. The entry point preserves/uses `r1` as an address, rather than as an ordinary integer value.
+1. The entry point consumes `r1` as the `save_type` input.
+2. The entry point preserves/uses `r2` as the output-pointer address, rather than as an ordinary integer value.
 3. The wrapper writes the returned mode through that address (for example, a store based on the preserved pointer register).
 4. The value written through the pointer is the first `GetGameMode` reply field (`mode`).
 5. The separate AVOC method result (`ret`) is returned through the C function's `r0`, or otherwise trace exactly how the wrapper handles it.
