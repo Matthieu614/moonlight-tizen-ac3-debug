@@ -309,6 +309,8 @@ class MoonlightInstance {
   bool m_PerformanceStatsSnapshotPending{false};
   PerformanceStatsSnapshot m_PerformanceStatsSnapshot{};
   std::mutex m_PerformanceStatsMutex;
+  // Serializes worker-only statistics calculations against enable/disable transitions.
+  std::mutex m_PerformanceStatsWorkerMutex;
   std::mutex m_PerformanceStatsDispatchMutex;
   std::condition_variable m_PerformanceStatsChanged;
 
