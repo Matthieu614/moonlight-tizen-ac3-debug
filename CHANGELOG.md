@@ -3,6 +3,14 @@
 All notable changes to the independently maintained fidoboy Moonlight Tizen fork are recorded here.
 
 
+## v1.3.4
+
+### Added
+
+### Changed
+
+### Fixed
+
 ## v1.3.3
 
 ### Changed
