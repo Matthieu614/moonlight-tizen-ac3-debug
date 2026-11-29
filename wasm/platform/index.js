@@ -6646,6 +6646,11 @@ function showStreamTransitionBackground(onVisible, showStatusImmediately) {
     streamTransitionRevealTimeout = null;
     if (!streamTransitionVisible || streamTransitionHiding) return;
 
+    // Promote the transition canvas and its animated status only for this
+    // visible interval. The class is removed after the layer is display:none.
+    var transitionLayer = document.getElementById('stream-transition-layer');
+    if (transitionLayer) transitionLayer.classList.add('stream-transition-compositing');
+
     // Keep the normal Web UI behind the transition while its background fades in.
     showUiLayer('stream-transition-layer');
 
@@ -6740,6 +6745,8 @@ function hideStreamTransitionBackground(afterHidden) {
     streamTransitionHideLayerTimeout = null;
     hideUiLayer('stream-transition-layer', function() {
       // The layer is now display:none: stop the animation immediately and release its resources.
+      var hiddenTransitionLayer = document.getElementById('stream-transition-layer');
+      if (hiddenTransitionLayer) hiddenTransitionLayer.classList.remove('stream-transition-compositing');
       streamTransitionVisible = false;
       if (streamTransitionAnimationFrame !== null) {
         window.cancelAnimationFrame(streamTransitionAnimationFrame);
