@@ -9,6 +9,10 @@ Evidence is stated explicitly:
 
 Do not infer argument types, accepted values, return-code meanings, availability, or behavior from names alone.
 
+## ARM register interpretation rule for all AVOC functions
+
+Apply this rule to every AVOC native function and wrapper being investigated, not only the Game Mode getter: **at a function's return boundary, `r0` contains the return value delivered to the caller.** Do not mistake that returned value (including observed values such as `-2`) for an additional public C parameter. ARM AAPCS also uses `r0` to carry the first argument on function entry, so always distinguish the entry state from the return state: incoming `r0` may be argument 1, while `r0` at the function's return is the function result. Trace the function's control flow and the value loaded/moved into `r0` on each return path before assigning meaning to it. This rule applies across the AVOC investigation; it is not specific to any one API or proxy helper.
+
 ## Game Mode
 
 ### Native functions
