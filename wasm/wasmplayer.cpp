@@ -955,8 +955,8 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
     !LiIsEac3AudioNegotiated() &&
     !g_Instance->m_OpusToDolbyTranscode.load() &&
     !g_Instance->m_OpusPassthrough.load();
-  PostToJs(std::string("SlowOpusDecoderStatus: ") +
-    (slowOpusDecoderActive ? "1" : "0"));
+  g_Instance->m_SlowOpusDecoderActive.store(
+    slowOpusDecoderActive, std::memory_order_relaxed);
 
   {
     const char *mimetype = "video/mp4"; // MIME-type: Video MP4 Container
@@ -1878,6 +1878,7 @@ void MoonlightInstance::TogglePerformanceStats() {
     }
   }
   LiSetPerformanceStatsEnabled(enabled);
+  PostToJs(std::string("StatsStateMsg: ") + (enabled ? "1" : "0"));
 
   if (enabled) {
     if (!StartPerformanceStatsThread()) {
@@ -1890,6 +1891,7 @@ void MoonlightInstance::TogglePerformanceStats() {
         s_PerformanceStatsCollecting.store(false, std::memory_order_relaxed);
       }
       LiSetPerformanceStatsEnabled(false);
+      PostToJs(std::string("StatsStateMsg: 0"));
       PostToJs(std::string("NoStatMsg: "));
       ClLogMessage("Unable to start the performance statistics worker\n");
       return;
