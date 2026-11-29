@@ -1616,6 +1616,12 @@ namespace MoonlightWmpHost
                 {
                     lock (StatsCollectionGate)
                     {
+                    // The loop may have passed its outer enabled check just before
+                    // ToggleStats() acquired StatsCollectionGate and disabled collection.
+                    // Recheck under the gate before querying any overlay-only engine data.
+                    lock (Gate) collectStats = _statsEnabled;
+                    if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
+
                     if (_engine == null || _engine.Running() == 0) break;
                     var stats = new EngineApi.Stats();
                     stats.StructSize = Marshal.SizeOf(typeof(EngineApi.Stats));
