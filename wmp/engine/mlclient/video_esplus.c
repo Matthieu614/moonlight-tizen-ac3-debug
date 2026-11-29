@@ -581,21 +581,24 @@ static int VidDecSubmit(PDECODE_UNIT du)
         __atomic_fetch_add(&esplus_stats.video_frames_received, 1, __ATOMIC_RELAXED);
         __atomic_fetch_add(&esplus_stats.video_total_frames, 1, __ATOMIC_RELAXED);
     }
-    if (!s_have_frame_number) {
-        s_last_frame_number = du->frameNumber;
-        s_have_frame_number = 1;
-    } else if ((uint32_t)du->frameNumber > s_last_frame_number) {
-        uint32_t missing = du->frameNumber - s_last_frame_number - 1;
-        if (missing) {
-            if (collect_stats && __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE)) {
+    if (collect_stats && __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE)) {
+        if (!s_have_frame_number) {
+            s_last_frame_number = du->frameNumber;
+            s_have_frame_number = 1;
+        } else if ((uint32_t)du->frameNumber > s_last_frame_number) {
+            uint32_t missing = du->frameNumber - s_last_frame_number - 1;
+            if (missing) {
                 __atomic_fetch_add(&esplus_stats.video_network_dropped_frames, missing, __ATOMIC_RELAXED);
                 __atomic_fetch_add(&esplus_stats.video_total_frames, missing, __ATOMIC_RELAXED);
             }
+            s_last_frame_number = du->frameNumber;
+        } else {
+            /* A reset or wrap starts a new frame-number baseline. */
+            s_last_frame_number = du->frameNumber;
         }
-        s_last_frame_number = du->frameNumber;
     } else {
-        /* A reset or wrap starts a new frame-number baseline. */
-        s_last_frame_number = du->frameNumber;
+        /* Do not maintain an overlay-only frame-number baseline while disabled. */
+        s_have_frame_number = 0;
     }
     mldiag_video_du(du->frameType == FRAME_TYPE_IDR);
 
@@ -706,7 +709,9 @@ static int VidDecSubmit(PDECODE_UNIT du)
     packet.duration_ns = 1000000000ull / (uint64_t)s_fps;
 
     {
-        uint64_t submit_start_us = LiGetMicroseconds();
+        const int measure_submit_time =
+            collect_stats && __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE);
+        const uint64_t submit_start_us = measure_submit_time ? LiGetMicroseconds() : 0;
         result = esplus_submit(&packet);
         /* Preserve the upstream brief retry policy for native queue backpressure. */
         for (int i = 0; result.status == WMP_ESPLUS_SUBMIT_BACKPRESSURE && i < 3; ++i) {
@@ -723,12 +728,13 @@ static int VidDecSubmit(PDECODE_UNIT du)
                 (__atomic_load_n(&esplus_stats.video_format, __ATOMIC_RELAXED) & VIDEO_FORMAT_H265_MAIN10) &&
                 __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
                 __atomic_store_n(&esplus_stats.video_hdr_active, 1, __ATOMIC_RELAXED);
-            uint64_t submit_end_us = LiGetMicroseconds();
-            if (collect_stats && __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE)) __atomic_fetch_add(&esplus_stats.video_frames_rendered, 1, __ATOMIC_RELAXED);
-            if (collect_stats && __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE) &&
-                submit_end_us >= submit_start_us)
-                __atomic_fetch_add(&esplus_stats.total_render_us,
-                    submit_end_us - submit_start_us, __ATOMIC_RELAXED);
+            if (collect_stats && __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE)) {
+                const uint64_t submit_end_us = LiGetMicroseconds();
+                __atomic_fetch_add(&esplus_stats.video_frames_rendered, 1, __ATOMIC_RELAXED);
+                if (measure_submit_time && submit_end_us >= submit_start_us)
+                    __atomic_fetch_add(&esplus_stats.total_render_us,
+                        submit_end_us - submit_start_us, __ATOMIC_RELAXED);
+            }
             if (!__atomic_exchange_n(&s_first_video_submit_accepted, 1, __ATOMIC_ACQ_REL)) {
                 MLT_DIAG("first ESPlus video submit accepted size=%u pts_ns=%llu",
                          packet.size, (unsigned long long)packet.pts_ns);
