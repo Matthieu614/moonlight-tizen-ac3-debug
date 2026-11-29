@@ -2000,8 +2000,7 @@ body[data-color-theme="black-orange"] #background-layer {
     box-sizing: border-box;
 }
 
-/* The overlay is intrinsically sized by its text. Prevent canvas intrinsic
-   dimensions from feeding back into that max-content width calculation. */
+/* Keep canvas intrinsic dimensions from affecting the fixed overlay width. */
 #performance-stats-graph,
 #performance-stats-host-graph,
 #performance-stats-capture-graph,
