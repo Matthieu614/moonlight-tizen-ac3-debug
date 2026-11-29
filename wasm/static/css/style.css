@@ -2018,7 +2018,6 @@ body[data-color-theme="black-orange"] #background-layer {
     margin-top: 16px;
     align-items: center;
     justify-content: center;
-    gap: 10px;
     color: rgba(255, 255, 255, 0.8);
     font-size: 12px;
     text-align: center;
@@ -2026,6 +2025,7 @@ body[data-color-theme="black-orange"] #background-layer {
 .performance-stats-capture-spinner {
     display: inline-block;
     flex: 0 0 16px;
+    margin-right: 10px;
     width: 16px;
     height: 16px;
     border: 2px solid rgba(255, 255, 255, 0.28);
