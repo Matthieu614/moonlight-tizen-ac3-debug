@@ -90,6 +90,16 @@ typedef struct _VIDEO_STATS {
   uint32_t measurementStartTimestamp;
 } VIDEO_STATS, *PVIDEO_STATS;
 
+struct PerformanceStatsSnapshot {
+  VIDEO_STATS previousWindow{};
+  VIDEO_STATS activeWindow{};
+  uint32_t intervalMs{0};
+  uint32_t videoBytes{0};
+  uint64_t audioBytesReceived{0};
+  uint64_t audioBytesOutput{0};
+  uint32_t generation{0};
+};
+
 enum class LoadResult {
   Success, CertErr, PrivateKeyErr
 };
@@ -186,6 +196,9 @@ class MoonlightInstance {
   static void AddVideoStats(VIDEO_STATS& src, VIDEO_STATS& dst);
   static void FormatVideoStats(VIDEO_STATS& stats, char* output, int length);
   void TogglePerformanceStats();
+  bool StartPerformanceStatsThread();
+  void StopPerformanceStatsThread();
+  static void* PerformanceStatsThreadFunc(void* context);
   bool IsAudioBackendEnabled() const { return m_AudioBackend != AudioBackend::Disabled; }
 
   static int AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusConfig, void* context, int arFlags);
@@ -287,6 +300,14 @@ class MoonlightInstance {
   bool m_GameModeEnabled;
   bool m_DisableWarningsEnabled;
   std::atomic<bool> m_PerformanceStatsEnabled {false};
+  std::atomic<uint32_t> m_PerformanceStatsGeneration{0};
+  pthread_t m_PerformanceStatsThread{0};
+  bool m_PerformanceStatsThreadStarted{false};
+  bool m_PerformanceStatsThreadStop{false};
+  bool m_PerformanceStatsSnapshotPending{false};
+  PerformanceStatsSnapshot m_PerformanceStatsSnapshot{};
+  std::mutex m_PerformanceStatsMutex;
+  std::condition_variable m_PerformanceStatsChanged;
 
   STREAM_CONFIGURATION m_StreamConfig;
   bool m_Running;
