@@ -616,7 +616,8 @@ static int VidDecSubmit(PDECODE_UNIT du)
         du->frameType != FRAME_TYPE_IDR &&
         esplus_sample_seq() != s_skip_seq) {
         s_skip_seq = esplus_sample_seq();
-        __atomic_fetch_add(&esplus_stats.dropped_late, 1, __ATOMIC_RELAXED);
+        if (__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
+            __atomic_fetch_add(&esplus_stats.dropped_late, 1, __ATOMIC_RELAXED);
         return DR_NEED_IDR;
     }
 
@@ -719,7 +720,8 @@ static int VidDecSubmit(PDECODE_UNIT du)
              * once ESPlus accepts an HDR-active Main10 access unit; clear it
              * only when the renderer stops or is reconfigured. */
             if (du->hdrActive &&
-                (__atomic_load_n(&esplus_stats.video_format, __ATOMIC_RELAXED) & VIDEO_FORMAT_H265_MAIN10))
+                (__atomic_load_n(&esplus_stats.video_format, __ATOMIC_RELAXED) & VIDEO_FORMAT_H265_MAIN10) &&
+                __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
                 __atomic_store_n(&esplus_stats.video_hdr_active, 1, __ATOMIC_RELAXED);
             uint64_t submit_end_us = LiGetMicroseconds();
             if (collect_stats && __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE)) __atomic_fetch_add(&esplus_stats.video_frames_rendered, 1, __ATOMIC_RELAXED);
@@ -741,7 +743,8 @@ static int VidDecSubmit(PDECODE_UNIT du)
         MLT_DIAG("VidDecSubmit FIRST decode unit EXIT status=%d raw=%d",
                  (int)result.status, result.raw_status);
     if (result.status == WMP_ESPLUS_SUBMIT_BACKPRESSURE) {
-        __atomic_fetch_add(&esplus_stats.dropped_full, 1, __ATOMIC_RELAXED);
+        if (__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
+            __atomic_fetch_add(&esplus_stats.dropped_full, 1, __ATOMIC_RELAXED);
         return DR_NEED_IDR;
     }
     if (result.status == WMP_ESPLUS_SUBMIT_SUCCESS ||
