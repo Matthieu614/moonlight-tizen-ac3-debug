@@ -1845,13 +1845,13 @@ void MoonlightInstance::TogglePerformanceStats() {
   if (!enabled) {
     s_PerformanceStatsCollecting.store(false, std::memory_order_relaxed);
   }
-  LiSetCaptureTimingStatsEnabled(enabled);
+  LiSetPerformanceStatsEnabled(enabled);
 
   if (enabled) {
     if (!StartPerformanceStatsThread()) {
       m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
       m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
-      LiSetCaptureTimingStatsEnabled(false);
+      LiSetPerformanceStatsEnabled(false);
       PostToJs(std::string("NoStatMsg: "));
       ClLogMessage("Unable to start the performance statistics worker\\n");
       return;
