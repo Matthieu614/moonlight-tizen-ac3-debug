@@ -1649,7 +1649,7 @@ namespace MoonlightWmpHost
                         (request.AudioEnabled == 0 || streamInfo.AudioCodec != 0))
                     {
                         string sessionInfo = "StatsSessionInfoMsg: " +
-                            (captureTiming.Supported != 0 ? "1\n" : "0\n") +
+                            (captureTiming.Supported != 0 ? "1|0\n" : "0|0\n") +
                             FormatSessionInfo(request, streamInfo,
                                 _engine.GetRequestedAudioQuality(), _engine.GetHostReportedAudioQuality());
                         if (SendStatsEventIfEnabled(appId, remotePort, sessionInfo, null))
