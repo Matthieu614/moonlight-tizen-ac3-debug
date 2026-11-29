@@ -356,7 +356,6 @@ int initializeControlStream(void) {
     PltCreateMutex(&hdrMutex);
     PltCreateMutex(&captureTimingMutex);
     PltCreateMutex(&captureTimingSendMutex);
-    atomic_store_explicit(&captureTimingMutexesInitialized, true, memory_order_release);
 
     encryptedControlStream = APP_VERSION_AT_LEAST(7, 1, 431);
 
@@ -417,6 +416,7 @@ int initializeControlStream(void) {
     decryptionCtx = PltCreateCryptoContext(CTRL_CHANNEL_COUNT);
     atomic_store_explicit(&hdrEnabled, false, memory_order_relaxed);
     memset(&hdrMetadata, 0, sizeof(hdrMetadata));
+    atomic_store_explicit(&captureTimingMutexesInitialized, true, memory_order_release);
 
     return 0;
 }
