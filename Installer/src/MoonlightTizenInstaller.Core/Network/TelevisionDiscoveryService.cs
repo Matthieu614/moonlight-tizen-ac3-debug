@@ -38,7 +38,8 @@ public sealed record DiscoveredTelevision(
 }
 
 /// <summary>
-/// Finds Samsung TVs through the Samsung REST API without requiring Developer Mode.
+/// Finds Samsung TVs through the Samsung REST API. An explicit retry after an empty initial
+/// scan can additionally discover TVs through the direct SDB port when the REST API is unavailable.
 /// The caller first attempts the optional TV-Store upload hand-off; only if that route cannot
 /// complete does it retrieve the DUID automatically over the verified SDB route.
 /// </summary>
