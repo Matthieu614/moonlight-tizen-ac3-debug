@@ -1726,6 +1726,12 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
       instance->m_PerformanceStatsSnapshotPending = false;
     }
 
+    // If a disable request arrives during a snapshot, let the current worker
+    // pass finish before the UI is told that the overlay has been hidden.
+    // Once TogglePerformanceStats() returns with stats disabled, no worker
+    // calculations remain in flight.
+    std::lock_guard<std::mutex> workerLock(instance->m_PerformanceStatsWorkerMutex);
+
     auto snapshotIsCurrent = [&]() {
       return instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed) &&
         instance->m_PerformanceStatsGeneration.load(std::memory_order_relaxed) ==
@@ -1857,6 +1863,9 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
 }
 
 void MoonlightInstance::TogglePerformanceStats() {
+  // Finish any in-flight worker calculations before changing visibility state.
+  // This keeps overlay-only work from continuing after the hide transition.
+  std::lock_guard<std::mutex> workerLock(m_PerformanceStatsWorkerMutex);
   // Serialize visibility transitions with statistics message delivery.
   bool enabled;
   {
