@@ -1051,6 +1051,9 @@ typedef struct _CAPTURE_TIMING_INFO {
 // synchronized is false until a recent valid sample is available.
 bool LiGetCaptureTimingInfo(PCAPTURE_TIMING_INFO info);
 
+// Enables capture-clock synchronization only while performance statistics are requested.
+void LiSetCaptureTimingStatsEnabled(bool enabled);
+
 // This function returns the last reported HDR mode from the host PC.
 // See ConnListenerSetHdrMode() for more details.
 bool LiGetCurrentHostDisplayHdrMode(void);
