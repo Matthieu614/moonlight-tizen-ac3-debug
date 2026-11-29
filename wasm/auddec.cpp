@@ -541,6 +541,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
     }
 
     const bool collectPerformanceStats =
+      g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed) &&
       g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed);
     if (!s_OpusDolbyTranscoder.Transcode(
           reinterpret_cast<const uint8_t*>(sampleData), sampleLength,
