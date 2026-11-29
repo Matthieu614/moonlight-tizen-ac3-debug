@@ -1148,9 +1148,10 @@ namespace MoonlightWmpHost
         {
             bool enabled;
             lock (StatsCollectionGate)
-            lock (Gate)
             {
-                _statsEnabled = !_statsEnabled;
+                lock (Gate)
+                {
+                    _statsEnabled = !_statsEnabled;
                 enabled = _statsEnabled;
                 _statsSnapshotPending = enabled;
                 StatsStateChanged.Set();
@@ -1159,7 +1160,8 @@ namespace MoonlightWmpHost
                 // Publish the authoritative state before any data event. The client uses
                 // it to reject statistics that belong to an earlier visibility state.
                 Event(appId, remotePort, "StatsStateMsg: " + (enabled ? "1" : "0"), null);
-                Event(appId, remotePort, enabled ? "StatMsg: " : "NoStatMsg: ", null);
+                    Event(appId, remotePort, enabled ? "StatMsg: " : "NoStatMsg: ", null);
+                }
             }
             Respond(appId, remotePort, id, "ok",
                 "{\"enabled\":" + (enabled ? "true" : "false") + "}");
