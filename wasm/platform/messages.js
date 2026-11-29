@@ -1361,6 +1361,9 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
     var sourceLine = sourceLines[i] || '';
     if (initializeLayout) {
       if (!line) {
+        slot.kind = 'empty';
+        slot.hasLabel = false;
+        slot.valueStart = 0;
         setPerformanceStatsElementDisplay(slot.separator, 'none');
         setPerformanceStatsElementDisplay(slot.row, 'none');
         continue;
@@ -1369,20 +1372,23 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
         sourceLine.indexOf('Frames missing from stream:') === 0 ? '' : 'none');
       setPerformanceStatsElementDisplay(slot.row, '');
       var initialColon = line.indexOf(':');
-      var initialHasLabel = initialColon > 0;
-      var initialClass = initialHasLabel ? 'performance-stats-row' : 'performance-stats-message';
-      setPerformanceStatsElementDisplay(slot.label, initialHasLabel ? '' : 'none');
+      slot.hasLabel = initialColon > 0;
+      slot.valueStart = initialColon + 1;
+      slot.kind = sourceLine.indexOf('Audio FEC:') === 0 ? 'fec' :
+        (sourceLine.indexOf('Audio stream:') === 0 ? 'audio' :
+          (sourceLine.indexOf('Video stream:') === 0 ? 'video' : 'other'));
+      var initialClass = slot.hasLabel ? 'performance-stats-row' : 'performance-stats-message';
+      setPerformanceStatsElementDisplay(slot.label, slot.hasLabel ? '' : 'none');
       slot.row.className = initialClass;
+      setPerformanceStatsTextNode(slot.labelText, slot.hasLabel ? line.slice(0, initialColon + 1) : '');
     } else if (!line) {
       continue;
     }
 
-    var colon = line.indexOf(':');
-    var hasLabel = colon > 0;
-    var valueText = hasLabel ? line.slice(colon + 1).trim() : line;
-    setPerformanceStatsTextNode(slot.labelText, hasLabel ? line.slice(0, colon + 1) : '');
+    var hasLabel = slot.hasLabel === true;
+    var valueText = hasLabel ? line.slice(slot.valueStart).trim() : line;
 
-    var fec = sourceLine.indexOf('Audio FEC:') === 0
+    var fec = slot.kind === 'fec' ? sourceLine.match(/^Audio FEC: (\d+) recovered · (\d+) failed · (\d+) out-of-order$/) : null
       ? sourceLine.match(/^Audio FEC: (\d+) recovered · (\d+) failed · (\d+) out-of-order$/) : null;
     if (fec) {
       var recovered = Number(fec[1]), failed = Number(fec[2]), outOfOrder = Number(fec[3]);
@@ -1401,7 +1407,7 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
     setPerformanceStatsTextNode(slot.middleText, '');
     setPerformanceStatsTextNode(slot.suffixText, '');
 
-    if (sourceLine.indexOf('Audio stream:') === 0) {
+    if (slot.kind === 'audio') {
       var token = valueText.match(/^(\S+)([\s\S]*)$/);
       var marker = token && token[1].match(/\|HQ(G)?$/);
       var hasHq = !!marker;
@@ -1439,7 +1445,7 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
         setPerformanceStatsTextNode(slot.modeText, ' ' + mode + ']');
         setPerformanceStatsTextNode(slot.suffixText, suffix);
       }
-    } else if (sourceLine.indexOf('Video stream:') === 0) {
+    } else if (slot.kind === 'video') {
       var hdrIndex = valueText.indexOf('HDR');
       if (hdrIndex >= 0) {
         setPerformanceStatsTextNode(slot.prefixText, valueText.slice(0, hdrIndex));
