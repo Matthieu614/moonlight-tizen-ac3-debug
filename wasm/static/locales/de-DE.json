@@ -698,5 +698,6 @@
   "Requesting to close application %1$s...": "Schließen der Anwendung %1$s wird angefordert...",
   "Waiting for clock synchronization": "Warte auf die Uhrzeitsynchronisierung",
   "Host-client latency": "Host-Client-Latenz",
-  "Host-client latency:": "Host-Client-Latenz:"
+  "Host-client latency:": "Host-Client-Latenz:",
+  "Memory usage: %1$s": "Speicherverbrauch: %1$s"
 }
