@@ -1954,7 +1954,7 @@ body[data-color-theme="black-orange"] #background-layer {
 
 #performance-stats .performance-stats-label {
     color: #aaaaaa;
-    flex: 0 1 35%;
+    flex: 0 1 auto;
     min-width: 0;
     margin-right: 1ch;
     text-align: left;
@@ -1964,7 +1964,7 @@ body[data-color-theme="black-orange"] #background-layer {
 }
 
 #performance-stats .performance-stats-value {
-    flex: 1 1 65%;
+    flex: 1 1 0;
     min-width: 0;
     max-width: none;
     text-align: right;
