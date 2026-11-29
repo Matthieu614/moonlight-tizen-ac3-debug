@@ -1537,19 +1537,12 @@ void MoonlightInstance::AddVideoStats(VIDEO_STATS& src, VIDEO_STATS& dst) {
   }
 }
 
-void MoonlightInstance::FormatVideoStats(VIDEO_STATS& stats, char* output, int length) {
-  if (output == nullptr || length <= 0) {
-    return;
-  }
+void MoonlightInstance::FormatVideoSessionInfo(char* output, int length) {
+  if (output == nullptr || length <= 0) return;
   output[0] = '\0';
   int offset = 0;
-
-  // Append each row independently. A formatting/buffer problem only truncates
-  // the diagnostic text; it never propagates into video/session control.
   auto append = [&](const char* format, auto... args) -> bool {
-    if (offset < 0 || offset >= length) {
-      return false;
-    }
+    if (offset < 0 || offset >= length) return false;
     const int remaining = length - offset;
     const int written = snprintf(output + offset, static_cast<size_t>(remaining), format, args...);
     if (written < 0 || written >= remaining) {
@@ -1560,96 +1553,108 @@ void MoonlightInstance::FormatVideoStats(VIDEO_STATS& stats, char* output, int l
     return true;
   };
 
-  const char* codecString = "UNKNOWN";
-  std::string codecStringStorage;
+  const char* videoCodec = "UNKNOWN";
+  std::string videoCodecStorage;
   switch (s_VideoFormat) {
     case VIDEO_FORMAT_H264:
-      codecStringStorage = s_H264LevelName.empty() ? "H.264" : "H.264 L" + s_H264LevelName;
-      codecString = codecStringStorage.c_str();
+      videoCodecStorage = s_H264LevelName.empty() ? "H.264" : "H.264 L" + s_H264LevelName;
+      videoCodec = videoCodecStorage.c_str();
       break;
     case VIDEO_FORMAT_H265:
-      codecString = "HEVC";
+      videoCodec = "HEVC";
       break;
     case VIDEO_FORMAT_H265_MAIN10:
-      codecString = LiGetCurrentHostDisplayHdrMode() ? "HEVC 10-bit HDR" : "HEVC 10-bit SDR";
+      videoCodec = LiGetCurrentHostDisplayHdrMode() ? "HEVC 10-bit HDR" : "HEVC 10-bit SDR";
       break;
     case VIDEO_FORMAT_AV1_MAIN8:
-      codecString = "AV1";
+      videoCodec = "AV1";
       break;
     case VIDEO_FORMAT_AV1_MAIN10:
-      codecString = LiGetCurrentHostDisplayHdrMode() ? "AV1 10-bit HDR" : "AV1 10-bit SDR";
+      videoCodec = LiGetCurrentHostDisplayHdrMode() ? "AV1 10-bit HDR" : "AV1 10-bit SDR";
       break;
     default:
-      // An unknown negotiated format is a display value, not a fatal error.
       break;
   }
+  append("Video stream: %ux%u (Codec: %s)\n",
+    s_Width, s_Height, videoCodec);
 
-  const bool audioStreamEnabled =
+  const bool audioEnabled =
     g_Instance != nullptr && g_Instance->m_AudioBackend != AudioBackend::Disabled;
-  const bool ac3Negotiated = audioStreamEnabled && LiIsAc3AudioNegotiated();
-  const bool eac3Negotiated = audioStreamEnabled && LiIsEac3AudioNegotiated();
-  const bool opusToDolbyFallback = audioStreamEnabled &&
-    g_Instance->m_OpusToDolbyTranscode.load();
-  const char* audioCodecString = opusToDolbyFallback
-    ? (kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3")
-    : (eac3Negotiated ? "E-AC-3" : (ac3Negotiated ? "AC-3" : "OPUS"));
-  int audioChannels = 0;
-  const char* audioLayoutString = "-";
-  if (audioStreamEnabled && g_Instance != nullptr) {
-    const int configuredChannels = CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(g_Instance->m_AudioConfig);
-    switch (configuredChannels) {
-      case 2: audioChannels = 2; audioLayoutString = "Stereo"; break;
-      case 6: audioChannels = 6; audioLayoutString = "5.1"; break;
-      case 8: audioChannels = 8; audioLayoutString = "7.1"; break;
-      default: break;
-    }
+  if (!audioEnabled) {
+    append("Audio stream: -\n");
+    return;
   }
 
+  const bool ac3Negotiated = LiIsAc3AudioNegotiated();
+  const bool eac3Negotiated = LiIsEac3AudioNegotiated();
+  const bool opusToDolbyFallback = g_Instance->m_OpusToDolbyTranscode.load();
+  const char* audioCodec = opusToDolbyFallback
+    ? (kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3")
+    : (eac3Negotiated ? "E-AC-3" : (ac3Negotiated ? "AC-3" : "OPUS"));
+  const int channels = CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(g_Instance->m_AudioConfig);
+  const char* layout = channels == 2 ? "Stereo" :
+    channels == 6 ? "5.1" : channels == 8 ? "7.1" : "-";
+  const bool hardwareDecoderActive = (ac3Negotiated || eac3Negotiated)
+    ? g_Instance->m_DolbyHardwareActive.load()
+    : g_Instance->m_OpusHardwareActive.load();
+  const char* decodingMode = opusToDolbyFallback
+    ? "Software" : (hardwareDecoderActive ? "Hardware" : "Software");
+  const bool highQualityRequested = LiGetRequestedAudioQuality() == 1;
+  const int hostReportedQuality = LiGetHostReportedAudioQuality();
+  const char* qualityMarker = highQualityRequested
+    ? (hostReportedQuality == 1 ? "|HQG" : (hostReportedQuality < 0 ? "|HQ" : ""))
+    : "";
+  append("Audio stream: %s%s [%s] (%s, %d channels)\n",
+    audioCodec, qualityMarker, decodingMode, layout, channels);
+  if (opusToDolbyFallback) append("Audio input: OPUS\n");
+}
+
+void MoonlightInstance::FormatVideoStats(VIDEO_STATS& stats, char* output, int length) {
+  if (output == nullptr || length <= 0) return;
+  output[0] = '\0';
+  int offset = 0;
+  auto append = [&](const char* format, auto... args) -> bool {
+    if (offset < 0 || offset >= length) return false;
+    const int remaining = length - offset;
+    const int written = snprintf(output + offset, static_cast<size_t>(remaining), format, args...);
+    if (written < 0 || written >= remaining) {
+      output[length - 1] = '\0';
+      return false;
+    }
+    offset += written;
+    return true;
+  };
+
+  const bool audioEnabled =
+    g_Instance != nullptr && g_Instance->m_AudioBackend != AudioBackend::Disabled;
+  const bool opusToDolbyFallback = audioEnabled &&
+    g_Instance->m_OpusToDolbyTranscode.load();
+
   if (stats.receivedFps > 0 && std::isfinite(stats.receivedFps)) {
-    char totalFps[24];
     if (std::isfinite(stats.totalFps) && stats.totalFps >= 0) {
-      snprintf(totalFps, sizeof(totalFps), "%.2f", stats.totalFps);
+      append("Video FPS: %.2f\n", stats.totalFps);
     } else {
-      snprintf(totalFps, sizeof(totalFps), "-");
+      append("Video FPS: -\n");
     }
-    append("Video stream: %dx%d %s FPS (Codec: %s)\n",
-      s_Width > 0 ? s_Width : 0, s_Height > 0 ? s_Height : 0,
-      totalFps, codecString);
 
-    const float audioStreamBitrateKbps = opusToDolbyFallback
-      ? stats.receivedAudioOutputBitrateKbps
-      : stats.receivedAudioBitrateKbps;
-    if (audioStreamEnabled && audioChannels > 0 &&
-        std::isfinite(audioStreamBitrateKbps) && audioStreamBitrateKbps >= 0) {
-      const bool hardwareDecoderActive = (ac3Negotiated || eac3Negotiated)
-        ? g_Instance->m_DolbyHardwareActive.load()
-        : g_Instance->m_OpusHardwareActive.load();
-      const char* audioDecodingMode = opusToDolbyFallback
-        ? "Software"
-        : (hardwareDecoderActive ? "Hardware" : "Software");
-      const bool highQualityAudioRequested = LiGetRequestedAudioQuality() == 1;
-      const int hostReportedAudioQuality = LiGetHostReportedAudioQuality();
-      const char* highQualityAudioMarker = highQualityAudioRequested
-        ? (hostReportedAudioQuality == 1 ? "|HQG" :
-           (hostReportedAudioQuality < 0 ? "|HQ" : ""))
-        : "";
-      append("Audio stream: %s%s [%s] (%s, %d channels, %.0f kbps)\n",
-        audioCodecString, highQualityAudioMarker,
-        audioDecodingMode, audioLayoutString, audioChannels, audioStreamBitrateKbps);
-      if (opusToDolbyFallback) {
-        if (std::isfinite(stats.receivedAudioBitrateKbps) &&
-            stats.receivedAudioBitrateKbps >= 0) {
-          append("Audio input: OPUS (%.0f kbps)\n",
-            stats.receivedAudioBitrateKbps);
-        }
-        append("Audio transcode: %.2f ms avg\n",
-          g_Instance->m_OpusDolbyTranscodeLatencyMs.load(std::memory_order_relaxed));
+    const float audioBitrate = opusToDolbyFallback
+      ? stats.receivedAudioOutputBitrateKbps : stats.receivedAudioBitrateKbps;
+    if (audioEnabled && std::isfinite(audioBitrate) && audioBitrate >= 0) {
+      append("Audio bitrate: %.0f kbps\n", audioBitrate);
+      if (opusToDolbyFallback &&
+          std::isfinite(stats.receivedAudioBitrateKbps) &&
+          stats.receivedAudioBitrateKbps >= 0) {
+        append("Audio input bitrate: %.0f kbps\n", stats.receivedAudioBitrateKbps);
       }
-    } else {
-      append("Audio stream: -\n");
+    } else if (audioEnabled) {
+      append("Audio bitrate: -\n");
+    }
+    if (opusToDolbyFallback) {
+      append("Audio transcode: %.2f ms avg\n",
+        g_Instance->m_OpusDolbyTranscodeLatencyMs.load(std::memory_order_relaxed));
     }
 
-    if (audioStreamEnabled) {
+    if (audioEnabled) {
       append("Audio FEC: %u recovered · %u failed · %u out-of-order\n",
         s_AudioFecWindowStats.recoveredPackets,
         s_AudioFecWindowStats.failedBlocks,
