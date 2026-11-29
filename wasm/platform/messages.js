@@ -1024,10 +1024,10 @@ function handlePerformanceStatsSnapshotComplete(message) {
   if (!performanceStatsGameModeStatusReady || !performanceStatsSlowOpusStatusReady) return;
   var sourceLines = String(snapshot.statsText || '').split('\\n');
   var audioLine = sourceLines.filter(function(line) { return line.indexOf('Audio stream:') === 0; })[0] || '';
-  var audioToken = audioLine.match(/^Audio stream:\\s*(\\S+)/);
+  var audioToken = audioLine.match(/^Audio stream:\s*(\S+)/);
   // HQ without the G suffix means the host has not supplied its final quality
   // decision yet. Do not freeze the row until that marker becomes final.
-  if (audioToken && /\\|HQ$/.test(audioToken[1])) return;
+  if (audioToken && /\|HQ$/.test(audioToken[1])) return;
 
   // Read network type once, immediately before the first presentation. The
   // asynchronous result is part of the initialization barrier, not a live update.
