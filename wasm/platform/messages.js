@@ -2688,8 +2688,12 @@ function handleMessage(msg) {
       // first snapshot; normal presentation waits for its completion marker.
     } else if (!overlayWasVisible && performanceStatsPresentationInitialized && sourceStatsText) {
       var hiddenElements = ensurePerformanceStatsOverlayElements();
-      if (hiddenElements) renderPerformanceStatsText(hiddenElements.text,
-        translateBackendMessage(sourceStatsText), sourceStatsText);
+      if (hiddenElements) {
+        var hiddenCombinedStatsText = [performanceStatsSessionInfoText || '', sourceStatsText]
+          .filter(function(part) { return part !== ''; }).join('\n');
+        renderPerformanceStatsText(hiddenElements.text,
+          translateBackendMessage(hiddenCombinedStatsText), hiddenCombinedStatsText);
+      }
     }
     var statsBackground = getPerformanceStatsOverlayBackground();
     if (statsOverlay.style.background !== statsBackground) statsOverlay.style.background = statsBackground;
