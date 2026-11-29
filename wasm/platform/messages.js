@@ -1316,8 +1316,8 @@ function updatePerformanceStatsCaptureTimingRow(textElement) {
   }
 }
 
-// Render into preallocated rows. Periodic messages update existing text nodes,
-// classes and visibility; they do not replace, insert or remove DOM elements.
+// Initialize row structure once. Later messages update value text nodes and
+// the FEC severity class only; they never change row visibility or placement.
 function renderPerformanceStatsText(textElement, text, sourceText) {
   var elements = performanceStatsOverlayElements;
   if (!elements || elements.text !== textElement) return;
