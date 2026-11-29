@@ -370,6 +370,8 @@ var performanceStatsEnabled = null;
 var performanceStatsPendingSnapshot = null;
 var performanceStatsFirstRevealAt = 0;
 var performanceStatsRevealTimer = null;
+var performanceStatsFirstRevealTimeout = null;
+var performanceStatsFirstRevealForced = false;
 var performanceStatsOverlayElements = null;
 var performanceStatsOverlayCanvasWidth = null;
 var performanceStatsOverlayBackground = null;
@@ -429,6 +431,11 @@ function resetPerformanceStatsGraph() {
   performanceStatsSnapshotComplete = false;
   performanceStatsPendingSnapshot = null;
   performanceStatsFirstRevealAt = 0;
+  performanceStatsFirstRevealForced = false;
+  if (performanceStatsFirstRevealTimeout !== null) {
+    window.clearTimeout(performanceStatsFirstRevealTimeout);
+    performanceStatsFirstRevealTimeout = null;
+  }
   if (performanceStatsRevealTimer !== null) {
     window.clearTimeout(performanceStatsRevealTimer);
     performanceStatsRevealTimer = null;
@@ -467,10 +474,11 @@ function revealPerformanceStatsOverlayWhenReady() {
   if (!performanceStatsPendingFirstReveal || performanceStatsStreamTerminated ||
       !performanceStatsInitialSnapshotReady) return;
 
-  // Wait for the transition layer to disappear. Polling here is limited to UI
-  // presentation and does not participate in stream/session state.
+  // The normal path waits for the transition layer. The bounded fallback must
+  // never remain blocked by a transition or readiness condition that did not arrive.
   var transitionLayer = document.getElementById('stream-transition-layer');
-  if (transitionLayer && window.getComputedStyle(transitionLayer).display !== 'none') {
+  if (!performanceStatsFirstRevealForced && transitionLayer &&
+      window.getComputedStyle(transitionLayer).display !== 'none') {
     if (performanceStatsRevealTimer === null) {
       performanceStatsRevealTimer = window.setTimeout(function() {
         performanceStatsRevealTimer = null;
@@ -480,8 +488,8 @@ function revealPerformanceStatsOverlayWhenReady() {
     return;
   }
 
-  // Begin the one-second reveal delay when the transition is actually hidden.
-  if (performanceStatsFirstRevealAt === 0) {
+  // Preserve the original reveal delay unless the two-second readiness deadline expires.
+  if (!performanceStatsFirstRevealForced && performanceStatsFirstRevealAt === 0) {
     performanceStatsFirstRevealAt = Date.now();
   }
 
@@ -489,10 +497,10 @@ function revealPerformanceStatsOverlayWhenReady() {
   if (!overlay) return;
 
   var text = overlay.querySelector('.performance-stats-text');
-  if (!text || !text.textContent.trim()) return;
+  if (!performanceStatsFirstRevealForced && (!text || !text.textContent.trim())) return;
 
   var elapsed = Date.now() - performanceStatsFirstRevealAt;
-  if (elapsed < 1000) {
+  if (!performanceStatsFirstRevealForced && elapsed < 1000) {
     if (performanceStatsRevealTimer === null) {
       performanceStatsRevealTimer = window.setTimeout(function() {
         performanceStatsRevealTimer = null;
@@ -505,13 +513,42 @@ function revealPerformanceStatsOverlayWhenReady() {
   performanceStatsPendingFirstReveal = false;
   performanceStatsFirstRevealAt = 0;
   performanceStatsFirstRevealCompleted = true;
+  if (performanceStatsFirstRevealTimeout !== null) {
+    window.clearTimeout(performanceStatsFirstRevealTimeout);
+    performanceStatsFirstRevealTimeout = null;
+  }
   performanceStatsOverlayVisible = true;
   overlay.style.visibility = 'visible';
   fadeInUiElement(overlay, 'inline-block');
 }
 
+function schedulePerformanceStatsFirstRevealTimeout() {
+  if (performanceStatsFirstRevealTimeout !== null || performanceStatsFirstRevealCompleted ||
+      performanceStatsStreamTerminated) return;
+  performanceStatsFirstRevealTimeout = window.setTimeout(function() {
+    performanceStatsFirstRevealTimeout = null;
+    if (!performanceStatsPendingFirstReveal || performanceStatsFirstRevealCompleted ||
+        performanceStatsStreamTerminated) return;
+
+    // Missing snapshot markers, negotiated status messages, HQ confirmation,
+    // or platform network information must not suppress the diagnostics panel.
+    performanceStatsFirstRevealForced = true;
+    performanceStatsSnapshotComplete = true;
+    performanceStatsGameModeStatusReady = true;
+    performanceStatsSlowOpusStatusReady = true;
+    performanceStatsNetworkStatusReady = true;
+    if (!performanceStatsPendingSnapshot) performanceStatsPendingSnapshot = {};
+    handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1', true);
+  }, 2000);
+}
+
 function cancelPendingPerformanceStatsFirstReveal() {
   if (performanceStatsFirstRevealCompleted) return;
+  if (performanceStatsFirstRevealTimeout !== null) {
+    window.clearTimeout(performanceStatsFirstRevealTimeout);
+    performanceStatsFirstRevealTimeout = null;
+  }
+  performanceStatsFirstRevealForced = false;
   performanceStatsPendingFirstReveal = false;
   performanceStatsPendingSnapshot = null;
   performanceStatsSnapshotComplete = false;
@@ -1012,11 +1049,11 @@ function handlePerformanceStatsGraphMessage(message) {
   }
 }
 
-function handlePerformanceStatsSnapshotComplete(message) {
+function handlePerformanceStatsSnapshotComplete(message, forceReveal) {
   if (performanceStatsStreamTerminated) return;
 
   var hasValues = message.replace('StatsSnapshotMsg: ', '').trim() === '1';
-  if (!hasValues) return;
+  if (!hasValues && !forceReveal) return;
 
   // The native marker may arrive before the first StatMsg. Latch completion
   // and wait for the first payload instead of discarding the initial snapshot.
@@ -1024,21 +1061,23 @@ function handlePerformanceStatsSnapshotComplete(message) {
   if (!performanceStatsPendingFirstReveal || performanceStatsFirstRevealCompleted) return;
 
   var snapshot = performanceStatsPendingSnapshot;
+  if (!snapshot && forceReveal) snapshot = {};
   if (!snapshot ||
-      (!snapshot.statsText && !snapshot.graphSample && !snapshot.hostLatency)) return;
+      (!forceReveal && !snapshot.statsText && !snapshot.graphSample && !snapshot.hostLatency)) return;
 
-  // These session properties must be definitive before the first layout is built.
-  if (!performanceStatsGameModeStatusReady || !performanceStatsSlowOpusStatusReady) return;
+  // Session properties normally settle before layout creation. The deadline
+  // fallback uses the best available values rather than waiting indefinitely.
+  if (!forceReveal && (!performanceStatsGameModeStatusReady || !performanceStatsSlowOpusStatusReady)) return;
   var sourceLines = String(snapshot.statsText || '').split('\n');
   var audioLine = sourceLines.filter(function(line) { return line.indexOf('Audio stream:') === 0; })[0] || '';
   var audioToken = audioLine.match(/^Audio stream:\s*(\S+)/);
   // HQ without the G suffix means the host has not supplied its final quality
   // decision yet. Do not freeze the row until that marker becomes final.
-  if (audioToken && /\|HQ$/.test(audioToken[1])) return;
+  if (!forceReveal && audioToken && /\|HQ$/.test(audioToken[1])) return;
 
   // Read network type once, immediately before the first presentation. The
   // asynchronous result is part of the initialization barrier, not a live update.
-  if (!performanceStatsNetworkStatusReady) {
+  if (!forceReveal && !performanceStatsNetworkStatusReady) {
     if (!performanceStatsNetworkLookupStarted) {
       updatePerformanceStatsNetworkPills(function() {
         handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
@@ -2514,6 +2553,7 @@ function handleMessage(msg) {
               fadeInUiElement(nativeStatsOverlay, 'inline-block');
             } else {
               performanceStatsPendingFirstReveal = true;
+              schedulePerformanceStatsFirstRevealTimeout();
             }
           } else {
             // Invalidate pending initial reveal work without destroying the session layout.
@@ -2596,6 +2636,7 @@ function handleMessage(msg) {
       statsOverlay.style.opacity = '0';
       statsOverlay.style.visibility = 'hidden';
       performanceStatsPendingFirstReveal = true;
+      schedulePerformanceStatsFirstRevealTimeout();
       performanceStatsPendingSnapshot = sourceStatsText
         ? { statsText: sourceStatsText }
         : null;
