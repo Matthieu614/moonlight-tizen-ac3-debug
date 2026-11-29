@@ -539,7 +539,11 @@ function schedulePerformanceStatsFirstRevealTimeout() {
   // Tizen's network lookup is asynchronous. Start it as soon as the overlay is
   // requested so it can complete while the first statistics snapshot is built.
   if (!performanceStatsNetworkLookupStarted) {
-    updatePerformanceStatsNetworkPills();
+    updatePerformanceStatsNetworkPills(function() {
+      if (performanceStatsSnapshotComplete && performanceStatsPendingFirstReveal) {
+        handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
+      }
+    });
   }
 
   performanceStatsFirstRevealTimeout = window.setTimeout(function() {
