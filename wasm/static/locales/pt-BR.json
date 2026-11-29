@@ -694,7 +694,7 @@
   "Stopping WMP service...": "Parando o serviço WMP...",
   "Stopping Ambilight service...": "Parando o serviço Ambilight...",
   "Requesting to close application %1$s...": "Solicitando o fechamento do aplicativo %1$s...",
-  "Host-to-client arrival latency (ms)": "Latência de chegada do host ao cliente (ms)",
   "Waiting for clock synchronization": "Aguardando a sincronização dos relógios",
-  "Host-to-client arrival latency:": "Latência de chegada do host ao cliente:"
+  "Host-client latency": "Latência host-cliente",
+  "Host-client latency:": "Latência host-cliente:"
 }
