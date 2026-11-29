@@ -148,6 +148,7 @@ static uint64_t lastCaptureTimingRequestUs;
 static PLT_MUTEX captureTimingMutex;
 static PLT_MUTEX captureTimingSendMutex;
 static atomic_bool captureTimingStatsEnabled;
+static atomic_bool captureTimingMutexesInitialized;
 static CAPTURE_TIMING_REQUEST captureTimingRequests[CAPTURE_TIMING_REQUEST_HISTORY_SIZE];
 static unsigned int nextCaptureTimingRequest;
 static CAPTURE_TIMING_SAMPLE captureTimingSamples[CAPTURE_TIMING_SAMPLE_HISTORY_SIZE];
@@ -355,7 +356,7 @@ int initializeControlStream(void) {
     PltCreateMutex(&hdrMutex);
     PltCreateMutex(&captureTimingMutex);
     PltCreateMutex(&captureTimingSendMutex);
-    atomic_store_explicit(&captureTimingStatsEnabled, false, memory_order_release);
+    atomic_store_explicit(&captureTimingMutexesInitialized, true, memory_order_release);
 
     encryptedControlStream = APP_VERSION_AT_LEAST(7, 1, 431);
 
@@ -441,6 +442,7 @@ void destroyControlStream(void) {
     freeBasicLbqList(LbqDestroyLinkedBlockingQueue(&asyncCallbackQueue));
 
     LiSetCaptureTimingStatsEnabled(false);
+    atomic_store_explicit(&captureTimingMutexesInitialized, false, memory_order_release);
     PltDeleteMutex(&captureTimingSendMutex);
     PltDeleteMutex(&captureTimingMutex);
     PltDeleteMutex(&hdrMutex);
@@ -1461,6 +1463,11 @@ static void cancelCaptureTimingRequest(uint64_t clientSendTimeUs) {
 
 
 void LiSetCaptureTimingStatsEnabled(bool enabled) {
+    atomic_store_explicit(&captureTimingStatsEnabled, enabled, memory_order_release);
+    if (!atomic_load_explicit(&captureTimingMutexesInitialized, memory_order_acquire)) {
+        return;
+    }
+
     PltLockMutex(&captureTimingSendMutex);
     atomic_store_explicit(&captureTimingStatsEnabled, enabled, memory_order_release);
     if (!enabled) {
