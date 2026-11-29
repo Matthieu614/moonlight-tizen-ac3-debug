@@ -556,7 +556,7 @@
       }
       // Forward performance samples to the WebApp overlay, but keep their
       // high-frequency payloads out of the transport diagnostic log.
-      var isPerformanceStatsSample = /^(StatMsg: |GraphMsg: |HostLatencyMsg: |ProgressMsg: )/.test(String(message.event || ''));
+      var isPerformanceStatsSample = /^(StatMsg: |StatsSessionInfoMsg: |GraphMsg: |HostLatencyMsg: |ProgressMsg: )/.test(String(message.event || ''));
       if (!isPerformanceStatsSample) {
         debugLog('native event received', {
           event: message.event || null,
