@@ -1860,6 +1860,7 @@ namespace MoonlightWmpHost
                         }
 
                         // Performance statistics are collected by the dedicated worker.
+                        nextStatsMessage = DateTime.UtcNow.AddSeconds(1);
                     }
 
                     if (DateTime.UtcNow >= nextDiagnosticLog)
