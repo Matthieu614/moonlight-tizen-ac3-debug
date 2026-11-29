@@ -1059,6 +1059,9 @@ function handlePerformanceStatsGraphMessage(message) {
   if (!isPerformanceStatsOverlayVisible() && performanceStatsPendingFirstReveal) {
     if (!performanceStatsPendingSnapshot) performanceStatsPendingSnapshot = {};
     performanceStatsPendingSnapshot.graphSample = sample;
+    if (performanceStatsSnapshotComplete && performanceStatsPendingSnapshot.statsText) {
+      handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
+    }
     return;
   }
   if (!isPerformanceStatsOverlayVisible()) return;
