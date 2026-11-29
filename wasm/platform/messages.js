@@ -1151,10 +1151,7 @@ function drawCaptureTimingLatencyGraph() {
   context.fillStyle = 'rgba(255,255,255,0.95)';
   context.fillText(t('Host-to-client arrival latency (ms)'), 4, 9);
 
-  var values = performanceStatsGraphSamples
-    .map(function(sample) { return sample.captureTiming ? sample.captureTiming.value : null; })
-    .filter(function(value) { return Number.isFinite(value); });
-  var scaleMaximum = Math.max(5, Math.ceil((Math.max.apply(null, values) * 1.2) / 5) * 5);
+  var scaleMaximum = Math.max(5, Math.ceil((performanceStatsCaptureTimingLatest * 1.2) / 5) * 5);
 
   var plotLeft = 34;
   var plotRight = width - 4;
@@ -1184,13 +1181,21 @@ function drawCaptureTimingLatencyGraph() {
   context.strokeStyle = '#35c879';
   context.lineWidth = 2;
   var hasPreviousPoint = false;
+  var previousY = 0;
   performanceStatsGraphSamples.forEach(function(sample, index) {
     if (!sample.captureTiming || !Number.isFinite(sample.captureTiming.value)) return;
     var value = Math.max(0, Math.min(scaleMaximum, sample.captureTiming.value));
     var x = plotLeft + (firstSlot + index + 0.5) * slotWidth;
     var y = plotBottom - (value / scaleMaximum) * plotHeight;
-    if (hasPreviousPoint) context.lineTo(x, y);
-    else context.moveTo(x, y);
+    if (hasPreviousPoint) {
+      // Hold the previous value horizontally until this sample's timestamp,
+      // then step vertically to the newly received measurement.
+      context.lineTo(x, previousY);
+      context.lineTo(x, y);
+    } else {
+      context.moveTo(x, y);
+    }
+    previousY = y;
     hasPreviousPoint = true;
   });
   context.stroke();
