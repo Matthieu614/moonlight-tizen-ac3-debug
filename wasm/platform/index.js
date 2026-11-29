@@ -6453,11 +6453,17 @@ function resetStreamEncryptionStatus() {
   });
   ['streamEncryptionIcon', 'performanceStatsEncryptionIcon'].forEach(function(id) {
     var iconElement = document.getElementById(id);
-    if (iconElement) iconElement.innerHTML = '';
+    if (iconElement && iconElement.firstChild && iconElement.firstChild.nodeType === 3 &&
+        iconElement.childNodes.length === 1 && iconElement.firstChild.nodeValue !== '') {
+      iconElement.firstChild.nodeValue = '';
+    }
   });
   ['streamEncryptionMessage', 'performanceStatsEncryptionMessage'].forEach(function(id) {
     var messageElement = document.getElementById(id);
-    if (messageElement) messageElement.textContent = '';
+    if (messageElement && messageElement.firstChild && messageElement.firstChild.nodeType === 3 &&
+        messageElement.childNodes.length === 1 && messageElement.firstChild.nodeValue !== '') {
+      messageElement.firstChild.nodeValue = '';
+    }
   });
 }
 
