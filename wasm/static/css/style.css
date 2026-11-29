@@ -1977,12 +1977,46 @@ body[data-color-theme="black-orange"] #background-layer {
 }
 
 #performance-stats-graph,
-#performance-stats-host-graph,
-#performance-stats-capture-graph {
+#performance-stats-host-graph {
     display: block;
     width: 100%;
     height: 160px;
     margin-top: 16px;
+}
+#performance-stats-capture-graph {
+    display: block;
+    width: 100%;
+    height: 80px;
+    margin-top: 16px;
+}
+.performance-stats-capture-waiting {
+    display: none;
+    width: 100%;
+    height: 80px;
+    margin-top: 16px;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 12px;
+    text-align: center;
+}
+.performance-stats-capture-spinner {
+    display: inline-block;
+    flex: 0 0 16px;
+    width: 16px;
+    height: 16px;
+    border: 2px solid rgba(255, 255, 255, 0.28);
+    border-top-color: #35c879;
+    border-radius: 50%;
+    box-sizing: border-box;
+    animation: performance-stats-capture-spin 0.8s linear infinite;
+}
+@-webkit-keyframes performance-stats-capture-spin {
+    to { -webkit-transform: rotate(360deg); }
+}
+@keyframes performance-stats-capture-spin {
+    to { transform: rotate(360deg); }
 }
 
 /* Match the transition encryption indicator, positioned below the final stats graph. */
