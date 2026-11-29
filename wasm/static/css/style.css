@@ -1864,7 +1864,7 @@ body[data-color-theme="black-orange"] #background-layer {
     position: absolute;
     top: 10px;
     left: 10px;
-    width: 560px;
+    width: 720px;
     max-width: calc(100vw - 20px);
     box-sizing: border-box;
     padding: 20px;
@@ -1954,9 +1954,9 @@ body[data-color-theme="black-orange"] #background-layer {
 
 #performance-stats .performance-stats-label {
     color: #aaaaaa;
-    flex: 0 1 45%;
+    flex: 0 1 35%;
     min-width: 0;
-    margin-right: 2ch;
+    margin-right: 1ch;
     text-align: left;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1964,9 +1964,9 @@ body[data-color-theme="black-orange"] #background-layer {
 }
 
 #performance-stats .performance-stats-value {
-    flex: 1 1 55%;
+    flex: 1 1 65%;
     min-width: 0;
-    max-width: 55%;
+    max-width: none;
     text-align: right;
     white-space: nowrap;
     overflow: hidden;
