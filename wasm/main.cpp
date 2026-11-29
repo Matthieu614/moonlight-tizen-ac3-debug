@@ -427,6 +427,14 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   std::string videoCodec, bool hdrMode, bool fullRange, bool gameMode, bool disableWarnings, bool performanceStats,
   std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick) {
   
+  {
+    std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
+    std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
+    m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+    m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+    m_PerformanceStatsSnapshotPending = false;
+  }
+  LiSetPerformanceStatsEnabled(false);
   StopPerformanceStatsThread();
   if (m_StopThread != 0) {
     pthread_join(m_StopThread, NULL);
