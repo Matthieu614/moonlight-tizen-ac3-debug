@@ -1758,7 +1758,9 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
       s_AudioFecStatsBaselineValid = false;
       s_AudioFecWindowStats = {};
     }
+    if (!snapshotIsCurrent()) continue;
     UpdateAudioFecWindowStats();
+    if (!snapshotIsCurrent()) continue;
 
     VIDEO_STATS stats{};
     stats.receivedBitrate = snapshot.intervalMs > 0
