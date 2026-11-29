@@ -1988,7 +1988,7 @@ body[data-color-theme="black-orange"] #background-layer {
     width: 100%;
     height: 80px;
     margin-top: 16px;
-    border: 1px solid #35c879;
+    border: 1px solid rgba(53, 200, 121, 0.20);
     box-sizing: border-box;
 }
 .performance-stats-capture-waiting {
