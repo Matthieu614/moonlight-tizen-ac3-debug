@@ -1187,15 +1187,12 @@ namespace MoonlightWmpHost
             }
         }
 
-        private static string FormatStats(StartRequest request, EngineApi.Stats stats,
-                                          EngineApi.StreamInfo stream, uint opusSoftwareDecodeAverageUs,
-                                          int requestedAudioQuality, int hostReportedAudioQuality)
+        private static string FormatSessionInfo(StartRequest request, EngineApi.StreamInfo stream,
+                                                int requestedAudioQuality, int hostReportedAudioQuality)
         {
-            var text = new System.Text.StringBuilder(768);
+            var text = new System.Text.StringBuilder(256);
             uint width = stream.VideoWidth != 0 ? stream.VideoWidth : (uint)request.Width;
             uint height = stream.VideoHeight != 0 ? stream.VideoHeight : (uint)request.Height;
-            uint targetFps = stream.VideoFps != 0 ? stream.VideoFps : (uint)request.Fps;
-            uint displayedFps = stream.VideoFpsTotal != 0 ? stream.VideoFpsTotal : targetFps;
             string codec;
             if ((stream.VideoFormat & 0x000Fu) != 0)
             {
@@ -1216,93 +1213,105 @@ namespace MoonlightWmpHost
                 codec = String.IsNullOrEmpty(request.VideoCodec) ? "UNKNOWN" : request.VideoCodec;
 
             text.Append("Video stream: ").Append(width.ToString(CultureInfo.InvariantCulture)).Append('x')
-                .Append(height.ToString(CultureInfo.InvariantCulture)).Append(' ')
-                .Append(displayedFps.ToString("0.00", CultureInfo.InvariantCulture)).Append(" FPS (Codec: ")
-                .Append(codec).Append(")\n");
+                .Append(height.ToString(CultureInfo.InvariantCulture)).Append(" (Codec: ")
+                .Append(codec).Append(")\\n");
 
             if (request.AudioEnabled == 0 || stream.AudioCodec == 0)
             {
-                text.Append("Audio stream: -\n");
-            }
-            else
-            {
-                string audioCodec = stream.AudioCodec == 3 || stream.AudioCodec == 5 ? "E-AC-3" :
-                    stream.AudioCodec == 2 ? "AC-3" : "OPUS";
-                string audioMode = stream.AudioCodec == 4 || stream.AudioCodec == 5 ? "[Software]" : "[Hardware]";
-                uint displayedAudioBitrate = stream.AudioCodec == 5
-                    ? stream.AudioOutputBitrateKbps : stream.AudioBitrateKbps;
-                string layout = stream.AudioChannels == 2 ? "Stereo" :
-                    stream.AudioChannels == 6 ? "5.1" :
-                    stream.AudioChannels == 8 ? "7.1" : "-";
-                string audioQualityMarker = requestedAudioQuality == 1
-                    ? (hostReportedAudioQuality == 1 ? "|HQG" :
-                       (hostReportedAudioQuality < 0 ? "|HQ" : String.Empty))
-                    : String.Empty;
-                text.Append("Audio stream: ").Append(audioCodec).Append(audioQualityMarker)
-                    .Append(' ').Append(audioMode).Append(" (").Append(layout)
-                    .Append(", ").Append(stream.AudioChannels.ToString(CultureInfo.InvariantCulture))
-                    .Append(" channels, ").Append(displayedAudioBitrate != 0
-                    ? displayedAudioBitrate.ToString(CultureInfo.InvariantCulture) : "-")
-                    .Append(" kbps)\n");
+                text.Append("Audio stream: -\\n");
+                return text.ToString();
             }
 
-            // Keep the ESPlusPlayer OPUS -> E-AC-3 overlay identical to EMSS.
-            if (stream.AudioCodec == 5)
+            string audioCodec = stream.AudioCodec == 3 || stream.AudioCodec == 5 ? "E-AC-3" :
+                stream.AudioCodec == 2 ? "AC-3" : "OPUS";
+            string audioMode = stream.AudioCodec == 4 || stream.AudioCodec == 5 ? "[Software]" : "[Hardware]";
+            string layout = stream.AudioChannels == 2 ? "Stereo" :
+                stream.AudioChannels == 6 ? "5.1" :
+                stream.AudioChannels == 8 ? "7.1" : "-";
+            string audioQualityMarker = requestedAudioQuality == 1
+                ? (hostReportedAudioQuality == 1 ? "|HQG" :
+                   (hostReportedAudioQuality < 0 ? "|HQ" : String.Empty))
+                : String.Empty;
+            text.Append("Audio stream: ").Append(audioCodec).Append(audioQualityMarker)
+                .Append(' ').Append(audioMode).Append(" (").Append(layout)
+                .Append(", ").Append(stream.AudioChannels.ToString(CultureInfo.InvariantCulture))
+                .Append(" channels)\\n");
+
+            if (stream.AudioCodec == 4 || stream.AudioCodec == 5)
+                text.Append("Audio input: OPUS\\n");
+            return text.ToString();
+        }
+
+        private static string FormatStats(StartRequest request, EngineApi.Stats stats,
+                                          EngineApi.StreamInfo stream, uint opusSoftwareDecodeAverageUs)
+        {
+            var text = new System.Text.StringBuilder(512);
+            uint displayedFps = stream.VideoFpsTotal != 0 ? stream.VideoFpsTotal : (uint)request.Fps;
+            text.Append("Video FPS: ").Append(displayedFps.ToString("0.00", CultureInfo.InvariantCulture))
+                .Append("\\n");
+
+            if (request.AudioEnabled != 0 && stream.AudioCodec != 0)
             {
-                text.Append("Audio input: OPUS (")
-                    .Append(stream.AudioBitrateKbps != 0
+                uint displayedAudioBitrate = stream.AudioCodec == 5
+                    ? stream.AudioOutputBitrateKbps : stream.AudioBitrateKbps;
+                text.Append("Audio bitrate: ").Append(displayedAudioBitrate != 0
+                    ? displayedAudioBitrate.ToString(CultureInfo.InvariantCulture) : "-")
+                    .Append(" kbps\\n");
+                if (stream.AudioCodec == 5)
+                    text.Append("Audio input bitrate: ").Append(stream.AudioBitrateKbps != 0
                         ? stream.AudioBitrateKbps.ToString(CultureInfo.InvariantCulture) : "-")
-                    .Append(" kbps)\n");
+                        .Append(" kbps\\n");
+            }
+
+            if (stream.AudioCodec == 5)
                 text.Append("Audio transcode: ")
                     .Append((stream.AudioTranscodeLatencyUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
-                    .Append(" ms avg\n");
-            }
+                    .Append(" ms avg\\n");
             else if (stream.AudioCodec == 4)
                 text.Append("Audio delay: ")
                     .Append((opusSoftwareDecodeAverageUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
-                    .Append(" ms\n");
+                    .Append(" ms\\n");
 
             if (request.AudioEnabled == 0)
-                text.Append("Audio FEC: -\n");
+                text.Append("Audio FEC: -\\n");
             else
                 text.Append("Audio FEC: ")
                     .Append(stream.AudioFecRecovered.ToString(CultureInfo.InvariantCulture)).Append(" recovered · ")
                     .Append(stream.AudioFecFailed.ToString(CultureInfo.InvariantCulture)).Append(" failed · ")
-                    .Append(stream.AudioFecOutOfOrder.ToString(CultureInfo.InvariantCulture)).Append(" out-of-order\n");
+                    .Append(stream.AudioFecOutOfOrder.ToString(CultureInfo.InvariantCulture)).Append(" out-of-order\\n");
 
             text.Append("Frame rates: ")
                 .Append(stream.VideoFpsReceived.ToString("0.00", CultureInfo.InvariantCulture)).Append(" Recv | ")
                 .Append(stream.VideoFpsDecoded.ToString("0.00", CultureInfo.InvariantCulture)).Append(" Dec | ")
-                .Append(stream.VideoFpsRendered.ToString("0.00", CultureInfo.InvariantCulture)).Append(" Accepted\n");
+                .Append(stream.VideoFpsRendered.ToString("0.00", CultureInfo.InvariantCulture)).Append(" Accepted\\n");
 
             if (stream.VideoBitrateKbps != 0)
                 text.Append("Incoming bitrate from network: ")
                     .Append((stream.VideoBitrateKbps / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
-                    .Append(" Mbps\n");
+                    .Append(" Mbps\\n");
             else
-                text.Append("Incoming bitrate from network: -\n");
+                text.Append("Incoming bitrate from network: -\\n");
 
             text.Append("Frames missing from stream: ")
                 .Append(stream.VideoFpsReceived != 0
                     ? (stream.NetworkDroppedPercentX100 / 100.0).ToString("0.00", CultureInfo.InvariantCulture) + "%"
-                    : "-").Append("\n");
+                    : "-").Append("\\n");
 
             text.Append("Average network latency: ");
             if (stream.NetworkRttMs != 0)
                 text.Append(stream.NetworkRttMs.ToString(CultureInfo.InvariantCulture)).Append(" ms (variance: ")
-                    .Append(stream.NetworkVarianceMs.ToString(CultureInfo.InvariantCulture)).Append(" ms)\n");
+                    .Append(stream.NetworkVarianceMs.ToString(CultureInfo.InvariantCulture)).Append(" ms)\\n");
             else
-                text.Append("N/A\n");
+                text.Append("N/A\\n");
 
-            // Time from decode-unit enqueue through packet reassembly/preparation, before native renderer submission.
             text.Append("Average processing time: ")
                 .Append(stream.AverageDecodeUs != 0
                     ? (stream.AverageDecodeUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + " ms"
-                    : "-").Append("\n");
+                    : "-").Append("\\n");
             text.Append("Average renderer submit time: ")
                 .Append(stream.AverageRenderUs != 0
                     ? (stream.AverageRenderUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + " ms"
-                    : "-").Append("\n");
+                    : "-").Append("\\n");
             return text.ToString();
         }
 
