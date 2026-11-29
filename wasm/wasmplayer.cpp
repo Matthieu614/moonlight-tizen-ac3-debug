@@ -1742,8 +1742,8 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
           snapshot.generation;
     };
     auto postIfCurrent = [&](const std::string& message) {
-      std::lock_guard<std::mutex> lock(instance->m_PerformanceStatsMutex);
-      if (instance->m_PerformanceStatsThreadStop ||
+      std::lock_guard<std::mutex> lock(instance->m_PerformanceStatsDispatchMutex);
+      if (
           !instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed) ||
           instance->m_PerformanceStatsGeneration.load(std::memory_order_relaxed) !=
             snapshot.generation) {
@@ -1852,7 +1852,8 @@ void MoonlightInstance::TogglePerformanceStats() {
   // Serialize visibility transitions with statistics message delivery.
   bool enabled;
   {
-    std::lock_guard<std::mutex> lock(m_PerformanceStatsMutex);
+    std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
+    std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
     enabled = !m_PerformanceStatsEnabled.load(std::memory_order_relaxed);
     m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
     m_PerformanceStatsEnabled.store(enabled, std::memory_order_relaxed);
@@ -1866,7 +1867,8 @@ void MoonlightInstance::TogglePerformanceStats() {
   if (enabled) {
     if (!StartPerformanceStatsThread()) {
       {
-        std::lock_guard<std::mutex> lock(m_PerformanceStatsMutex);
+        std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
+        std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
         m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
         m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
         m_PerformanceStatsSnapshotPending = false;
