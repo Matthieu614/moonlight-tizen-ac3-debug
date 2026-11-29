@@ -1874,7 +1874,7 @@ void MoonlightInstance::TogglePerformanceStats() {
       }
       LiSetPerformanceStatsEnabled(false);
       PostToJs(std::string("NoStatMsg: "));
-      ClLogMessage("Unable to start the performance statistics worker\\n");
+      ClLogMessage("Unable to start the performance statistics worker\n");
       return;
     }
   } else {
