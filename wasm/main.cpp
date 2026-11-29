@@ -643,6 +643,7 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   }
   // Preserve the initial overlay request until ControlStream is initialized.
   LiSetPerformanceStatsEnabled(performanceStats);
+  PostToJs(std::string("StatsStateMsg: ") + (performanceStats ? "1" : "0"));
   if (performanceStats && !StartPerformanceStatsThread()) {
     {
       std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
@@ -651,6 +652,7 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
       m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
     }
     LiSetPerformanceStatsEnabled(false);
+    PostToJs("StatsStateMsg: 0");
     PostToJs("Performance statistics worker could not be started");
     PostToJs("NoStatMsg: ");
   } else if (performanceStats) {
