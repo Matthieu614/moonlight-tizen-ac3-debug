@@ -2886,8 +2886,14 @@ body[data-color-theme="black-orange"] #background-layer {
     z-index: 0;
     opacity: 0;
     transition: opacity 700ms ease-in-out;
-    -webkit-transform: translateZ(0);
-    transform: translateZ(0);
+    -webkit-transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0);
+}
+#main-ui-layer[data-ambient-background="waves"].waves-active .ambient-wave-wrapper {
+    will-change: transform, opacity;
+}
+#main-ui-layer[data-ambient-background="waves"].waves-active #ambient-wave-svg {
+    will-change: transform;
 }
 #main-ui-layer[data-ambient-background="waves"].waves-active.ambient-trails-ready .ambient-wave-wrapper {
     opacity: 0.25;
@@ -2912,10 +2918,11 @@ body[data-color-theme="black-orange"] #background-layer {
     z-index: 0;
     opacity: 0;
     transition: opacity 700ms ease-in-out;
-    -webkit-transform: translateZ(0);
-    transform: translateZ(0);
+    -webkit-transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0);
 }
 #main-ui-layer[data-ambient-background="bubbles"].bubbles-active .bubbles-background {
+    will-change: transform, opacity;
     display: block;
 }
 #main-ui-layer[data-ambient-background="bubbles"].bubbles-active.ambient-trails-ready .bubbles-background {
@@ -2943,10 +2950,11 @@ body[data-color-theme="black-orange"] #background-layer {
     z-index: 0;
     opacity: 0;
     transition: opacity 700ms ease-in-out;
-    -webkit-transform: translateZ(0);
-    transform: translateZ(0);
+    -webkit-transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0);
 }
 #main-ui-layer[data-ambient-background="symbols"].symbols-active .symbols-background {
+    will-change: transform, opacity;
     display: block;
 }
 #main-ui-layer[data-ambient-background="symbols"].symbols-active.ambient-trails-ready .symbols-background {
@@ -2974,11 +2982,12 @@ body[data-color-theme="black-orange"] #background-layer {
     -webkit-font-smoothing: antialiased;
     font-size: var(--symbol-size);
     opacity: 0;
+    -webkit-transform: translate3d(-50%, -50%, 0) scale(0.12);
     transform: translate3d(-50%, -50%, 0) scale(0.12);
     animation: none;
-    will-change: transform, opacity;
 }
 #ambient-symbols.ambient-symbols-active .ambient-symbol-animating {
+    will-change: transform, opacity;
     animation: ambient-symbol-bloom var(--symbol-duration) ease-in-out var(--symbol-delay, 0s) both;
 }
 @keyframes ambient-symbol-bloom {
@@ -3021,9 +3030,9 @@ body[data-color-theme="black-orange"] #background-layer {
     transform: translate3d(0, 0, 0) rotate(var(--gamepad-rotation));
     animation: ambient-gamepad-rise var(--gamepad-duration) linear var(--gamepad-delay) infinite;
     animation-play-state: paused;
-    will-change: transform, opacity;
 }
 #ambient-bubbles.ambient-gamepads-active .ambient-gamepad {
+    will-change: transform, opacity;
     animation-play-state: running;
 }
 @keyframes ambient-gamepad-rise {
