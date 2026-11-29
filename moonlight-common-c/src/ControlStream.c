@@ -1913,7 +1913,9 @@ static void lossStatsThreadFunc(void* context) {
         BbPut32(&byteBuffer, 0); // Timestamp?
 
         while (!PltIsThreadInterrupted(&lossStatsThread)) {
-            sendCaptureTimingRequest();
+            if (atomic_load_explicit(&captureTimingStatsEnabled, memory_order_acquire)) {
+                sendCaptureTimingRequest();
+            }
 
             // For Sunshine servers, send the more detailed per-frame FEC messages
             if (IS_SUNSHINE()) {
