@@ -1029,7 +1029,7 @@ function handlePerformanceStatsSnapshotComplete(message) {
 
   // These session properties must be definitive before the first layout is built.
   if (!performanceStatsGameModeStatusReady || !performanceStatsSlowOpusStatusReady) return;
-  var sourceLines = String(snapshot.statsText || '').split('\\n');
+  var sourceLines = String(snapshot.statsText || '').split('\n');
   var audioLine = sourceLines.filter(function(line) { return line.indexOf('Audio stream:') === 0; })[0] || '';
   var audioToken = audioLine.match(/^Audio stream:\s*(\S+)/);
   // HQ without the G suffix means the host has not supplied its final quality
