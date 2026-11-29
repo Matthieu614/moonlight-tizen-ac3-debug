@@ -426,6 +426,7 @@ void MoonlightInstance::AudDecCleanup(void) {
 void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLength) {
   // Count compressed payload bytes for a measured incoming audio bitrate in the stats overlay.
   if (g_Instance != nullptr && sampleLength > 0 &&
+      g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed) &&
       g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
     g_Instance->m_AudioBytesReceived.fetch_add(static_cast<uint64_t>(sampleLength), std::memory_order_relaxed);
   }
@@ -550,7 +551,8 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       }
       return;
     }
-    if (collectPerformanceStats) {
+    if (collectPerformanceStats &&
+        g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
       g_Instance->m_OpusDolbyTranscodeLatencyMs.store(
         s_OpusDolbyTranscoder.GetAverageProcessingLatencyMs(),
         std::memory_order_relaxed);
@@ -585,7 +587,8 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
           kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3");
         continue;
       }
-      if (collectPerformanceStats) {
+      if (collectPerformanceStats &&
+          g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
         g_Instance->m_AudioBytesOutput.fetch_add(
           static_cast<uint64_t>(encodedPacket.size()), std::memory_order_relaxed);
       }
