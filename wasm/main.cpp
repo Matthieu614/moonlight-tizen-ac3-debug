@@ -116,6 +116,10 @@ std::string MoonlightInstance::GetNegotiatedAudioInfo() const {
 }
 
 void MoonlightInstance::OnConnectionStopped(uint32_t error) {
+  // Stop overlay-only collection before the connection teardown worker begins.
+  m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+  LiSetCaptureTimingStatsEnabled(false);
+
   // Not running anymore
   m_Running = false;
 
@@ -549,6 +553,8 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   m_GameModeEnabled = gameMode;
   m_DisableWarningsEnabled = disableWarnings;
   m_PerformanceStatsEnabled.store(performanceStats, std::memory_order_relaxed);
+  // Preserve the initial overlay request until ControlStream is initialized.
+  LiSetCaptureTimingStatsEnabled(performanceStats);
 
   // Initialize the rendering surface before starting the connection
   if (InitializeRenderingSurface(m_StreamConfig.width, m_StreamConfig.height)) {
