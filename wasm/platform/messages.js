@@ -2525,6 +2525,7 @@ function handleMessage(msg) {
       performanceStatsOverlayVisible = false;
       cancelPendingPerformanceStatsFirstReveal();
       fadeOutUiElement('performance-stats', function() {
+        if (performanceStatsOverlayVisible) return;
         $('#performance-stats').css('background', 'transparent');
       });
     }
