@@ -230,6 +230,10 @@ var isDeferredStartupStarted = false;
 var deferredStartupTimeout = null;
 var isNormalStartupPreparationStarted = false;
 var isNormalStartupPrepared = false;
+var isStartupUserDataReady = false;
+var pendingNormalSmartHubLaunch = null;
+var lastObservedNormalSmartHubPayload = null;
+var normalSmartHubLaunchInProgress = false;
 var isSubnetScanFinished = false; // Indicates if the initial subnet scan has completed
 var subnetScannerLoadPromise = null;
 
@@ -448,6 +452,7 @@ function streamStartupTimeoutFailure(stage, customMessage) {
   window._streamStartupFailureHandled = true;
   console.error('%c[index.js, streamStartupTimeoutFailure]', 'color: red;', message);
 
+  normalSmartHubLaunchInProgress = false;
   if (!isInGame) {
     shutdownAmbilightForStreamIfEnabled('stream startup timeout');
   }
@@ -507,6 +512,7 @@ function streamStartupTimeoutFailure(stage, customMessage) {
 // Non-timeout host launch failures follow the same transition -> UI -> error-dialog
 // sequence, while retaining the host API status code and its original message.
 function streamStartupApiFailure(host, message, errorCode, apiMessage) {
+  normalSmartHubLaunchInProgress = false;
   if (streamStartupFailureHandled) return;
   // Direct Smart Hub failures must not enter the normal Apps/Hosts recovery UI.
   if (_directSmartHubLaunch) {
@@ -1392,6 +1398,7 @@ function changeUiModeForWasmLoad() {
 
 function finishNormalStartupPreparation() {
   isNormalStartupPrepared = true;
+  tryStartPendingNormalSmartHubLaunch();
 }
 
 function loadConfigSummarySettings(callback) {
@@ -1576,6 +1583,8 @@ function startDeferredNormalStartup() {
 
   isDeferredStartupStarted = true;
   deferredStartupTimeout = null;
+  // Capture AppControl while normal startup is still restoring its dependencies.
+  window.addEventListener('appcontrol', handleDeepLink);
 
   // Reveal the Hosts UI before showing startup feedback.
   if (!isStartupUiRestored) {
@@ -1599,16 +1608,17 @@ function startDeferredNormalStartup() {
       // HTML launch presentation has completed. Keep it aligned with host recovery.
       restoreUpdateBadgeFromCache();
       loadUserData().then(function() {
+        isStartupUserDataReady = true;
+        tryStartPendingNormalSmartHubLaunch();
         if (typeof window.startNormalStartupWasm === 'function') {
           window.startNormalStartupWasm();
         } else {
           console.error('%c[index.js, startDeferredNormalStartup]', 'color: red;', 'Deferred WebAssembly startup hook is unavailable.');
         }
 
-        // Deep links are independent of Preview publication support, but must not
-        // start a stream before the complete persisted preference collection is ready.
+        // Recover a request that was already present before the listener was attached.
+        // If it was also delivered as an event, handleDeepLink() de-duplicates it.
         handleDeepLink();
-        window.addEventListener('appcontrol', handleDeepLink);
       }).catch(function(error) {
         console.error('%c[index.js, startDeferredNormalStartup]', 'color: red;', 'Normal startup cannot continue without the complete saved preference collection:', error);
         snackbarLogPersistent(t('Moonlight could not load its saved streaming settings.'));
@@ -1688,6 +1698,7 @@ function startDirectSmartHubHttpInitialization() {
 
 function moduleDidLoad() {
   _wasmModuleDidLoad = true;
+  tryStartPendingNormalSmartHubLaunch();
   if (_directSmartHubLaunch) {
     // Direct EMSS begins its HTTP initialization only after the delayed WASM
     // runtime has loaded; its encryption polling also belongs after this point.
@@ -7587,6 +7598,7 @@ function restoreEmssVideoFocus() {
 function handleNormalStreamVideoReady() {
   if (window._directSmartHubLaunch || !isInGame || window._normalStreamVideoReady) return;
 
+  normalSmartHubLaunchInProgress = false;
   if (window._activeStreamingEngine !== 'ESPLUSPLAYER') clearStreamStartupWatchdog();
   window._normalStreamVideoReady = true;
   $('body, .mdl-layout__container, .mdl-layout, .mdl-layout__content, main, #main-content, #listener').css({
@@ -12636,6 +12648,7 @@ function loadHTTPCertsCb() {
             sendMessage('httpInit', [pairingCert.cert, pairingCert.privateKey, myUniqueid]).then(function(ret) {
               isStartupHttpReady = true;
               maybeRestoreUiAfterStartup();
+              tryStartPendingNormalSmartHubLaunch();
             }, function(failedInit) {
               console.error('%c[index.js, loadHTTPCertsCb]', 'color: green;', 'Error: Failed HTTP initialization! Returned error was: ', failedInit + '!');
             });
@@ -12644,6 +12657,7 @@ function loadHTTPCertsCb() {
           sendMessage('httpInit', [pairingCert.cert, pairingCert.privateKey, myUniqueid]).then(function(ret) {
             isStartupHttpReady = true;
             maybeRestoreUiAfterStartup();
+            tryStartPendingNormalSmartHubLaunch();
           }, function(failedInit) {
             console.error('%c[index.js, loadHTTPCertsCb]', 'color: green;', 'Error: Failed HTTP initialization! Returned error was: ', failedInit + '!');
           });
@@ -12735,6 +12749,7 @@ function loadHTTPCertsCb() {
         // Wait for the loading snackbar to appear before revealing the saved cards.
         savedHostsSnackbarPromise.then(function() {
           isStartupHostsLoaded = true;
+          tryStartPendingNormalSmartHubLaunch();
           // The loading snackbar has entered; now it is safe to reveal saved cards.
           for (var hostUID in hosts) addHostToGrid(hosts[hostUID]);
           selectFirstHostAfterAddHost();
@@ -12833,7 +12848,55 @@ function terminateInvalidSmartHubLaunch() {
   exitApplication();
 }
 
-function handleDeepLink() {
+function isNormalSmartHubLaunchReady() {
+  // A visible WebView is not sufficient. Require every dependency used by the
+  // regular in-app startGame() path, so no half-initialized state is repurposed.
+  return !_directSmartHubLaunch &&
+    isNormalStartupPrepared &&
+    isDeferredStartupStarted &&
+    isStartupUiRestored &&
+    isStartupLocaleReady &&
+    isStartupPreferencesReady &&
+    isStartupUserDataReady &&
+    mainUiListenersAttached &&
+    _wasmModuleDidLoad &&
+    isStartupHttpReady &&
+    isHostsLoaded &&
+    isStartupHostsLoaded;
+}
+
+function tryStartPendingNormalSmartHubLaunch() {
+  if (!pendingNormalSmartHubLaunch || !isNormalSmartHubLaunchReady()) return;
+  if (normalSmartHubLaunchInProgress || isInGame) {
+    console.warn('%c[index.js, Smart Hub]', 'color: gray;', 'Ignoring a Smart Hub launch because a stream is already active or starting.');
+    pendingNormalSmartHubLaunch = null;
+    return;
+  }
+
+  var actionData = pendingNormalSmartHubLaunch;
+  pendingNormalSmartHubLaunch = null;
+  var host = hosts[String(actionData.serverUid)];
+  if (!host || host.paired !== true) {
+    console.error('%c[index.js, Smart Hub]', 'color: red;', 'The requested saved host is unavailable or not paired.');
+    snackbarLog(t('The selected host is no longer available on Moonlight.'));
+    return;
+  }
+
+  // Reuse the initialized host and the normal stream lifecycle. In particular,
+  // never set _directSmartHubLaunch: that flag belongs exclusively to cold start.
+  api = host;
+  normalSmartHubLaunchInProgress = true;
+  console.log('%c[index.js, Smart Hub]', 'color: green;', 'Starting the requested app through the initialized Moonlight interface.');
+  try {
+    startGame(host, actionData.appId);
+  } catch (error) {
+    normalSmartHubLaunchInProgress = false;
+    console.error('%c[index.js, Smart Hub]', 'color: red;', 'Could not start the requested app from the active interface:', error);
+    snackbarLog(t('Moonlight could not start the selected app.'));
+  }
+}
+
+function handleDeepLink(event) {
   var hasPayload = false;
   try {
     var reqAppControl = tizen.application.getCurrentApplication().getRequestedAppControl();
@@ -12854,11 +12917,19 @@ function handleDeepLink() {
 
       if (actionData && actionData.serverUid &&
           actionData.appId !== null && actionData.appId !== undefined) {
-        if (!_directSmartHubLaunch) beginDirectSmartHubLaunch(actionData);
+        // index.html has already selected the untouched fast path on cold start.
+        if (_directSmartHubLaunch) return;
+
+        var payloadSignature = JSON.stringify(actionData);
+        // Startup recovery may observe the same AppControl already delivered as
+        // an event. A later event remains valid even for the same selected tile.
+        if (!event && payloadSignature === lastObservedNormalSmartHubPayload) return;
+        lastObservedNormalSmartHubPayload = payloadSignature;
+        pendingNormalSmartHubLaunch = actionData;
+        tryStartPendingNormalSmartHubLaunch();
         return;
       }
 
-      // A host-only or incomplete shortcut does not represent an app launch.
       console.error('%c[index.js, handleDeepLink]', 'color: red;', 'Smart Hub shortcut does not identify an app; terminating Moonlight.');
       terminateInvalidSmartHubLaunch();
       return;
