@@ -33,6 +33,7 @@ extern uint32_t AudEsplus_TakeOpusSoftwareDecodeAverageUs(void);
 static int g_dolby_passthrough_enabled;
 static int g_audio_enabled = 1;
 static int g_avoc_cloud_game_mode_request_sent;
+static int g_avoc_cloud_game_mode_requested;
 static volatile int g_running;   /* 1 while a session is up */
 static volatile int g_started;   /* 1 once LiStartConnection succeeded (needs LiStop) */
 
@@ -169,6 +170,8 @@ static void cl_stageComplete(int stage) {
 /* Shared tail of both start paths: callbacks, LiStartConnection, input.
    Uses g_sc/g_si. Returns 0 or 1 (LiStartConnection failed). */
 static int start_connection(int game_mode) {
+  __atomic_store_n(&g_avoc_cloud_game_mode_requested, game_mode != 0, __ATOMIC_RELEASE);
+  __atomic_store_n(&g_avoc_cloud_game_mode_request_sent, 0, __ATOMIC_RELEASE);
   g_stream_info_last_time_ms = 0;  /* First poll establishes the post-handshake baseline. */
   g_stream_info_last_video_bytes = 0;
   g_stream_info_last_audio_bytes = 0;
@@ -267,6 +270,7 @@ static int start_connection(int game_mode) {
   int err = LiStartConnectionEx(&g_si, &g_sc, &cl, &dr, arCallbacks, NULL, 0, NULL, 0,
                                 g_audio_enabled);
   if (err != 0) {
+    __atomic_store_n(&g_avoc_cloud_game_mode_requested, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&g_running, 0, __ATOMIC_RELEASE);
     fprintf(stderr, "[ml] LiStartConnectionEx failed: %d\n", err);
     MLT("start_connection -> 1 (LiStartConnectionEx %d)", err);
@@ -274,21 +278,6 @@ static int start_connection(int game_mode) {
   }
   MLT("LiStartConnection -> 0");
   g_started = 1;
-  /* Apply Cloud Game Mode only after LiStartConnectionEx has succeeded. */
-  if (game_mode && __atomic_load_n(&g_running, __ATOMIC_ACQUIRE)) {
-    MLT("TV AVOC: activating Cloud Game Mode after LiStartConnectionEx");
-    int cloud_game_mode_rc = ml_avoc_set_cloud_game_mode_with_retry(1, 3);
-    MLT("TV AVOC: Cloud Game Mode activation completed with raw ret=%d",
-        cloud_game_mode_rc);
-
-    /* Only schedule the matching OFF request when firmware accepted ON. */
-    if (cloud_game_mode_rc == 0) {
-      __atomic_store_n(&g_avoc_cloud_game_mode_request_sent, 1, __ATOMIC_RELEASE);
-    } else {
-      MLT("TV AVOC: activation failed; Cloud Game Mode will not be disabled at stream stop");
-    }
-  }
-
   int in = input_init();
   MLT("input_init -> %d", in);
   if (in != 0) fprintf(stderr, "[ml] evdev input unavailable; browser input bridge remains active\n");
@@ -380,7 +369,26 @@ uint32_t ml_engine_take_opus_software_decode_average_us(void) {
 }
 
 int ml_engine_video_ready(void) {
-  return esplus_video_ready();
+  int ready = esplus_video_ready();
+
+  /* Wait until ESPlus has started video playback before asking the TV firmware
+   * to activate Cloud Game Mode. Consume the request once, regardless of result. */
+  if (ready && __atomic_exchange_n(&g_avoc_cloud_game_mode_requested, 0, __ATOMIC_ACQ_REL) &&
+      __atomic_load_n(&g_running, __ATOMIC_ACQUIRE)) {
+    MLT("TV AVOC: activating Cloud Game Mode after ESPlus video is ready");
+    int cloud_game_mode_rc = ml_avoc_set_cloud_game_mode_with_retry(1, 3);
+    MLT("TV AVOC: Cloud Game Mode activation completed with raw ret=%d",
+        cloud_game_mode_rc);
+
+    /* Only schedule the matching OFF request when firmware accepted ON. */
+    if (cloud_game_mode_rc == 0) {
+      __atomic_store_n(&g_avoc_cloud_game_mode_request_sent, 1, __ATOMIC_RELEASE);
+    } else {
+      MLT("TV AVOC: activation failed; Cloud Game Mode will not be disabled at stream stop");
+    }
+  }
+
+  return ready;
 }
 
 int ml_engine_get_encryption_status(void) {
@@ -651,6 +659,7 @@ void ml_engine_wait(void) {
 }
 
 void ml_engine_stop(void) {
+  __atomic_store_n(&g_avoc_cloud_game_mode_requested, 0, __ATOMIC_RELEASE);
   ml_engine_set_performance_stats_enabled(0);
   MLT("ml_engine_stop started=%d", g_started);
   g_running = 0;
