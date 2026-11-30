@@ -631,6 +631,10 @@ int ml_engine_get_capture_timing_info(ml_engine_capture_timing_info *out) {
 
 int ml_engine_last_error(char *buf, int len) { return mldiag_last(buf, len); }
 
+int ml_engine_get_cloud_game_mode_status(void) {
+  return __atomic_load_n(&g_avoc_cloud_game_mode_request_sent, __ATOMIC_ACQUIRE);
+}
+
 int ml_engine_running(void) {   /* polled every 500 ms by the host: trace only changes */
   static int last = -1; int r = __atomic_load_n(&g_running, __ATOMIC_ACQUIRE);
   if (r != last) { MLT("ml_engine_running -> %d", r); last = r; }
