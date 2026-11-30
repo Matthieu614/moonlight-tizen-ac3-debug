@@ -49,6 +49,28 @@ function uniqueid() {
   });
 }
 
+// Keep the in-memory Smart Hub Preview status cache bounded. Reinsert on
+// access/update so the oldest, least recently used filename is evicted first.
+var PREVIEW_IMAGE_STATUS_MAX_ENTRIES = 256;
+function getPreviewImageStatus(fileName) {
+  var status = window.previewImageStatus;
+  if (!status || !Object.prototype.hasOwnProperty.call(status, fileName)) return undefined;
+  var value = status[fileName];
+  delete status[fileName];
+  status[fileName] = value;
+  return value;
+}
+function setPreviewImageStatus(fileName, saved) {
+  if (!window.previewImageStatus) window.previewImageStatus = Object.create(null);
+  var status = window.previewImageStatus;
+  if (Object.prototype.hasOwnProperty.call(status, fileName)) delete status[fileName];
+  status[fileName] = saved === true;
+  while (Object.keys(status).length > PREVIEW_IMAGE_STATUS_MAX_ENTRIES) {
+    var oldestFileName = Object.keys(status)[0];
+    delete status[oldestFileName];
+  }
+}
+
 function generateRemoteInputKey() {
   var array = new Uint8Array(16);
   window.crypto.getRandomValues(array);
@@ -862,12 +884,10 @@ NvHTTP.prototype = {
             // The original PNG box art can be returned immediately without waiting for preview generation.
             var previewPromise = self.generatePreviewImage(dataUrl, appId).then(function(previewDataUrl) {
               var saved = previewDataUrl ? self.savePreviewImage(appId, previewDataUrl) : false;
-              if (!window.previewImageStatus) window.previewImageStatus = {};
-              window.previewImageStatus[getSmartHubPreviewFileName(self.serverUid, appId)] = saved === true;
+              setPreviewImageStatus(getSmartHubPreviewFileName(self.serverUid, appId), saved === true);
               return saved === true;
             }, function(error) {
-              if (!window.previewImageStatus) window.previewImageStatus = {};
-              window.previewImageStatus[getSmartHubPreviewFileName(self.serverUid, appId)] = false;
+              setPreviewImageStatus(getSmartHubPreviewFileName(self.serverUid, appId), false);
               console.warn('%c[utils.js, getBoxArt]', 'color: gray;', 'Warning: Failed to generate Smart Hub Preview thumbnail from network for app ID ' + appId + ': ' + error);
               return false;
             });
@@ -924,8 +944,7 @@ NvHTTP.prototype = {
               // Open the cached preview file to check whether it already exists
               var previewFileHandle = tizen.filesystem.openFile(previewFilePath, 'r');
               previewFileHandle.close();
-              if (!window.previewImageStatus) window.previewImageStatus = {};
-              window.previewImageStatus[previewFileName] = true;
+              setPreviewImageStatus(previewFileName, true);
 
               console.log('%c[utils.js, getBoxArt]', 'color: gray;', 'Smart Hub Preview box art file already cached: ' + previewFileName);
               // The preview already exists, so no additional processing is required
@@ -940,12 +959,10 @@ NvHTTP.prototype = {
             // The original PNG box art can be returned immediately without waiting for preview generation.
             var previewPromise = self.generatePreviewImage(dataUrl, appId).then(function(previewDataUrl) {
               var saved = previewDataUrl ? self.savePreviewImage(appId, previewDataUrl) : false;
-              if (!window.previewImageStatus) window.previewImageStatus = {};
-              window.previewImageStatus[getSmartHubPreviewFileName(self.serverUid, appId)] = saved === true;
+              setPreviewImageStatus(getSmartHubPreviewFileName(self.serverUid, appId), saved === true);
               return saved === true;
             }, function(error) {
-              if (!window.previewImageStatus) window.previewImageStatus = {};
-              window.previewImageStatus[getSmartHubPreviewFileName(self.serverUid, appId)] = false;
+              setPreviewImageStatus(getSmartHubPreviewFileName(self.serverUid, appId), false);
               console.warn('%c[utils.js, getBoxArt]', 'color: gray;', 'Warning: Failed to generate Smart Hub Preview thumbnail from storage for app ID ' + appId + ': ' + error);
               return false;
             });
@@ -1035,7 +1052,7 @@ NvHTTP.prototype = {
     }
 
     if (window.previewImageStatus) {
-      window.previewImageStatus[previewFileName] = false;
+      setPreviewImageStatus(previewFileName, false);
     }
   },
 
