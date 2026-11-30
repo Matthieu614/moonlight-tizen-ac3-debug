@@ -223,14 +223,16 @@
     context.lineCap = 'round';
     context.lineJoin = 'round';
 
+    // Declare the renderer before initialization. initializeSplashWebGL()
+    // assigns it; declaring it after the call would reset it to null and leave
+    // the WebGL canvas visible but never draw into it.
+    var splashWebGL = null;
     initializeSplashWebGL();
 
     var opacityBuckets = [];
     for (var bucketIndex = 0; bucketIndex < 16; bucketIndex++) {
       opacityBuckets.push({ alpha: bucketIndex / 15, stars: [] });
     }
-
-    var splashWebGL = null;
 
     function initializeSplashWebGL() {
       if (!window.WebGL2RenderingContext) return false;
