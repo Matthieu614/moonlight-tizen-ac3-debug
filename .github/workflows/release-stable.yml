@@ -267,7 +267,6 @@ jobs:
             -e WMP_DEPS=/opt/wmp-tizen-deps \
             -e WMP_BACKPORT_DEPS=/opt/wmp-backport-deps \
             -e CCACHE_DIR=/runner-temp/moonlight-home/.cache/ccache \
-            -e EM_CACHE=/runner-temp/moonlight-home/.emscripten_cache \
             "$image" bash -lc '
               set -euo pipefail
               for tool in autoconf automake autoreconf libtoolize pkg-config; do command -v "$tool" >/dev/null; done
@@ -345,6 +344,7 @@ jobs:
             -w /workspace \
             -e HOME=/runner-temp/moonlight-home \
             -e CCACHE_DIR=/runner-temp/moonlight-home/.cache/ccache \
+            -e EM_CACHE=/runner-temp/moonlight-home/.emscripten_cache \
             -e EMSDK=/opt/emscripten-release-bundle/emsdk \
             -e BUILD_TYPE=release \
             -e DEBUG_MODE=false \
