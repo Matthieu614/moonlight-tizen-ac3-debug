@@ -2390,7 +2390,9 @@ body[data-color-theme="black-orange"] #background-layer {
 #systemInfoText {
     position: relative;
     z-index: 1;
-    display: block;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
     width: 100%;
     margin: 0;
     padding: 0;
@@ -2445,7 +2447,6 @@ body[data-color-theme="black-orange"] #background-layer {
     letter-spacing: 0.5px;
     cursor: pointer;
     text-align: left;
-    white-space: pre-line;
     box-sizing: border-box;
 }
 .unsupported-resolution[disabled] {
