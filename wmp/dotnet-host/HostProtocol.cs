@@ -1799,6 +1799,11 @@ namespace MoonlightWmpHost
                     request.GameMode);
 
                 RecordDiagnostic("host StartSessionV2 returned " + result.ToString(CultureInfo.InvariantCulture));
+                // The native engine reports 1 only after the AVOC Cloud Game Mode
+                // setter accepted ON. Publish this before the overlay's first reveal.
+                int cloudGameModeStatus = result == 0 ? _engine.GetCloudGameModeStatus() : 0;
+                Event(appId, remotePort, "GameModeStatus: " +
+                    (cloudGameModeStatus != 0 ? "1" : "0"), null);
                 // Flush startup callbacks immediately after the blocking native
                 // startup call returns; do not wait for the periodic fallback.
                 SendNewNativeDiagnosticLogs(appId, remotePort);
