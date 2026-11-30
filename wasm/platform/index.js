@@ -5818,7 +5818,7 @@ function showApps(host, options) {
     }
 
     try {
-      // Keep the Apps grid dimmed and non-interactive until every card image is ready.
+      // Keep the Apps grid dimmed and non-interactive until its DOM reconciliation is complete.
       if (!suppressLoadingSnackbar && !appListInteractionLocked) {
         lockAppListInteraction();
         ownsAppListLock = true;
@@ -6021,7 +6021,7 @@ function showApps(host, options) {
           }) : null;
           var boxArtPromise = new Promise(function(resolveBoxArt, rejectBoxArt) {
             host.getBoxArt(app.id, options && options.forceRefreshBoxArt === true).then(function(resolvedPromise) {
-              // A card is ready only after its actual image has loaded.
+              // Track the card image load independently from the host app-list response.
               boxArtPlaceholderImg.onload = function() {
                 delete boxArtPlaceholderImg.dataset.artworkError;
                 boxArtPlaceholderImg.classList.add('fade-in');
@@ -6162,9 +6162,9 @@ function showApps(host, options) {
         artworkAbandoned = true;
         console.error('%c[index.js, showApps]', 'color: red;', 'Error while retrieving or processing the app list for ' + (host.hostname || 'the host') + ':', failedAppList);
 
-        // A failed app-list or card-image load is not a completed Apps view.
-        // finishError clears the loading snackbar, releases our lock, and returns
-        // to Hosts so the user can retry the operation.
+        // A failed host query or synchronous Apps-view reconciliation is not a
+        // completed Apps view. Image and Smart Hub Preview failures are handled
+        // independently and must not return the user to Hosts.
         finishError(failedAppList);
       });
       } catch (error) {
