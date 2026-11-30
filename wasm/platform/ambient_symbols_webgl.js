@@ -5,6 +5,7 @@
   var SYMBOLS = ['joystick', 'missing_controller', 'connected_tv'];
   var COUNT = 20;
   var canvas = null;
+  var targetElement = null;
   var gl = null;
   var program = null;
   var vertexBuffer = null;
@@ -168,8 +169,9 @@
 
   function resize() {
     if (!canvas) return;
-    var width = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
-    var height = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
+    var bounds = targetElement ? targetElement.getBoundingClientRect() : null;
+    var width = Math.max(1, bounds ? bounds.width : (window.innerWidth || document.documentElement.clientWidth || 1));
+    var height = Math.max(1, bounds ? bounds.height : (window.innerHeight || document.documentElement.clientHeight || 1));
     var ratio = Math.min(1.5, window.devicePixelRatio || 1);
     var backingWidth = Math.max(1, Math.round(width * ratio));
     var backingHeight = Math.max(1, Math.round(height * ratio));
@@ -182,7 +184,7 @@
   }
 
   function writeQuad(offset, particle, width, height, scale, alpha) {
-    var size = particle.size * (window.innerWidth || 1) * scale;
+    var size = particle.size * width * scale;
     var cx = particle.x * width;
     var cy = particle.y * height;
     var half = size * 0.5;
@@ -273,6 +275,7 @@
       if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
     }
     canvas = null;
+    targetElement = null;
     gl = null;
     particles.length = 0;
     lastWidth = 0;
@@ -293,6 +296,7 @@
     fallbackCallback = onFailure || null;
     var target = container || document.getElementById('ambient-symbols');
     if (!target) return false;
+    targetElement = target;
     canvas = document.createElement('canvas');
     canvas.className = 'ambient-symbols-webgl';
     canvas.setAttribute('aria-hidden', 'true');
