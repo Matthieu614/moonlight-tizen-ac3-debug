@@ -121,6 +121,7 @@
   }
   function releaseResources(loseContext) {
     if (animationFrame) { global.cancelAnimationFrame(animationFrame); animationFrame = 0; }
+    if (canvas) canvas.removeEventListener('webglcontextlost', handleContextLost, false);
     if (gl && !lost) {
       if (vertexBuffer) gl.deleteBuffer(vertexBuffer);
       if (program) gl.deleteProgram(program);
@@ -139,7 +140,6 @@
     wrapper = null;
   }
   function handleContextLost(event) {
-    event.preventDefault();
     lost = true;
     releaseResources(false);
   }
@@ -150,6 +150,7 @@
     canvas = document.createElement('canvas');
     canvas.className = 'ambient-wave-webgl';
     canvas.setAttribute('aria-hidden', 'true');
+    canvas.addEventListener('webglcontextlost', handleContextLost, false);
     canvas.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;';
     lost = false;
     try {
@@ -181,5 +182,4 @@
   function stop() { releaseResources(true); lost = false; }
   global.startAmbientWavesWebGL = start;
   global.stopAmbientWavesWebGL = stop;
-  global.addEventListener('webglcontextlost', handleContextLost, true);
 })(window);
