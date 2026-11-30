@@ -34,6 +34,9 @@ fi
 # Pin the minifier version so CI and local builds use the same transformation.
 TERSER_VERSION="5.39.0"
 resolved_version="$("${NPM_CMD[@]}" exec --yes --package="terser@${TERSER_VERSION}" -- terser --version)"
+# Terser CLI prints a label before the numeric version (for example,
+# "terser 5.39.0"); compare the final token to the pinned version.
+resolved_version="${resolved_version##* }"
 if [[ "$resolved_version" != "$TERSER_VERSION" ]]; then
   echo "Unexpected Terser version: $resolved_version (expected $TERSER_VERSION)." >&2
   exit 1
