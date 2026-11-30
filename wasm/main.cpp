@@ -714,7 +714,9 @@ void MoonlightInstance::STUN_private(int callbackId) {
 }
 
 void MoonlightInstance::STUN(int callbackId) {
-  m_Dispatcher.post_job(std::bind(&MoonlightInstance::STUN_private, this, callbackId), false);
+  if (!m_Dispatcher.post_job(std::bind(&MoonlightInstance::STUN_private, this, callbackId), false)) {
+    PostPromiseMessage(callbackId, "resolve", "");
+  }
 }
 
 void MoonlightInstance::Pair_private(int callbackId, std::string serverMajorVersion, std::string address, int httpPort, std::string randomNumber) {
@@ -732,11 +734,15 @@ void MoonlightInstance::Pair_private(int callbackId, std::string serverMajorVers
 
 void MoonlightInstance::Pair(int callbackId, std::string serverMajorVersion, std::string address, int httpPort, std::string randomNumber) {
   ClLogMessage("%s with host address: %s:%d\n", __func__, address.c_str(), httpPort);
-  m_Dispatcher.post_job(std::bind(&MoonlightInstance::Pair_private, this, callbackId, serverMajorVersion, address, httpPort, randomNumber), false);
+  if (!m_Dispatcher.post_job(std::bind(&MoonlightInstance::Pair_private, this, callbackId, serverMajorVersion, address, httpPort, randomNumber), false)) {
+    PostPromiseMessage(callbackId, "reject", "Background worker queue is full");
+  }
 }
 
 void MoonlightInstance::WakeOnLan(int callbackId, std::string macAddress) {
-  m_Dispatcher.post_job(std::bind(&MoonlightInstance::WakeOnLan_private, this, callbackId, macAddress), false);
+  if (!m_Dispatcher.post_job(std::bind(&MoonlightInstance::WakeOnLan_private, this, callbackId, macAddress), false)) {
+    PostPromiseMessage(callbackId, "reject", "Background worker queue is full");
+  }
 }
 
 void MoonlightInstance::WakeOnLan_private(int callbackId, std::string macAddress) {
