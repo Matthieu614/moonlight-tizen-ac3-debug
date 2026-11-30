@@ -82,6 +82,20 @@
     }
   }
 
+  function hasLoadedLigature() {
+    var probe = document.createElement('canvas');
+    var context = probe.getContext('2d');
+    if (!context) return false;
+    context.font = 'normal 400 190px "Material Symbols Outlined"';
+    if ('textRendering' in context) context.textRendering = 'optimizeLegibility';
+    var width = context.measureText('stadia_controller').width;
+    probe.width = 0;
+    probe.height = 0;
+    // The ligature is a single controller glyph; a fallback text run is
+    // substantially wider. Never rasterize that literal identifier.
+    return width <= 380;
+  }
+
   function createGlyphTexture() {
     var glyph = document.createElement('canvas');
     glyph.width = 256;
@@ -338,7 +352,8 @@
         pendingStart = false;
 
         if (!loadedFaces || loadedFaces.length === 0 ||
-            !document.fonts.check('normal 400 190px "Material Symbols Outlined"', 'stadia_controller')) {
+            !document.fonts.check('normal 400 190px "Material Symbols Outlined"', 'stadia_controller') ||
+            !hasLoadedLigature()) {
           targetElement = null;
           fallbackCallback = null;
           return;
