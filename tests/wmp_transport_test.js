@@ -53,11 +53,21 @@ assert.ok(engineApi.includes('int ml_engine_get_cloud_game_mode_status(void)') &
   'the host-visible Cloud Game Mode status must reflect only a successful ON setter');
 assert.ok(hostProtocol.includes('_engine.GetCloudGameModeStatus()') &&
   hostProtocol.includes('"GameModeStatus: "') &&
-  hostProtocol.indexOf('"GameModeStatus: "') < hostProtocol.indexOf('"wmpDiagnosticReady"'),
-  'WMP must publish the setter-confirmed Game Mode state before the overlay startup reveal');
-assert.ok(engineApi.indexOf('LiStartConnectionEx(&g_si') <
-  engineApi.indexOf('ml_avoc_set_cloud_game_mode_with_retry(1, 3)'),
-  'Cloud Game Mode must be enabled only after LiStartConnectionEx succeeds');
+  hostProtocol.indexOf('"GameModeStatus: "') > hostProtocol.indexOf('if (!videoReady && _engine.VideoReady() != 0)') &&
+  hostProtocol.indexOf('"GameModeStatus: "') < hostProtocol.indexOf('"displayVideo"'),
+  'WMP must publish the setter-confirmed Game Mode state after video readiness and before revealing the overlay');
+const videoReadyFunction = engineApi.slice(
+  engineApi.indexOf('int ml_engine_video_ready(void)'),
+  engineApi.indexOf('int ml_engine_get_encryption_status(void)')
+);
+assert.ok(videoReadyFunction.includes('esplus_video_ready()') &&
+  videoReadyFunction.includes('ml_avoc_set_cloud_game_mode_with_retry(1, 3)') &&
+  videoReadyFunction.indexOf('esplus_video_ready()') <
+    videoReadyFunction.indexOf('ml_avoc_set_cloud_game_mode_with_retry(1, 3)') &&
+  videoReadyFunction.includes('g_avoc_cloud_game_mode_requested'),
+  'Cloud Game Mode must be activated once, only after ESPlus reports video readiness');
+assert.ok(!engineApi.includes('activating Cloud Game Mode after LiStartConnectionEx'),
+  'Cloud Game Mode must no longer be activated immediately after LiStartConnectionEx');
 assert.ok(/if \(cloud_game_mode_rc == 0\) \{[\s\S]*?g_avoc_cloud_game_mode_request_sent, 1/.test(engineApi) &&
   engineApi.indexOf('ml_avoc_set_cloud_game_mode_with_retry(1, 3)') <
     engineApi.indexOf('g_avoc_cloud_game_mode_request_sent, 1'),
