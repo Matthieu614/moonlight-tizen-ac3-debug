@@ -360,6 +360,9 @@ function stopStreamAfterMediaPipelineError() {
 
 // Rolling one-minute history for the performance statistics graph.
 var performanceStatsGraphSamples = [];
+// Reused scratch storage for percentile calculations during graph redraws.
+var performanceStatsRttSortValues = [];
+var performanceStatsHostLatencySortValues = [];
 var performanceStatsHostLatencyLatest = null;
 var performanceStatsCaptureTimingSupported = null;
 var performanceStatsCaptureTimingLatest = null;
@@ -967,10 +970,13 @@ function drawPerformanceStatsGraph(elements, width) {
   // Adapt the vertical scale to the recent RTT history. The 95th percentile prevents
   // a single spike from flattening the rest of the graph, while the scale remains
   // high enough to show occasional peaks distinctly. Higher samples saturate at the top.
-  var validRttValues = performanceStatsGraphSamples
-    .map(function(sample) { return sample.rtt; })
-    .filter(function(rtt) { return rtt > 0; })
-    .sort(function(a, b) { return a - b; });
+  var validRttValues = performanceStatsRttSortValues;
+  validRttValues.length = 0;
+  for (var rttIndex = 0; rttIndex < performanceStatsGraphSamples.length; rttIndex++) {
+    var rttValue = performanceStatsGraphSamples[rttIndex].rtt;
+    if (rttValue > 0) validRttValues.push(rttValue);
+  }
+  validRttValues.sort(function(a, b) { return a - b; });
   var percentileIndex = Math.max(0, Math.ceil(validRttValues.length * 0.95) - 1);
   var percentileRtt = validRttValues.length ? validRttValues[percentileIndex] : 0;
   var scaleMaximum = Math.max(20, Math.ceil((percentileRtt * 1.2) / 10) * 10);
@@ -1213,10 +1219,15 @@ function drawHostProcessingLatencyGraph(elements, width) {
     legendX += 22 + context.measureText(label).width;
   });
 
-  var maxLatencyValues = performanceStatsGraphSamples
-    .map(function(sample) { return sample.hostLatency ? sample.hostLatency.max : null; })
-    .filter(function(value) { return Number.isFinite(value); })
-    .sort(function(a, b) { return a - b; });
+  var maxLatencyValues = performanceStatsHostLatencySortValues;
+  maxLatencyValues.length = 0;
+  for (var latencyIndex = 0; latencyIndex < performanceStatsGraphSamples.length; latencyIndex++) {
+    var hostLatency = performanceStatsGraphSamples[latencyIndex].hostLatency;
+    if (hostLatency && Number.isFinite(hostLatency.max)) {
+      maxLatencyValues.push(hostLatency.max);
+    }
+  }
+  maxLatencyValues.sort(function(a, b) { return a - b; });
   var percentileIndex = Math.max(0, Math.ceil(maxLatencyValues.length * 0.95) - 1);
   var percentileLatency = maxLatencyValues.length ? maxLatencyValues[percentileIndex] : 0;
   var scaleMaximum = Math.max(5, Math.ceil((percentileLatency * 1.2) / 5) * 5);
@@ -1346,33 +1357,33 @@ function drawCaptureTimingLatencyGraph(elements, width) {
 
   var slotWidth = plotWidth / PERFORMANCE_STATS_GRAPH_SECONDS;
   var firstSlot = PERFORMANCE_STATS_GRAPH_SECONDS - performanceStatsGraphSamples.length;
-  var points = [];
-  performanceStatsGraphSamples.forEach(function(sample, index) {
-    if (!sample.captureTiming || !Number.isFinite(sample.captureTiming.value)) return;
-    var value = Math.max(0, Math.min(scaleMaximum, sample.captureTiming.value));
-    points.push({
-      x: plotLeft + (firstSlot + index + 0.5) * slotWidth,
-      y: plotBottom - (value / scaleMaximum) * plotHeight
-    });
-  });
 
   context.beginPath();
   context.strokeStyle = '#35c879';
   context.lineWidth = 2;
   context.lineJoin = 'round';
   context.lineCap = 'round';
-  if (points.length > 0) {
-    context.moveTo(points[0].x, points[0].y);
-    for (var pointIndex = 1; pointIndex < points.length; pointIndex++) {
-      var previous = points[pointIndex - 1];
-      var current = points[pointIndex];
-      var midpointX = (previous.x + current.x) / 2;
-      var midpointY = (previous.y + current.y) / 2;
-      context.quadraticCurveTo(previous.x, previous.y, midpointX, midpointY);
+  var hasPreviousPoint = false;
+  var previousX = 0;
+  var previousY = 0;
+  for (var pointIndex = 0; pointIndex < performanceStatsGraphSamples.length; pointIndex++) {
+    var captureSample = performanceStatsGraphSamples[pointIndex];
+    if (!captureSample.captureTiming || !Number.isFinite(captureSample.captureTiming.value)) continue;
+    var captureValue = Math.max(0, Math.min(scaleMaximum, captureSample.captureTiming.value));
+    var currentX = plotLeft + (firstSlot + pointIndex + 0.5) * slotWidth;
+    var currentY = plotBottom - (captureValue / scaleMaximum) * plotHeight;
+    if (!hasPreviousPoint) {
+      context.moveTo(currentX, currentY);
+      hasPreviousPoint = true;
+    } else {
+      var midpointX = (previousX + currentX) / 2;
+      var midpointY = (previousY + currentY) / 2;
+      context.quadraticCurveTo(previousX, previousY, midpointX, midpointY);
     }
-    var lastPoint = points[points.length - 1];
-    context.lineTo(lastPoint.x, lastPoint.y);
+    previousX = currentX;
+    previousY = currentY;
   }
+  if (hasPreviousPoint) context.lineTo(previousX, previousY);
   context.stroke();
 }
 
