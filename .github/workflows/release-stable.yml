@@ -230,7 +230,7 @@ jobs:
 
       - name: Prepare persistent ccache directory
         shell: bash
-        run: mkdir -p "$RUNNER_TEMP/moonlight-home/.cache/ccache"
+        run: mkdir -p "$RUNNER_TEMP/moonlight-home/.cache/ccache" "$RUNNER_TEMP/moonlight-home/.emscripten_cache"
 
       - name: Restore Moonlight Web compiler cache
         uses: actions/cache/restore@v6
