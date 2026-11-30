@@ -10709,7 +10709,7 @@ function unregisterMemoryUsageCallback() {
   if (window._pmsMemoryCallbackApiSupported !== true || !memoryUsageCallbackRegistered) return;
   memoryUsageCallbackRegistered = false;
   try {
-    var pms = window._pmsMemoryApiSupported === true && typeof webapis !== 'undefined' ? webapis.pms : null;
+    var pms = window._pmsMemoryCallbackApiSupported === true && typeof webapis !== 'undefined' ? webapis.pms : null;
     if (pms && typeof pms.unsetMemoryUsageCallback === 'function') {
       pms.unsetMemoryUsageCallback();
     }
