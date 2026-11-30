@@ -692,7 +692,6 @@ function resumeBackgroundUiResources() {
 function handleAppVisibilityChange() {
   if (document.hidden) {
     appVisibilitySuspended = true;
-    var mainUi = document.getElementById('main-ui-layer');
     var transition = document.getElementById('stream-transition-layer');
     resumeHostPollingAfterVisibility = !isInGame && isMainUiLayerActive() &&
       transition && getComputedStyle(transition).display === 'none';
@@ -6519,6 +6518,10 @@ function resizeStreamTransitionBackground() {
 }
 
 function animateStreamTransitionBackground() {
+  if (document.hidden) {
+    streamTransitionAnimationFrame = null;
+    return;
+  }
   if (!streamTransitionVisible || !streamTransitionCanvas || !streamTransitionContext) {
     streamTransitionAnimationFrame = null;
     return;
