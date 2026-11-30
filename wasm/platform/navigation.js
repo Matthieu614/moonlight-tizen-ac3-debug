@@ -3192,7 +3192,8 @@ const Navigation = (function() {
   })();
 
 // MDL can open a settings menu from a pointer/touch click without entering its
-// Navigation view. Synchronize the highlight as soon as the menu becomes visible.
+// Navigation view. Highlight the option directly from the trigger's current value;
+// this avoids depending on Navigation's view index or MDL's generated DOM wrappers.
 var selectedPopupMenuContainer = null;
 var popupMenuSelectionObserver = new MutationObserver(function() {
   var visibleContainer = document.querySelector('.mdl-menu__container.is-visible');
@@ -3203,13 +3204,35 @@ var popupMenuSelectionObserver = new MutationObserver(function() {
   if (visibleContainer === selectedPopupMenuContainer) return;
 
   selectedPopupMenuContainer = visibleContainer;
-  var activeMenuView = Object.keys(Views).map(function(key) {
-    return Views[key];
-  }).find(function(view) {
-    return view && typeof view.isActive === 'function' && view.isActive();
+  var menu = visibleContainer.querySelector('.mdl-menu[for]');
+  if (!menu) return;
+
+  var trigger = document.getElementById(menu.getAttribute('for'));
+  if (!trigger) return;
+
+  var selectedValue = trigger.getAttribute('data-value');
+  if (selectedValue === null) return;
+
+  var items = menu.querySelectorAll('.mdl-menu__item');
+  var selectedItem = null;
+  items.forEach(function(item) {
+    var isSelected = item.getAttribute('data-value') === selectedValue;
+    item.classList.toggle(hoveredClassName, isSelected);
+    if (isSelected) selectedItem = item;
   });
-  if (activeMenuView && typeof activeMenuView.enter === 'function') {
-    activeMenuView.enter();
+
+  // Keep the keyboard navigation index aligned with the highlighted option.
+  if (selectedItem) {
+    var activeMenuView = Object.keys(Views).map(function(key) {
+      return Views[key];
+    }).find(function(view) {
+      return view && typeof view.isActive === 'function' && view.isActive() &&
+        view.view && typeof view.view.func === 'function' &&
+        Array.from(view.view.func() || []).indexOf(selectedItem) !== -1;
+    });
+    if (activeMenuView) {
+      activeMenuView.view.index = Array.from(activeMenuView.view.func() || []).indexOf(selectedItem);
+    }
   }
 });
 
