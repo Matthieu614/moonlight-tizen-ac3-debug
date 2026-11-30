@@ -85,7 +85,13 @@ class Dispatcher {
   }
 
   void stop() {
-    post_job(no_op, true);
+    // The shutdown marker must be enqueueable even when the regular job
+    // capacity is exhausted; it sits behind accepted work and lets it drain.
+    Entry entry;
+    entry.func = no_op;
+    entry.end = true;
+    entry.notify = false;
+    queue_.push(std::move(entry));
     thread_.join();
   }
 
