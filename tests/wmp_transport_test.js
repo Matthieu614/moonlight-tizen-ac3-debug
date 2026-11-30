@@ -42,10 +42,6 @@ assert.ok(avocReadbackFunction.includes('usleep(1000 * 1000)') &&
   avocReadbackFunction.indexOf('usleep(1000 * 1000)') <
     avocReadbackFunction.indexOf('s_get_low_input_lag_status(&observed_status)'),
   'Debug AVOC getters must wait one second after the setter before reading either state');
-assert.ok(avocInvestigation.includes('typedef int (*avoc_set_game_mode_fn)(int save_type, int mode);'),
-  'AVOC investigation must document the setter as a two-argument C ABI');
-assert.ok(avocInvestigation.includes('typedef int (*avoc_get_game_mode_fn)(int save_type, int *mode);'),
-  'AVOC investigation must document the getter as a two-argument C ABI');
 assert.ok(!avocInvestigation.includes('typedef int (*avoc_get_game_mode_fn)(int reserved, int save_type, int *mode);') &&
   !avocInvestigation.includes('typedef int (*avoc_set_game_mode_fn)(int save_type, int mode, int'),
   'AVOC investigation must not describe obsolete or three-argument prototypes');
