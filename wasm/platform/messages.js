@@ -570,22 +570,16 @@ function schedulePerformanceStatsFirstRevealTimeout() {
     if (!performanceStatsPendingFirstReveal || performanceStatsFirstRevealCompleted ||
         performanceStatsStreamTerminated) return;
 
-    // Missing snapshot markers, negotiated status messages, HQ confirmation,
-    // or platform network information must not suppress the diagnostics panel.
+    // Do not let a slow initial negotiation expose a partially populated panel.
+    // The deadline only resolves optional session indicators; the normal
+    // snapshot handler still requires statistics text, a graph sample and
+    // session metadata before it can render or reveal the overlay.
     performanceStatsFirstRevealForced = true;
     performanceStatsSnapshotComplete = true;
     performanceStatsGameModeStatusReady = true;
     performanceStatsSlowOpusStatusReady = true;
     performanceStatsNetworkStatusReady = true;
-    if (!performanceStatsPendingSnapshot) performanceStatsPendingSnapshot = {};
-    handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1', true);
-
-    // Last-resort fallback may bypass missing data, but it must go through
-    // the same transition-layer guard as the normal reveal path.
-    if (!performanceStatsFirstRevealCompleted) {
-      performanceStatsInitialSnapshotReady = true;
-      revealPerformanceStatsOverlayWhenReady();
-    }
+    handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
   }, 3000);
 }
 
