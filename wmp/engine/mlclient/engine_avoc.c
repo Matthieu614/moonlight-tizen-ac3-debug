@@ -17,6 +17,12 @@
 typedef int (*avoc_set_cloud_game_mode_fn)(int onoff);
 #ifdef MLT_TRACE
 typedef int (*avoc_get_low_input_lag_status_fn)(int *status);
+
+enum avoc_low_input_lag_status {
+    AVOC_LOW_INPUT_LAG_OFF = 0,
+    AVOC_LOW_INPUT_LAG_ON = 1,
+    AVOC_LOW_INPUT_LAG_FAST = 2
+};
 #endif
 
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -118,13 +124,13 @@ int ml_avoc_set_cloud_game_mode_with_retry(int on, int max_retries)
             if (get_rc == 0) {
                 const char *description;
                 switch (observed_status) {
-                case 0:
+                case AVOC_LOW_INPUT_LAG_OFF:
                     description = "Normal (OFF)";
                     break;
-                case 1:
+                case AVOC_LOW_INPUT_LAG_ON:
                     description = "Low latency";
                     break;
-                case 2:
+                case AVOC_LOW_INPUT_LAG_FAST:
                     description = "Ultra-low latency (FAST)";
                     break;
                 default:
