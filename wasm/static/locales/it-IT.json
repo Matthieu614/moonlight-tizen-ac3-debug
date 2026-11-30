@@ -701,5 +701,7 @@
     "Host-client latency:": "Latenza host-client:",
     "Memory usage: %1$s": "Memoria utilizzata: %1$s",
     "The application has exceeded its maximum memory limit of %1$s.": "L’applicazione ha superato il limite massimo di memoria di %1$s.",
-    "WebGL 2.0 compatible:": "Compatibilità con WebGL 2.0:"
+    "WebGL 2.0 compatible:": "Compatibilità con WebGL 2.0:",
+    "A stream is already active or starting. Close it before launching another app.": "È già in corso una sessione di streaming o il suo avvio. Chiudila prima di avviare un'altra applicazione.",
+    "Close the current dialog before launching another app.": "Chiudi la finestra di dialogo corrente prima di avviare un'altra applicazione."
 }
