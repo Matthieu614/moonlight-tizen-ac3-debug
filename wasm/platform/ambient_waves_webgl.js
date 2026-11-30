@@ -10,8 +10,8 @@
   var canvas = null, gl = null, program = null, vertexBuffer = null, vertexData = null;
   var animationFrame = 0, startedAt = 0, wrapper = null, lost = false;
   var positionLocation = -1, colorLocation = null, waveColor = null;
-  var VERTEX_SHADER = '#version 300 es\\nin vec2 a_position; void main(void) { gl_Position = vec4(a_position, 0.0, 1.0); }';
-  var FRAGMENT_SHADER = '#version 300 es\\nprecision mediump float; uniform vec4 u_color; out vec4 outColor; void main(void) { outColor = vec4(u_color.rgb * u_color.a, u_color.a); }';
+  var VERTEX_SHADER = '#version 300 es\nin vec2 a_position; void main(void) { gl_Position = vec4(a_position, 0.0, 1.0); }';
+  var FRAGMENT_SHADER = '#version 300 es\nprecision mediump float; uniform vec4 u_color; out vec4 outColor; void main(void) { outColor = vec4(u_color.rgb * u_color.a, u_color.a); }';
 
   function compileShader(context, type, source) {
     var shader = context.createShader(type);
