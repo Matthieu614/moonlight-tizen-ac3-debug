@@ -44,9 +44,9 @@
     return null;
   }
   function getWaveColor() {
-    var svg = document.getElementById('ambient-wave-svg');
-    var path = svg && svg.querySelector('path');
-    return parseColor(path ? global.getComputedStyle(path).fill : '') || [0.533, 0.965, 0.984];
+    var body = document.body;
+    var accent = body ? global.getComputedStyle(body).getPropertyValue('--theme-accent') : '';
+    return parseColor(accent) || [0.533, 0.965, 0.984];
   }
   function createProgram(context) {
     var vertex = compileShader(context, context.VERTEX_SHADER, VERTEX_SHADER);
@@ -143,10 +143,13 @@
     lost = true;
     releaseResources(false);
   }
-  function start() {
+  function start(targetElement) {
     if (canvas || !global.WebGLRenderingContext || document.hidden) return !!canvas;
-    wrapper = document.getElementById('ambient-trails');
-    if (!wrapper || !document.getElementById('ambient-wave-svg')) { wrapper = null; return false; }
+    wrapper = targetElement || document.getElementById('ambient-trails');
+    if (!wrapper || (!targetElement && !document.getElementById('ambient-wave-svg'))) {
+      wrapper = null;
+      return false;
+    }
     canvas = document.createElement('canvas');
     canvas.className = 'ambient-wave-webgl';
     canvas.setAttribute('aria-hidden', 'true');
