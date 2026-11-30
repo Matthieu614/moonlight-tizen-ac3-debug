@@ -16,6 +16,9 @@ typedef struct _reed_solomon reed_solomon;
 // Maximum number of FEC block entries to cache
 #define RTPA_CACHED_FEC_BLOCK_LIMIT 4
 
+// Bound queued audio FEC blocks when packet arrival outpaces the audio consumer.
+#define RTPA_MAX_PENDING_FEC_BLOCKS 64
+
 typedef struct _AUDIO_FEC_HEADER {
     uint8_t fecShardIndex;
     uint8_t payloadType;
@@ -61,6 +64,7 @@ typedef struct _RTP_AUDIO_QUEUE_STATS {
 typedef struct _RTP_AUDIO_QUEUE {
     PRTPA_FEC_BLOCK blockHead;
     PRTPA_FEC_BLOCK blockTail;
+    uint16_t blockCount;
 
     reed_solomon* rs;
 
