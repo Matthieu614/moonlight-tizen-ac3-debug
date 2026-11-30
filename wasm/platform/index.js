@@ -12871,8 +12871,8 @@ function isNormalSmartHubLaunchReady() {
 
 function tryStartPendingNormalSmartHubLaunch() {
   if (!pendingNormalSmartHubLaunch || !isNormalSmartHubLaunchReady()) return;
-  if (normalStreamStartupInProgress || isInGame) {
-    console.warn('%c[index.js, Smart Hub]', 'color: gray;', 'Rejecting a Smart Hub launch because a stream is already active or starting.');
+  if (normalStreamStartupInProgress || isInGame || streamTransitionVisible || streamTransitionHiding) {
+    console.warn('%c[index.js, Smart Hub]', 'color: gray;', 'Rejecting a Smart Hub launch because a stream is active, starting, or transitioning.');
     pendingNormalSmartHubLaunch = null;
     if (pendingNormalSmartHubLaunchTimeout !== null) {
       window.clearTimeout(pendingNormalSmartHubLaunchTimeout);
