@@ -679,7 +679,7 @@ class ListView {
   }
 
   current() {
-    const array = Array.from(this.func() || []);
+    const array = this.func() || [];
     if (!array.length) {
       this.index = 0;
       return undefined;
@@ -749,7 +749,7 @@ class ListView {
   }
 
   prevOption() {
-    const array = Array.from(this.func() || []);
+    const array = this.func() || [];
     if (!array.length) {
       this.index = 0;
       unmark();
@@ -772,7 +772,7 @@ class ListView {
   }
 
   nextOption() {
-    const array = Array.from(this.func() || []);
+    const array = this.func() || [];
     if (!array.length) {
       this.index = 0;
       unmark();
