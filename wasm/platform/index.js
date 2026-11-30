@@ -6596,7 +6596,8 @@ function startStreamTransitionFrameMetrics() {
     framesOver25Ms: 0,
     framesOver40Ms: 0,
     longTaskCount: 0,
-    maxLongTaskDuration: 0
+    maxLongTaskDuration: 0,
+    longTaskObserverSupported: false
   };
 
   if (typeof PerformanceObserver === 'function') {
@@ -6613,6 +6614,7 @@ function startStreamTransitionFrameMetrics() {
         }
       });
       streamTransitionLongTaskObserver.observe({ entryTypes: ['longtask'] });
+      streamTransitionFrameMetrics.longTaskObserverSupported = true;
     } catch (error) {
       streamTransitionLongTaskObserver = null;
     }
@@ -6636,12 +6638,25 @@ function recordStreamTransitionFrame() {
 }
 
 function stopStreamTransitionFrameMetrics() {
+  var metrics = streamTransitionFrameMetrics;
+
   if (streamTransitionLongTaskObserver) {
+    // Include entries that have been queued but whose observer callback has not
+    // run yet, so the final report does not lose the last long tasks.
+    var pendingEntries = streamTransitionLongTaskObserver.takeRecords();
+    for (var i = 0; i < pendingEntries.length; i++) {
+      var pendingDuration = pendingEntries[i].duration;
+      if (metrics) {
+        metrics.longTaskCount++;
+        if (pendingDuration > metrics.maxLongTaskDuration) {
+          metrics.maxLongTaskDuration = pendingDuration;
+        }
+      }
+    }
     streamTransitionLongTaskObserver.disconnect();
     streamTransitionLongTaskObserver = null;
   }
 
-  var metrics = streamTransitionFrameMetrics;
   streamTransitionFrameMetrics = null;
   if (!metrics) return;
 
@@ -6649,16 +6664,21 @@ function stopStreamTransitionFrameMetrics() {
   var averageFrameInterval = metrics.frameCount
     ? metrics.totalFrameInterval / metrics.frameCount
     : 0;
-  console.info('[stream-transition-pacing]', {
-    durationMs: Math.round(elapsed),
-    frames: metrics.frameCount,
-    averageFrameIntervalMs: Number(averageFrameInterval.toFixed(2)),
-    maxFrameIntervalMs: Number(metrics.maxFrameInterval.toFixed(2)),
-    framesOver25Ms: metrics.framesOver25Ms,
-    framesOver40Ms: metrics.framesOver40Ms,
-    longTasksOver50Ms: metrics.longTaskCount,
-    maxLongTaskDurationMs: Number(metrics.maxLongTaskDuration.toFixed(2))
-  });
+
+  // Emit plain text instead of an expandable object: TV browser consoles
+  // collapse trailing properties and make copied diagnostics incomplete.
+  console.info(
+    '[stream-transition-pacing] ' +
+    'durationMs=' + Math.round(elapsed) +
+    ' frames=' + metrics.frameCount +
+    ' averageFrameIntervalMs=' + Number(averageFrameInterval.toFixed(2)) +
+    ' maxFrameIntervalMs=' + Number(metrics.maxFrameInterval.toFixed(2)) +
+    ' framesOver25Ms=' + metrics.framesOver25Ms +
+    ' framesOver40Ms=' + metrics.framesOver40Ms +
+    ' longTaskObserverSupported=' + metrics.longTaskObserverSupported +
+    ' longTasksOver50Ms=' + metrics.longTaskCount +
+    ' maxLongTaskDurationMs=' + Number(metrics.maxLongTaskDuration.toFixed(2))
+  );
 }
 
 var streamTransitionVisible = false;
