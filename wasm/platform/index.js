@@ -5698,6 +5698,45 @@ function finishAppsModeAfterStreamTransition(skipNavigationAudioRestore) {
 }
 
 // Show the Apps grid
+// Build app cards in small tasks so a large host library cannot monopolize
+// the main thread and starve input, animation, or browser rendering.
+function runAppGridInBatches(items, batchSize, processItem, shouldCancel) {
+  return new Promise(function(resolve, reject) {
+    var index = 0;
+
+    function processBatch() {
+      if (shouldCancel && shouldCancel()) {
+        resolve();
+        return;
+      }
+
+      try {
+        var end = Math.min(index + batchSize, items.length);
+        while (index < end) {
+          if (shouldCancel && shouldCancel()) {
+            resolve();
+            return;
+          }
+          processItem(items[index], index);
+          index++;
+        }
+      } catch (error) {
+        reject(error);
+        return;
+      }
+
+      if (index >= items.length) {
+        resolve();
+      } else {
+        // A macrotask yield lets the browser paint and dispatch remote-control input.
+        window.setTimeout(processBatch, 0);
+      }
+    }
+
+    processBatch();
+  });
+}
+
 function showApps(host, options) {
   return new Promise((resolve, reject) => {
     var settled = false;
@@ -5869,7 +5908,7 @@ function showApps(host, options) {
           Array.from(grid.querySelectorAll('.game-container')).forEach(function(card) {
             if (!desiredIds.has(card.id)) card.remove();
           });
-          sortedAppList.forEach(function(app) {
+          return runAppGridInBatches(sortedAppList, 3, function(app) {
             const card = document.getElementById('game-container-' + app.id);
             if (!card) return;
             const title = card.querySelector('.game-text');
@@ -6048,8 +6087,9 @@ function showApps(host, options) {
 
           $(gameContainer).append(boxArtPlaceholderImg);
           boxArtPromises.push(boxArtPromise);
-        });
-
+        }, function() {
+          return settled || isOperationCancelled();
+        }).then(function() {
         if (preserveExistingAppGrid) {
           // Reorder the actual app cards in the computed sequence. Do not use
           // grid.children indexes: non-card children must not affect card ordering.
@@ -6129,6 +6169,7 @@ function showApps(host, options) {
 
         return artworkCompletion.then(function() {
           finishSuccess(false);
+        });
         });
       }).catch(function(failedAppList) {
         if (settled || isOperationCancelled()) return;
