@@ -9,7 +9,7 @@
   var texture = null;
   var frameHandle = 0;
   var particles = [];
-  var vertexData = new Float32Array(12 * 6 * 5);
+  var vertexData = new Float32Array(12 * 6 * 6);
   var active = false;
   var contextLost = false;
   var fallbackCallback = null;
@@ -18,14 +18,15 @@
   var positionLocation = -1;
   var uvLocation = -1;
   var alphaLocation = -1;
+  var blurLocation = -1;
   var resolutionLocation = null;
   var colorLocation = null;
   var samplerLocation = null;
   var startTime = 0;
   var accent = [0.533, 0.965, 0.984];
 
-  var vertexSource = '#version 300 es\nin vec2 a_position; in vec2 a_uv; in float a_alpha; uniform vec2 u_resolution; out vec2 v_uv; out float v_alpha; void main(){ vec2 p=(a_position/u_resolution)*2.0-1.0; gl_Position=vec4(p.x,-p.y,0.0,1.0); v_uv=a_uv; v_alpha=a_alpha; }';
-  var fragmentSource = '#version 300 es\nprecision mediump float; in vec2 v_uv; in float v_alpha; uniform sampler2D u_texture; uniform vec3 u_color; out vec4 outColor; void main(){ float a=texture(u_texture,v_uv).a*v_alpha; outColor=vec4(u_color*a,a); }';
+  var vertexSource = '#version 300 es\nin vec2 a_position; in vec2 a_uv; in float a_alpha; in float a_blur; uniform vec2 u_resolution; out vec2 v_uv; out float v_alpha; out float v_blur; void main(){ vec2 p=(a_position/u_resolution)*2.0-1.0; gl_Position=vec4(p.x,-p.y,0.0,1.0); v_uv=a_uv; v_alpha=a_alpha; v_blur=a_blur; }';
+  var fragmentSource = '#version 300 es\nprecision mediump float; in vec2 v_uv; in float v_alpha; in float v_blur; uniform sampler2D u_texture; uniform vec3 u_color; out vec4 outColor; void main(){ vec2 b=vec2(v_blur); float a=texture(u_texture,v_uv).a*0.36; a+=(texture(u_texture,v_uv+vec2(b.x,0.0)).a+texture(u_texture,v_uv-vec2(b.x,0.0)).a+texture(u_texture,v_uv+vec2(0.0,b.y)).a+texture(u_texture,v_uv-vec2(0.0,b.y)).a)*0.16; a*=v_alpha; outColor=vec4(u_color*a,a); }';
 
   function compile(type, source) {
     var shader = gl.createShader(type);
@@ -145,7 +146,7 @@
     gl.viewport(0, 0, backingWidth, backingHeight);
   }
 
-  function writeQuad(offset, cx, cy, size, rotation, alpha, width, height) {
+  function writeQuad(offset, cx, cy, size, rotation, alpha, blur, width, height) {
     var half = size * 0.5;
     var radians = rotation * Math.PI / 180;
     var cosine = Math.cos(radians);
@@ -159,9 +160,10 @@
     var y2 = right * sine + bottom * cosine + cy;
     var x3 = left * cosine - bottom * sine + cx;
     var y3 = left * sine + bottom * cosine + cy;
+    var blurRatio = Math.min(0.45, blur / Math.max(1, size));
     var values = [
-      x0,y0,0,0,alpha, x1,y1,1,0,alpha, x2,y2,1,1,alpha,
-      x0,y0,0,0,alpha, x2,y2,1,1,alpha, x3,y3,0,1,alpha
+      x0,y0,0,0,alpha,blurRatio, x1,y1,1,0,alpha,blurRatio, x2,y2,1,1,alpha,blurRatio,
+      x0,y0,0,0,alpha,blurRatio, x2,y2,1,1,alpha,blurRatio, x3,y3,0,1,alpha,blurRatio
     ];
     for (var i = 0; i < values.length; i++) vertexData[offset + i] = values[i];
   }
@@ -186,7 +188,7 @@
       var rotation = particle.rotation + particle.direction * progress;
       var alpha = particle.opacity * (1 - progress);
       var blurScale = 1 + particle.blur * 0.08;
-      writeQuad(count * 30, x, y, cssSize * blurScale, rotation, alpha, width, height);
+      writeQuad(count * 36, x, y, cssSize * blurScale, rotation, alpha, particle.blur, width, height);
       count++;
     }
 
@@ -198,13 +200,15 @@
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.uniform1i(samplerLocation, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertexData, 0, count * 30);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertexData, 0, count * 36);
     gl.enableVertexAttribArray(positionLocation);
-    gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 20, 0);
+    gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 24, 0);
     gl.enableVertexAttribArray(uvLocation);
-    gl.vertexAttribPointer(uvLocation, 2, gl.FLOAT, false, 20, 8);
+    gl.vertexAttribPointer(uvLocation, 2, gl.FLOAT, false, 24, 8);
     gl.enableVertexAttribArray(alphaLocation);
-    gl.vertexAttribPointer(alphaLocation, 1, gl.FLOAT, false, 20, 16);
+    gl.vertexAttribPointer(alphaLocation, 1, gl.FLOAT, false, 24, 16);
+    gl.enableVertexAttribArray(blurLocation);
+    gl.vertexAttribPointer(blurLocation, 1, gl.FLOAT, false, 24, 20);
     gl.drawArrays(gl.TRIANGLES, 0, count * 6);
     frameHandle = requestAnimationFrame(draw);
   }
@@ -275,10 +279,11 @@
       positionLocation = gl.getAttribLocation(program, 'a_position');
       uvLocation = gl.getAttribLocation(program, 'a_uv');
       alphaLocation = gl.getAttribLocation(program, 'a_alpha');
+      blurLocation = gl.getAttribLocation(program, 'a_blur');
       resolutionLocation = gl.getUniformLocation(program, 'u_resolution');
       colorLocation = gl.getUniformLocation(program, 'u_color');
       samplerLocation = gl.getUniformLocation(program, 'u_texture');
-      if (positionLocation < 0 || uvLocation < 0 || alphaLocation < 0 ||
+      if (positionLocation < 0 || uvLocation < 0 || alphaLocation < 0 || blurLocation < 0 ||
           !resolutionLocation || !colorLocation || !samplerLocation) {
         release(true);
         return false;
