@@ -6621,7 +6621,7 @@ function initializeStreamTransitionRenderer(canvas) {
   var gl = null;
   try {
     var attributes = {
-      alpha: false,
+      alpha: true,
       antialias: true,
       depth: false,
       stencil: false,
@@ -7102,6 +7102,8 @@ function showStreamTransitionBackground(onVisible, showStatusImmediately) {
     if (streamTransitionContext) {
       streamTransitionContext.clearRect(0, 0, streamTransitionCanvas.width, streamTransitionCanvas.height);
     } else if (streamTransitionGl) {
+      // Match Canvas 2D clearRect(): preserve transparency when the starfield is disabled.
+      streamTransitionGl.clearColor(0, 0, 0, 0);
       streamTransitionGl.clear(streamTransitionGl.COLOR_BUFFER_BIT);
     }
     streamTransitionRevealTimeout = window.setTimeout(revealTransitionContent, 16);
