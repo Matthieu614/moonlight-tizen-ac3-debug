@@ -6767,7 +6767,7 @@ function initializeStreamTransitionStars() {
     resetStreamTransitionStar(star, true);
     streamTransitionStars.push(star);
   }
-  streamTransitionGlData = streamTransitionRenderer === 'webgl'
+  streamTransitionGlData = streamTransitionRenderer === 'webgl2'
     ? new Float32Array(STREAM_TRANSITION_STAR_COUNT * 4)
     : null;
   if (streamTransitionGl) {
@@ -6807,7 +6807,7 @@ function animateStreamTransitionBackground() {
     return;
   }
   if (!streamTransitionVisible || !streamTransitionCanvas ||
-      (streamTransitionRenderer !== 'webgl' && !streamTransitionContext)) {
+      (streamTransitionRenderer !== 'webgl2' && !streamTransitionContext)) {
     streamTransitionAnimationFrame = null;
     return;
   }
@@ -6816,7 +6816,7 @@ function animateStreamTransitionBackground() {
   var ctx = streamTransitionContext;
   var width = canvas.width;
   var height = canvas.height;
-  var useWebGL = streamTransitionRenderer === 'webgl';
+  var useWebGL = streamTransitionRenderer === 'webgl2';
 
   if (!useWebGL) {
     ctx.fillStyle = '#000';
@@ -7150,7 +7150,7 @@ function showStreamTransitionBackground(onVisible, showStatusImmediately) {
   // launch route is recognized. That does not mean this canvas has been prepared:
   // initialize it once here unless the existing canvas/context are already ready.
   if (streamTransitionVisible && streamTransitionCanvas === canvas &&
-      (streamTransitionRenderer === 'webgl' || streamTransitionContext)) {
+      (streamTransitionRenderer === 'webgl2' || streamTransitionContext)) {
     revealTransitionContent();
     return;
   }
@@ -7222,7 +7222,7 @@ function hideStreamTransitionBackground(afterHidden) {
       streamTransitionFirstFrameCallback = null;
       streamTransitionStars = [];
       // A fresh canvas avoids retaining an idle WebGL context between streams.
-      if (streamTransitionRenderer === 'webgl') {
+      if (streamTransitionRenderer === 'webgl2') {
         replaceStreamTransitionCanvas(streamTransitionCanvas);
       }
       releaseStreamTransitionWebGL();
