@@ -32,6 +32,8 @@ fi
 # Pin the CSS minifier so local and CI Release builds are reproducible.
 CLEANCSS_VERSION="5.6.3"
 resolved_version="$("${NPM_CMD[@]}" exec --yes --package="clean-css-cli@${CLEANCSS_VERSION}" -- cleancss --version)"
+# clean-css-cli may prefix its numeric version with a package label.
+resolved_version="${resolved_version##* }"
 if [[ "$resolved_version" != "$CLEANCSS_VERSION" ]]; then
   echo "Unexpected clean-css-cli version: $resolved_version (expected $CLEANCSS_VERSION)." >&2
   exit 1
