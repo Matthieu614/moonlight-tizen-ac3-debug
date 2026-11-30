@@ -43,6 +43,13 @@ assert.ok(!avocInvestigation.includes('typedef int (*avoc_get_game_mode_fn)(int 
 assert.ok(engineApi.includes('ml_avoc_set_cloud_game_mode_with_retry(1, 3)') &&
   engineApi.includes('ml_avoc_set_cloud_game_mode_with_retry(0, 3)'),
   'WMP must enable Cloud Game Mode after connection start and disable it after player teardown');
+assert.ok(engineApi.includes('int ml_engine_get_cloud_game_mode_status(void)') &&
+  engineApi.includes('return __atomic_load_n(&g_avoc_cloud_game_mode_request_sent, __ATOMIC_ACQUIRE);'),
+  'the host-visible Cloud Game Mode status must reflect only a successful ON setter');
+assert.ok(hostProtocol.includes('_engine.GetCloudGameModeStatus()') &&
+  hostProtocol.includes('"GameModeStatus: "') &&
+  hostProtocol.indexOf('"GameModeStatus: "') < hostProtocol.indexOf('"wmpDiagnosticReady"'),
+  'WMP must publish the setter-confirmed Game Mode state before the overlay startup reveal');
 assert.ok(engineApi.indexOf('LiStartConnectionEx(&g_si') <
   engineApi.indexOf('ml_avoc_set_cloud_game_mode_with_retry(1, 3)'),
   'Cloud Game Mode must be enabled only after LiStartConnectionEx succeeds');
@@ -554,6 +561,7 @@ vm.runInNewContext(source, {
   // the four events injected below.
   handledEvents.length = 0;
   const performanceSamples = [
+    'GameModeStatus: 1',
     'StatMsg: sample',
     'GraphMsg: sample',
     'HostLatencyMsg: sample',
