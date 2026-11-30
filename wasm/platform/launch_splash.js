@@ -248,8 +248,8 @@
       var starCount = 0;
       var trailVertexCount = 0;
 
-      var vertexSource = '#version 300 es\nin vec2 a_position; in float a_size; in float a_alpha; uniform vec2 u_resolution; out float v_alpha; void main(){ vec2 clip=(a_position/u_resolution)*2.0-1.0; gl_Position=vec4(clip.x,-clip.y,0.0,1.0); gl_PointSize=max(1.0,a_size); v_alpha=a_alpha; }';
-      var fragmentSource = '#version 300 es\nprecision mediump float; in float v_alpha; out vec4 outColor; void main(){ vec2 p=gl_PointCoord*2.0-1.0; float d=length(p); float aa=max(fwidth(d),0.002); float coverage=1.0-smoothstep(1.0-aa,1.0,d); float a=v_alpha*coverage; outColor=vec4(a,a,a,a); }';
+      var vertexSource = '#version 300 es\nin vec2 a_position; in float a_size; in float a_alpha; uniform vec2 u_resolution; out float v_alpha; out float v_radius; out float v_pointSize; void main(){ vec2 clip=(a_position/u_resolution)*2.0-1.0; gl_Position=vec4(clip.x,-clip.y,0.0,1.0); gl_PointSize=max(1.0,a_size); v_pointSize=gl_PointSize; v_radius=a_size*0.5; v_alpha=a_alpha; }';
+      var fragmentSource = '#version 300 es\nprecision mediump float; in float v_alpha; in float v_radius; in float v_pointSize; out vec4 outColor; void main(){ vec2 p=(gl_PointCoord*2.0-1.0)*(v_pointSize*0.5); float d=length(p); float aa=max(fwidth(d),0.002); float coverage=v_radius<0.5 ? min(1.0,3.14159265*v_radius*v_radius) : 1.0-smoothstep(v_radius-aa,v_radius,d); float a=v_alpha*coverage; outColor=vec4(a,a,a,a); }';
       var trailVertexSource = '#version 300 es\nin vec2 a_position; in float a_alpha; uniform vec2 u_resolution; out float v_alpha; void main(){ vec2 clip=(a_position/u_resolution)*2.0-1.0; gl_Position=vec4(clip.x,-clip.y,0.0,1.0); v_alpha=a_alpha; }';
       var trailFragmentSource = '#version 300 es\nprecision mediump float; in float v_alpha; out vec4 outColor; void main(){ outColor=vec4(v_alpha,v_alpha,v_alpha,v_alpha); }';
 
