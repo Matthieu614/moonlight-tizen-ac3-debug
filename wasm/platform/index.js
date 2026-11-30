@@ -6616,6 +6616,16 @@ function startStreamTransitionFrameMetrics() {
     maxFrameInterval: 0,
     framesOver25Ms: 0,
     framesOver40Ms: 0,
+    slowFrameDetails: [],
+    frameWorkCount: 0,
+    totalFrameWorkDuration: 0,
+    maxFrameWorkDuration: 0,
+    totalStarUpdateDuration: 0,
+    maxStarUpdateDuration: 0,
+    totalRenderDuration: 0,
+    maxRenderDuration: 0,
+    totalFirstFrameCallbackDuration: 0,
+    maxFirstFrameCallbackDuration: 0,
     longTaskCount: 0,
     maxLongTaskDuration: 0,
     longTaskDetails: [],
@@ -6649,7 +6659,16 @@ function recordStreamTransitionFrame() {
     metrics.frameCount++;
     metrics.totalFrameInterval += interval;
     if (interval > metrics.maxFrameInterval) metrics.maxFrameInterval = interval;
-    if (interval > 25) metrics.framesOver25Ms++;
+    if (interval > 25) {
+      metrics.framesOver25Ms++;
+      var slowFrameDetails = metrics.slowFrameDetails;
+      slowFrameDetails.push({
+        startOffset: Math.max(0, metrics.previousFrameAt - metrics.startedAt),
+        interval: interval
+      });
+      slowFrameDetails.sort(function(left, right) { return right.interval - left.interval; });
+      if (slowFrameDetails.length > 12) slowFrameDetails.length = 12;
+    }
     if (interval > 40) metrics.framesOver40Ms++;
   }
   metrics.previousFrameAt = now;
@@ -6676,6 +6695,18 @@ function stopStreamTransitionFrameMetrics() {
   var averageFrameInterval = metrics.frameCount
     ? metrics.totalFrameInterval / metrics.frameCount
     : 0;
+  var averageFrameWorkDuration = metrics.frameWorkCount
+    ? metrics.totalFrameWorkDuration / metrics.frameWorkCount
+    : 0;
+  var averageStarUpdateDuration = metrics.frameWorkCount
+    ? metrics.totalStarUpdateDuration / metrics.frameWorkCount
+    : 0;
+  var averageRenderDuration = metrics.frameWorkCount
+    ? metrics.totalRenderDuration / metrics.frameWorkCount
+    : 0;
+  var averageFirstFrameCallbackDuration = metrics.frameWorkCount
+    ? metrics.totalFirstFrameCallbackDuration / metrics.frameWorkCount
+    : 0;
 
   // Emit plain text instead of an expandable object: TV browser consoles
   // collapse trailing properties and make copied diagnostics incomplete.
@@ -6687,10 +6718,27 @@ function stopStreamTransitionFrameMetrics() {
     ' maxFrameIntervalMs=' + Number(metrics.maxFrameInterval.toFixed(2)) +
     ' framesOver25Ms=' + metrics.framesOver25Ms +
     ' framesOver40Ms=' + metrics.framesOver40Ms +
+    ' averageFrameWorkMs=' + Number(averageFrameWorkDuration.toFixed(2)) +
+    ' maxFrameWorkMs=' + Number(metrics.maxFrameWorkDuration.toFixed(2)) +
+    ' averageStarUpdateMs=' + Number(averageStarUpdateDuration.toFixed(2)) +
+    ' maxStarUpdateMs=' + Number(metrics.maxStarUpdateDuration.toFixed(2)) +
+    ' averageRenderMs=' + Number(averageRenderDuration.toFixed(2)) +
+    ' maxRenderMs=' + Number(metrics.maxRenderDuration.toFixed(2)) +
+    ' averageFirstFrameCallbackMs=' + Number(averageFirstFrameCallbackDuration.toFixed(2)) +
+    ' maxFirstFrameCallbackMs=' + Number(metrics.maxFirstFrameCallbackDuration.toFixed(2)) +
     ' longTaskObserverSupported=' + metrics.longTaskObserverSupported +
     ' longTasksOver50Ms=' + metrics.longTaskCount +
     ' maxLongTaskDurationMs=' + Number(metrics.maxLongTaskDuration.toFixed(2))
   );
+
+  for (var slowFrameIndex = 0; slowFrameIndex < metrics.slowFrameDetails.length; slowFrameIndex++) {
+    var slowFrame = metrics.slowFrameDetails[slowFrameIndex];
+    console.info(
+      '[stream-transition-frame-gap] ' +
+      'startOffsetMs=' + Number(slowFrame.startOffset.toFixed(2)) +
+      ' intervalMs=' + Number(slowFrame.interval.toFixed(2))
+    );
+  }
 
   for (var detailIndex = 0; detailIndex < metrics.longTaskDetails.length; detailIndex++) {
     var task = metrics.longTaskDetails[detailIndex];
@@ -7009,6 +7057,10 @@ function animateStreamTransitionBackground(timestamp) {
   var height = canvas.height;
   var useWebGL = streamTransitionRenderer === 'webgl2';
 
+  var frameMetrics = streamTransitionFrameMetrics;
+  var frameWorkStartedAt = frameMetrics ? performance.now() : 0;
+  var starUpdateStartedAt = frameWorkStartedAt;
+
   if (!useWebGL) {
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, width, height);
@@ -7039,20 +7091,43 @@ function animateStreamTransitionBackground(timestamp) {
     }
   }
 
+  var starUpdateFinishedAt = frameMetrics ? performance.now() : 0;
+  var renderStartedAt = starUpdateFinishedAt;
   if (useWebGL) {
     renderStreamTransitionWebGL();
   } else {
     ctx.fillStyle = '#fff';
     ctx.fill();
   }
+  var renderFinishedAt = frameMetrics ? performance.now() : 0;
 
+  var firstFrameCallbackDuration = 0;
   if (streamTransitionFirstFrameCallback) {
     var callback = streamTransitionFirstFrameCallback;
     streamTransitionFirstFrameCallback = null;
+    var callbackStartedAt = frameMetrics ? performance.now() : 0;
     try {
       callback();
     } catch (error) {
       console.warn('%c[index.js, animateStreamTransitionBackground]', 'color: green;', 'Transition visibility callback failed:', error);
+    }
+    if (frameMetrics) firstFrameCallbackDuration = performance.now() - callbackStartedAt;
+  }
+
+  if (frameMetrics) {
+    var starUpdateDuration = starUpdateFinishedAt - starUpdateStartedAt;
+    var renderDuration = renderFinishedAt - renderStartedAt;
+    var frameWorkDuration = performance.now() - frameWorkStartedAt;
+    frameMetrics.frameWorkCount++;
+    frameMetrics.totalFrameWorkDuration += frameWorkDuration;
+    if (frameWorkDuration > frameMetrics.maxFrameWorkDuration) frameMetrics.maxFrameWorkDuration = frameWorkDuration;
+    frameMetrics.totalStarUpdateDuration += starUpdateDuration;
+    if (starUpdateDuration > frameMetrics.maxStarUpdateDuration) frameMetrics.maxStarUpdateDuration = starUpdateDuration;
+    frameMetrics.totalRenderDuration += renderDuration;
+    if (renderDuration > frameMetrics.maxRenderDuration) frameMetrics.maxRenderDuration = renderDuration;
+    frameMetrics.totalFirstFrameCallbackDuration += firstFrameCallbackDuration;
+    if (firstFrameCallbackDuration > frameMetrics.maxFirstFrameCallbackDuration) {
+      frameMetrics.maxFirstFrameCallbackDuration = firstFrameCallbackDuration;
     }
   }
 
