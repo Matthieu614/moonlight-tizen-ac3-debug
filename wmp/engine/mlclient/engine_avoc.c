@@ -3,7 +3,8 @@
  *
  * Cloud Game Mode is enabled only after LiStartConnectionEx succeeds and is
  * disabled after the ESPlus player has been released. The Low Input Lag
- * getter is resolved and called only in MLT_TRACE builds for diagnostics.
+ * Cloud Game Mode and Low Input Lag getters are resolved and called only in
+ * MLT_TRACE builds for post-setter diagnostics.
  */
 #define _GNU_SOURCE
 #include "engine_avoc.h"
