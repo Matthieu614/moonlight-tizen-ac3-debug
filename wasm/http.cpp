@@ -122,7 +122,9 @@ void MoonlightInstance::OpenUrl_private(int callbackId, std::string url, std::st
 }
 
 void MoonlightInstance::OpenUrl(int callbackId, std::string url, std::string ppk, bool binaryResponse) {
-  m_Dispatcher.post_job(std::bind(&MoonlightInstance::OpenUrl_private, this, callbackId, url, ppk, binaryResponse), false);
+  if (!m_Dispatcher.post_job(std::bind(&MoonlightInstance::OpenUrl_private, this, callbackId, url, ppk, binaryResponse), false)) {
+    PostPromiseMessage(callbackId, "reject", "HTTP worker queue is full");
+  }
 }
 
 MessageResult makeCert() {
