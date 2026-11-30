@@ -52,7 +52,7 @@ while IFS= read -r -d '' js_file; do
   tmp_file="${js_file}.terser-tmp"
   rm -f "$tmp_file"
 
-  npm exec --yes --package="terser@${TERSER_VERSION}" -- terser "$js_file" \
+  "${NPM_CMD[@]}" exec --yes --package="terser@${TERSER_VERSION}" -- terser "$js_file" \
     --compress \
     --mangle \
     --keep-fnames \
