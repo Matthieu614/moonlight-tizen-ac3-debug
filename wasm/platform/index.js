@@ -2534,7 +2534,8 @@ function regenerateAppImageThumbnails() {
             entry.imageRatio = '2by3';
           });
           savePreviewApps();
-          updatePreviewData();
+          // Regeneration can replace image bytes without changing tile URLs.
+          updatePreviewData(true);
         });
       });
     });
@@ -12850,8 +12851,36 @@ function handleDeepLink() {
 // directly to the background service. The service performs the Preview API call
 // and reports the operation's result through the AppControl reply.
 var smartHubPreviewRequestSequence = 0;
-function updatePreviewData() {
-  var requestId = Date.now() + '-' + (++smartHubPreviewRequestSequence);
+// Remember the last submitted Preview content independently of service replies.
+// The service may successfully dispatch but fail to return its AppControl reply;
+// identical navigation refreshes must not flood it with the same six tiles.
+var lastSmartHubPreviewSignature = null;
+
+function getSmartHubPreviewSignature(sections) {
+  var comparableSections = sections.map(function(section) {
+    return {
+      title: section.title,
+      tiles: section.tiles.map(function(tile) {
+        var comparableTile = {};
+        Object.keys(tile).forEach(function(key) {
+          if (key === 'txtPath') return;
+          var value = tile[key];
+          if (key === 'image_url' && typeof value === 'string') {
+            // The timestamp cache-buster changes on every Apps visit, but not
+            // the underlying thumbnail or the Smart Hub tile's actual content.
+            value = value.replace(/([?&])v=[^&#]*/g, '$1').replace(/[?&]$/, '');
+            value = value.replace(/\?&/, '?').replace(/&&+/g, '&');
+          }
+          comparableTile[key] = value;
+        });
+        return comparableTile;
+      })
+    };
+  });
+  return JSON.stringify({ sections: comparableSections });
+}
+
+function updatePreviewData(force) {
   var replyReceived = false;
   var replyTimedOut = false;
   var replyTimeout = null;
@@ -12902,6 +12931,13 @@ function updatePreviewData() {
       console.log('%c[index.js, updatePreviewData]', 'color: green;', 'No preview app data found; sending an empty Preview to clear existing tiles.');
     }
     var previewJson = JSON.stringify({ sections: sections });
+    var previewSignature = getSmartHubPreviewSignature(sections);
+    if (force !== true && previewSignature === lastSmartHubPreviewSignature) {
+      console.log('%c[index.js, updatePreviewData]', 'color: gray;', 'Preview content is unchanged (' + totalTiles + ' tiles); skipping duplicate publication.');
+      return;
+    }
+
+    var requestId = Date.now() + '-' + (++smartHubPreviewRequestSequence);
     console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Sending Preview data to service (' + previewJson.length + ' bytes, ' + totalTiles + ' tiles, requestId=' + requestId + ').');
 
     // A service crash or a missing reply must also be visible in the main
@@ -12913,6 +12949,9 @@ function updatePreviewData() {
       console.error('%c[index.js, updatePreviewData]', 'color: red;', 'No reply from Smart Hub Preview service within 20000 ms (requestId=' + requestId + ', serviceId=' + serviceId + ').');
     }, 20000);
 
+    // Record the content before dispatch so repeated visits remain deduplicated
+    // even if the background service never sends its AppControl reply.
+    lastSmartHubPreviewSignature = previewSignature;
     tizen.application.launchAppControl(
       new tizen.ApplicationControl(
         'http://tizen.org/appcontrol/operation/pick',
@@ -12930,6 +12969,7 @@ function updatePreviewData() {
       },
       function(err) {
         finishReply();
+        if (lastSmartHubPreviewSignature === previewSignature) lastSmartHubPreviewSignature = null;
         console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Failed to launch Smart Hub service (requestId=' + requestId + '): ' + (err && err.message ? err.message : err));
       },
       {
@@ -12956,11 +12996,13 @@ function updatePreviewData() {
           if (status === 'ok') {
             console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Smart Hub Preview published successfully (requestId=' + requestId + ').');
           } else {
+            if (lastSmartHubPreviewSignature === previewSignature) lastSmartHubPreviewSignature = null;
             console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Smart Hub Preview service returned (requestId=' + requestId + ', returnedRequestId=' + (returnedRequestId || 'missing') + '): ' + (status || 'empty response'));
           }
         },
         onfailure: function(error) {
           if (!replyTimedOut) finishReply();
+          if (lastSmartHubPreviewSignature === previewSignature) lastSmartHubPreviewSignature = null;
           console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Smart Hub service returned an AppControl failure (requestId=' + requestId + '): ' + (error && error.message ? error.message : error || 'unknown error'));
         }
       }
@@ -12968,7 +13010,10 @@ function updatePreviewData() {
 
   } catch (e) {
     finishReply();
-    console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Error while sending Smart Hub Preview data (requestId=' + requestId + '): ' + e.message);
+    if (typeof previewSignature !== 'undefined' && lastSmartHubPreviewSignature === previewSignature) {
+      lastSmartHubPreviewSignature = null;
+    }
+    console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Error while sending Smart Hub Preview data: ' + e.message);
   }
 }
 
