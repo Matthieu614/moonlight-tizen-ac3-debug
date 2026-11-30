@@ -245,6 +245,8 @@
       var program = null;
       var starBuffer = null;
       var trailBuffer = null;
+      var starVao = null;
+      var trailVao = null;
       var starData = new Float32Array(STAR_COUNT * 4);
       var trailData = new Float32Array(STAR_COUNT * 6);
       var starCount = 0;
@@ -305,6 +307,8 @@
         if (!starBuffer || !trailBuffer) {
           if (starBuffer) gl.deleteBuffer(starBuffer);
           if (trailBuffer) gl.deleteBuffer(trailBuffer);
+          if (starVao) gl.deleteVertexArray(starVao);
+          if (trailVao) gl.deleteVertexArray(trailVao);
           gl.deleteProgram(program);
           gl.deleteProgram(trailProgram);
           var failedExtension = gl.getExtension('WEBGL_lose_context');
@@ -329,10 +333,37 @@
           if (failedExtension) failedExtension.loseContext();
           return false;
         }
+        starVao = gl.createVertexArray();
+        trailVao = gl.createVertexArray();
+        if (!starVao || !trailVao) {
+          if (starVao) gl.deleteVertexArray(starVao);
+          if (trailVao) gl.deleteVertexArray(trailVao);
+          gl.deleteBuffer(starBuffer);
+          gl.deleteBuffer(trailBuffer);
+          gl.deleteProgram(program);
+          gl.deleteProgram(trailProgram);
+          var vaoFailedExtension = gl.getExtension('WEBGL_lose_context');
+          if (vaoFailedExtension) vaoFailedExtension.loseContext();
+          return false;
+        }
         gl.bindBuffer(gl.ARRAY_BUFFER, starBuffer);
         gl.bufferData(gl.ARRAY_BUFFER, starData.byteLength, gl.DYNAMIC_DRAW);
+        gl.bindVertexArray(starVao);
+        gl.enableVertexAttribArray(starPosition);
+        gl.vertexAttribPointer(starPosition, 2, gl.FLOAT, false, 16, 0);
+        gl.enableVertexAttribArray(starSize);
+        gl.vertexAttribPointer(starSize, 1, gl.FLOAT, false, 16, 8);
+        gl.enableVertexAttribArray(starAlpha);
+        gl.vertexAttribPointer(starAlpha, 1, gl.FLOAT, false, 16, 12);
+
         gl.bindBuffer(gl.ARRAY_BUFFER, trailBuffer);
         gl.bufferData(gl.ARRAY_BUFFER, trailData.byteLength, gl.DYNAMIC_DRAW);
+        gl.bindVertexArray(trailVao);
+        gl.enableVertexAttribArray(trailPosition);
+        gl.vertexAttribPointer(trailPosition, 2, gl.FLOAT, false, 12, 0);
+        gl.enableVertexAttribArray(trailAlpha);
+        gl.vertexAttribPointer(trailAlpha, 1, gl.FLOAT, false, 12, 8);
+        gl.bindVertexArray(null);
         gl.disable(gl.DEPTH_TEST);
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -364,6 +395,8 @@
           trailProgram: trailProgram,
           starBuffer: starBuffer,
           trailBuffer: trailBuffer,
+          starVao: starVao,
+          trailVao: trailVao,
           starData: starData,
           trailData: trailData,
           starPosition: starPosition,
@@ -429,10 +462,7 @@
               gl.uniform2f(trailResolution, FRAME_WIDTH, FRAME_HEIGHT);
               gl.bindBuffer(gl.ARRAY_BUFFER, trailBuffer);
               gl.bufferSubData(gl.ARRAY_BUFFER, 0, trailData, 0, trailVertexCount * 3);
-              gl.enableVertexAttribArray(trailPosition);
-              gl.vertexAttribPointer(trailPosition, 2, gl.FLOAT, false, 12, 0);
-              gl.enableVertexAttribArray(trailAlpha);
-              gl.vertexAttribPointer(trailAlpha, 1, gl.FLOAT, false, 12, 8);
+              gl.bindVertexArray(trailVao);
               gl.drawArrays(gl.LINES, 0, trailVertexCount);
             }
             if (starCount) {
@@ -440,12 +470,7 @@
               gl.uniform2f(starResolution, FRAME_WIDTH, FRAME_HEIGHT);
               gl.bindBuffer(gl.ARRAY_BUFFER, starBuffer);
               gl.bufferSubData(gl.ARRAY_BUFFER, 0, starData, 0, starCount * 4);
-              gl.enableVertexAttribArray(starPosition);
-              gl.vertexAttribPointer(starPosition, 2, gl.FLOAT, false, 16, 0);
-              gl.enableVertexAttribArray(starSize);
-              gl.vertexAttribPointer(starSize, 1, gl.FLOAT, false, 16, 8);
-              gl.enableVertexAttribArray(starAlpha);
-              gl.vertexAttribPointer(starAlpha, 1, gl.FLOAT, false, 16, 12);
+              gl.bindVertexArray(starVao);
               gl.drawArrays(gl.POINTS, 0, starCount);
             }
           }
@@ -472,6 +497,8 @@
       if (gl) {
         gl.deleteBuffer(renderer.starBuffer);
         gl.deleteBuffer(renderer.trailBuffer);
+        gl.deleteVertexArray(renderer.starVao);
+        gl.deleteVertexArray(renderer.trailVao);
         gl.deleteProgram(renderer.program);
         gl.deleteProgram(renderer.trailProgram);
         var extension = gl.getExtension('WEBGL_lose_context');
