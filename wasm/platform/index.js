@@ -12751,10 +12751,10 @@ function loadHTTPCertsCb() {
         // Wait for the loading snackbar to appear before revealing the saved cards.
         savedHostsSnackbarPromise.then(function() {
           isStartupHostsLoaded = true;
-          tryStartPendingNormalSmartHubLaunch();
           // The loading snackbar has entered; now it is safe to reveal saved cards.
           for (var hostUID in hosts) addHostToGrid(hosts[hostUID]);
           selectFirstHostAfterAddHost();
+          tryStartPendingNormalSmartHubLaunch();
           return dismissPersistentSnackbar().then(function() {
             maybeRestoreUiAfterStartup();
             return runInitialHostDiscovery(hasConfiguredHosts);
@@ -12878,7 +12878,7 @@ function tryStartPendingNormalSmartHubLaunch() {
   var actionData = pendingNormalSmartHubLaunch;
   pendingNormalSmartHubLaunch = null;
   var host = hosts[String(actionData.serverUid)];
-  if (!host || host.paired !== true) {
+  if (!host || !host.paired) {
     console.error('%c[index.js, Smart Hub]', 'color: red;', 'The requested saved host is unavailable or not paired.');
     snackbarLog(t('The selected host is no longer available on Moonlight.'));
     return;
