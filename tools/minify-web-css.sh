@@ -72,7 +72,7 @@ while IFS= read -r -d '' css_file; do
   rm -f "$tmp_file"
 
   "${NPM_CMD[@]}" exec --yes --package="clean-css-cli@${CLEANCSS_VERSION}" -- cleancss \
-    --level 1 \
+    -O 1 \
     --output "$tmp_file" \
     "$css_file"
 
@@ -95,7 +95,7 @@ while IFS= read -r -d '' css_file; do
   test -s "$css_file"
   validation_file="${css_file}.cleancss-tmp"
   "${NPM_CMD[@]}" exec --yes --package="clean-css-cli@${CLEANCSS_VERSION}" -- cleancss \
-    --level 1 \
+    -O 1 \
     --output "$validation_file" \
     "$css_file"
   test -s "$validation_file"
