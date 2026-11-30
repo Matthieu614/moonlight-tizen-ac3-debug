@@ -16,6 +16,7 @@
 
 typedef int (*avoc_set_cloud_game_mode_fn)(int onoff);
 #ifdef MLT_TRACE
+typedef int (*avoc_get_cloud_game_mode_fn)(int *onoff);
 typedef int (*avoc_get_low_input_lag_status_fn)(int *status);
 
 enum avoc_low_input_lag_status {
@@ -30,6 +31,7 @@ static void *s_library;
 static avoc_set_cloud_game_mode_fn s_set_cloud_game_mode;
 static int s_lookup_attempted;
 #ifdef MLT_TRACE
+static avoc_get_cloud_game_mode_fn s_get_cloud_game_mode;
 static avoc_get_low_input_lag_status_fn s_get_low_input_lag_status;
 #endif
 
@@ -62,6 +64,16 @@ static int resolve_avoc(void)
 
 #ifdef MLT_TRACE
     (void)dlerror();
+    *(void **)(&s_get_cloud_game_mode) =
+        dlsym(s_library, "avoc_get_cloud_game_mode");
+    error = dlerror();
+    if (error || !s_get_cloud_game_mode) {
+        MLT("AVOC debug: dlsym(avoc_get_cloud_game_mode) failed: %s",
+            error ? error : "symbol address is NULL");
+        s_get_cloud_game_mode = NULL;
+    }
+
+    (void)dlerror();
     *(void **)(&s_get_low_input_lag_status) =
         dlsym(s_library, "avoc_get_low_input_lag_status");
     error = dlerror();
@@ -77,77 +89,114 @@ static int resolve_avoc(void)
     return 1;
 }
 
+#ifdef MLT_TRACE
+/*
+ * Read back both AVOC states after each setter request. The return code and
+ * output value are logged separately because these APIs use output pointers.
+ */
+static void log_avoc_state(const char *phase)
+{
+    if (s_get_cloud_game_mode) {
+        int observed_onoff = -1;
+        int get_rc = s_get_cloud_game_mode(&observed_onoff);
+        if (get_rc == 0) {
+            MLT("AVOC debug: phase=%s avoc_get_cloud_game_mode() rc=%d onoff=%d (%s)",
+                phase, get_rc, observed_onoff,
+                observed_onoff ? "ON" : "OFF");
+        } else {
+            MLT("AVOC debug: phase=%s avoc_get_cloud_game_mode() failed: rc=%d output=%d",
+                phase, get_rc, observed_onoff);
+        }
+    } else {
+        MLT("AVOC debug: phase=%s avoc_get_cloud_game_mode unavailable",
+            phase);
+    }
+
+    if (s_get_low_input_lag_status) {
+        int observed_status = -1;
+        int get_rc = s_get_low_input_lag_status(&observed_status);
+        if (get_rc == 0) {
+            const char *description;
+            switch (observed_status) {
+            case AVOC_LOW_INPUT_LAG_OFF:
+                description = "Normal (OFF)";
+                break;
+            case AVOC_LOW_INPUT_LAG_ON:
+                description = "Low latency";
+                break;
+            case AVOC_LOW_INPUT_LAG_FAST:
+                description = "Ultra-low latency (FAST)";
+                break;
+            default:
+                description = "Unknown";
+                break;
+            }
+            MLT("AVOC debug: phase=%s avoc_get_low_input_lag_status() rc=%d status=%d (%s)",
+                phase, get_rc, observed_status, description);
+        } else {
+            MLT("AVOC debug: phase=%s avoc_get_low_input_lag_status() failed: rc=%d output=%d",
+                phase, get_rc, observed_status);
+        }
+    } else {
+        MLT("AVOC debug: phase=%s avoc_get_low_input_lag_status unavailable",
+            phase);
+    }
+}
+#endif
+
 int ml_avoc_set_cloud_game_mode_with_retry(int on, int max_retries)
 {
     int enabled = on != 0;
     int rc = -1;
-    int attempt;
+    int attempt = 0;
+    const char *phase = enabled ? "START/ENABLE" : "STOP/DISABLE";
 
     if (max_retries < 0)
         max_retries = 0;
 
     pthread_mutex_lock(&s_lock);
 
-    if (!resolve_avoc() || !s_set_cloud_game_mode) {
-        MLT("AVOC Cloud Game Mode: setter API unavailable (on=%d)", enabled);
+    if (!resolve_avoc()) {
+        MLT("AVOC Cloud Game Mode: libavoc unavailable (phase=%s on=%d)",
+            phase, enabled);
         pthread_mutex_unlock(&s_lock);
         return -1;
     }
 
-    for (attempt = 0; attempt <= max_retries; ++attempt) {
-        rc = s_set_cloud_game_mode(enabled);
-        MLT("AVOC: avoc_set_cloud_game_mode(%d) attempt %d/%d returned rc=%d",
-            enabled, attempt + 1, max_retries + 1, rc);
-
-        if (rc == 0)
-            break;
-
-        if (rc != -2 || attempt == max_retries)
-            break;
-
-        MLT("AVOC Cloud Game Mode: transient error -2; retrying in 200 ms");
-        usleep(200 * 1000);
-    }
-
-    if (rc != 0) {
-        MLT("AVOC: avoc_set_cloud_game_mode(%d) failed after %d attempt(s): rc=%d",
-            enabled, attempt + 1, rc);
+    if (!s_set_cloud_game_mode) {
+        MLT("AVOC Cloud Game Mode: setter API unavailable (phase=%s on=%d)",
+            phase, enabled);
     } else {
-        MLT("AVOC Cloud Game Mode: %s request accepted",
-            enabled ? "activation" : "deactivation");
-#ifdef MLT_TRACE
-        /* Diagnostic only: this observation never changes setter success. */
-        if (s_get_low_input_lag_status) {
-            int observed_status = -1;
-            int get_rc = s_get_low_input_lag_status(&observed_status);
+        for (attempt = 0; attempt <= max_retries; ++attempt) {
+            rc = s_set_cloud_game_mode(enabled);
+            MLT("AVOC: phase=%s avoc_set_cloud_game_mode(%d) attempt %d/%d returned rc=%d",
+                phase, enabled, attempt + 1, max_retries + 1, rc);
 
-            if (get_rc == 0) {
-                const char *description;
-                switch (observed_status) {
-                case AVOC_LOW_INPUT_LAG_OFF:
-                    description = "Normal (OFF)";
-                    break;
-                case AVOC_LOW_INPUT_LAG_ON:
-                    description = "Low latency";
-                    break;
-                case AVOC_LOW_INPUT_LAG_FAST:
-                    description = "Ultra-low latency (FAST)";
-                    break;
-                default:
-                    description = "Unknown";
-                    break;
-                }
-                MLT("AVOC debug: AVE Low Input Lag: %s (status=%d)",
-                    description, observed_status);
-            } else {
-                MLT("AVOC debug: avoc_get_low_input_lag_status() failed: ret=%d",
-                    get_rc);
-            }
-        } else {
-            MLT("AVOC debug: avoc_get_low_input_lag_status unavailable");
+            if (rc == 0)
+                break;
+
+            if (rc != -2 || attempt == max_retries)
+                break;
+
+            MLT("AVOC Cloud Game Mode: phase=%s transient error -2; retrying in 200 ms",
+                phase);
+            usleep(200 * 1000);
         }
-#endif
+
+        if (rc != 0) {
+            MLT("AVOC: phase=%s avoc_set_cloud_game_mode(%d) failed after %d attempt(s): rc=%d",
+                phase, enabled, attempt + 1, rc);
+        } else {
+            MLT("AVOC Cloud Game Mode: phase=%s %s request accepted on attempt %d/%d",
+                phase, enabled ? "activation" : "deactivation",
+                attempt + 1, max_retries + 1);
+        }
     }
+
+#ifdef MLT_TRACE
+    /* Read back the firmware state even when the setter reports failure. */
+    log_avoc_state(phase);
+#endif
 
     pthread_mutex_unlock(&s_lock);
     return rc;
