@@ -6625,7 +6625,8 @@ function createStreamTransitionWebGLProgram(gl) {
     'out vec4 outColor;\n' +
     'void main() {\n' +
     '  float distanceFromCenter = length(gl_PointCoord - vec2(0.5));\n' +
-    '  float alpha = (1.0 - smoothstep(0.43, 0.5, distanceFromCenter)) * v_coverage;\n' +
+    '  float edgeWidth = max(fwidth(distanceFromCenter), 0.001);\n' +
+    '  float alpha = (1.0 - smoothstep(0.5 - edgeWidth, 0.5, distanceFromCenter)) * v_coverage;\n' +
     '  outColor = vec4(1.0, 1.0, 1.0, alpha);\n' +
     '}');
   if (!fragmentShader) {
