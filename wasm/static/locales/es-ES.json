@@ -700,8 +700,6 @@
   "Host-client latency": "Latencia host-cliente",
   "Host-client latency:": "Latencia host-cliente:",
   "Memory usage: %1$s": "Memoria utilizada: %1$s",
-  "The application has exceeded its maximum memory limit of %1$s.": "La aplicación ha superado su límite máximo de memoria de %1$s."
-  "WebGL support: WebGL 1.0 %1$s, WebGL 2.0 %2$s, animated background using WebGL: %3$s": "Compatibilidad WebGL: WebGL 1.0 %1$s, WebGL 2.0 %2$s, fondo animado usando WebGL: %3$s",
-  "Yes": "Sí",
-  "No": "No"
+  "The application has exceeded its maximum memory limit of %1$s.": "La aplicación ha superado su límite máximo de memoria de %1$s.",
+  "WebGL support: WebGL 1.0 %1$s, WebGL 2.0 %2$s, animated background using WebGL: %3$s": "Compatibilidad WebGL: WebGL 1.0 %1$s, WebGL 2.0 %2$s, fondo animado usando WebGL: %3$s"
 }
