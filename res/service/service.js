@@ -36,6 +36,10 @@ var localServerStartPromise = null;
 // The publisher limits the payload to SMART_HUB_MAX_TILES, so this map stays bounded.
 var routeMap = Object.create(null);
 
+// Serialize Preview API publications. Keep only the newest waiting payload.
+var previewPublicationInProgress = false;
+var pendingPreviewPublication = null;
+
 function log(message) {
   console.log('[SmartHub Service] ' + message);
 }
@@ -145,6 +149,75 @@ function startLocalServer() {
   return localServerStartPromise;
 }
 
+/**
+ * Completes one publication and advances the queue.
+ * A failed publication does not prevent the newest waiting payload from running.
+ */
+function completePreviewPublication(job, status, succeeded) {
+  if (succeeded) {
+    // Keep serving the previous routes until Samsung accepts the new payload.
+    routeMap = job.nextRouteMap;
+    log('Preview set successfully. Service remains alive to serve HTTP requests.');
+  }
+
+  finish(job.req, status, false, job.requestId);
+  previewPublicationInProgress = false;
+  processNextPreviewPublication();
+}
+
+/**
+ * Runs at most one Samsung Preview API call at a time.
+ */
+function processNextPreviewPublication() {
+  if (previewPublicationInProgress || !pendingPreviewPublication) return;
+
+  var job = pendingPreviewPublication;
+  pendingPreviewPublication = null;
+  previewPublicationInProgress = true;
+
+  var publishPreview = function() {
+    try {
+      webapis.preview.setPreviewData(JSON.stringify(job.previewData), function() {
+        completePreviewPublication(job, 'ok', true);
+      }, function(error) {
+        var message = error && error.message ? error.message : String(error || 'unknown error');
+        log('Preview data setting failed: ' + message);
+        completePreviewPublication(job, 'preview API failed: ' + message, false);
+      });
+    } catch (apiError) {
+      var message = apiError && apiError.message ? apiError.message : String(apiError);
+      log('Preview API threw an exception: ' + message);
+      completePreviewPublication(job, 'preview API exception: ' + message, false);
+    }
+  };
+
+  // Only local artwork requires the HTTP server.
+  if (job.hasLocalImageRoutes) {
+    startLocalServer().then(publishPreview, function(serverError) {
+      var message = serverError && serverError.message ? serverError.message : String(serverError);
+      log('Could not start local HTTP server: ' + message);
+      completePreviewPublication(job, 'HTTP server failed: ' + message, false);
+    });
+  } else {
+    publishPreview();
+  }
+}
+
+/**
+ * Enqueues a publication. If another payload is already waiting, replace it:
+ * Smart Hub only needs the latest state, not obsolete intermediate states.
+ */
+function enqueuePreviewPublication(job) {
+  if (pendingPreviewPublication) {
+    var supersededJob = pendingPreviewPublication;
+    log('Replacing queued Preview request' + (supersededJob.requestId ? ' requestId=' + supersededJob.requestId : '') + ' with a newer request.');
+    finish(supersededJob.req, 'superseded by a newer preview request', false, supersededJob.requestId);
+  }
+
+  pendingPreviewPublication = job;
+  processNextPreviewPublication();
+}
+
 function handleDataInRequest() {
   var req = null;
   var requestId = null;
@@ -203,37 +276,13 @@ function handleDataInRequest() {
       });
     });
 
-    var publishPreview = function() {
-      try {
-        webapis.preview.setPreviewData(JSON.stringify(parsedPreviewData), function() {
-          // Replace the previous route set only after Samsung accepts the new
-          // Preview payload. Failed updates must keep serving the last published URLs.
-          routeMap = nextRouteMap;
-          log('Preview set successfully. Service remains alive to serve HTTP requests.');
-          finish(req, 'ok', false, requestId);
-        }, function(error) {
-          var message = error && error.message ? error.message : String(error || 'unknown error');
-          log('Preview data setting failed: ' + message);
-          finish(req, 'preview API failed: ' + message, true, requestId);
-        });
-      } catch (apiError) {
-        var message = apiError && apiError.message ? apiError.message : String(apiError);
-        log('Preview API threw an exception: ' + message);
-        finish(req, 'preview API exception: ' + message, true, requestId);
-      }
-    };
-
-    // Only local artwork requires the HTTP server. Do not let an unavailable
-    // server prevent an empty payload or remote-image-only payload from publishing.
-    if (hasLocalImageRoutes) {
-      startLocalServer().then(publishPreview, function(serverError) {
-        var message = serverError && serverError.message ? serverError.message : String(serverError);
-        log('Could not start local HTTP server: ' + message);
-        finish(req, 'HTTP server failed: ' + message, true, requestId);
-      });
-    } else {
-      publishPreview();
-    }
+    enqueuePreviewPublication({
+      req: req,
+      requestId: requestId,
+      previewData: parsedPreviewData,
+      nextRouteMap: nextRouteMap,
+      hasLocalImageRoutes: hasLocalImageRoutes
+    });
   } catch (e) {
     log('Error handling AppControl request: ' + e.message);
     finish(req, 'exception: ' + e.message, true, requestId);
