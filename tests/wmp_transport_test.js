@@ -19,12 +19,20 @@ assert.ok(/typedef int \(\*avoc_set_cloud_game_mode_fn\)\(int onoff\)/.test(engi
   engineAvoc.includes('s_set_cloud_game_mode(enabled)') &&
   engineAvoc.includes('ml_avoc_set_cloud_game_mode_with_retry(int on, int max_retries)'),
   'Cloud Game Mode setter must use the confirmed one-argument C ABI and retry wrapper');
+assert.ok(/typedef int \(\*avoc_get_cloud_game_mode_fn\)\(int \*onoff\)/.test(engineAvoc) &&
+  engineAvoc.includes('s_get_cloud_game_mode(&observed_onoff)') &&
+  engineAvoc.includes('phase=%s avoc_get_cloud_game_mode() rc=%d onoff=%d'),
+  'trace-only Cloud Game Mode getter must log its return code and observed state');
 assert.ok(/typedef int \(\*avoc_get_low_input_lag_status_fn\)\(int \*status\)/.test(engineAvoc) &&
   engineAvoc.includes('s_get_low_input_lag_status(&observed_status)') &&
   engineAvoc.includes('Normal (OFF)') &&
   engineAvoc.includes('Low latency') &&
   engineAvoc.includes('Ultra-low latency (FAST)'),
-  'trace-only AVE Low Input Lag getter must log the three documented states');
+  'trace-only AVE Low Input Lag getter must log its return code and three documented states');
+assert.ok(engineAvoc.includes('log_avoc_state(phase)') &&
+  engineAvoc.includes('Read back the firmware state even when the setter reports failure') &&
+  engineAvoc.includes('attempt %d/%d returned rc=%d'),
+  'AVOC traces must record retries and read back both states after every start/stop setter request');
 assert.ok(avocInvestigation.includes('typedef int (*avoc_set_game_mode_fn)(int save_type, int mode);'),
   'AVOC investigation must document the setter as a two-argument C ABI');
 assert.ok(avocInvestigation.includes('typedef int (*avoc_get_game_mode_fn)(int save_type, int *mode);'),
