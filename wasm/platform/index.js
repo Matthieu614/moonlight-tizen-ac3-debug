@@ -2333,7 +2333,13 @@ function regenerateAppImageThumbnails() {
 
       return Promise.all(refreshes).then(function() {
         if (!isCurrent()) return;
-        return Promise.all(window.previewPromises || []).then(function() {
+        var previewPromisesForUpdate = window.previewPromises || [];
+        var previewPromiseCountForUpdate = previewPromisesForUpdate.length;
+        return Promise.all(previewPromisesForUpdate).then(function() {
+          if (window.previewPromises === previewPromisesForUpdate &&
+              previewPromisesForUpdate.length === previewPromiseCountForUpdate) {
+            window.previewPromises = [];
+          }
           if (!isCurrent()) return;
           var previewHost = _previewApps[host.serverUid];
           if (!previewHost || !Array.isArray(previewHost.apps)) return;
@@ -5891,7 +5897,11 @@ function showApps(host, options) {
 
             // Wait for all Smart Hub Preview JPEGs to finish encoding and saving to disk.
             var previewsDone = window.previewPromises || [];
+            var previewPromiseCount = previewsDone.length;
             return Promise.all(previewsDone).then(function(previewResults) {
+              if (window.previewPromises === previewsDone && previewsDone.length === previewPromiseCount) {
+                window.previewPromises = [];
+              }
               if (artworkAbandoned || isOperationCancelled()) return;
               // A failed Preview thumbnail is isolated to its app; it must not
               // abort the main app grid or prevent other thumbnails from being saved.
@@ -11990,7 +12000,7 @@ function updatePreviewData() {
       var apps = entry.apps.filter(function(app) {
         if (!app || !app.imageUri || !app.txtPath) return false;
         var filename = getSmartHubPreviewFileName(serverUid, app.id);
-        return window.previewImageStatus && window.previewImageStatus[filename] === true;
+        return typeof getPreviewImageStatus === 'function' && getPreviewImageStatus(filename) === true;
       }).slice(0, SMART_HUB_MAX_TILES - totalTiles);
       var tiles = apps.map(function(app, index) {
         var tile = {
