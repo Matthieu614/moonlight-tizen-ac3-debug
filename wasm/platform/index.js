@@ -6581,6 +6581,44 @@ var streamTransitionLastFrameTime = 0;
 var streamTransitionFrameMetrics = null;
 var streamTransitionLongTaskObserver = null;
 
+function recordStreamTransitionLongTask(entry) {
+  var metrics = streamTransitionFrameMetrics;
+  if (!metrics || !entry) return;
+
+  metrics.longTaskCount++;
+  if (entry.duration > metrics.maxLongTaskDuration) {
+    metrics.maxLongTaskDuration = entry.duration;
+  }
+
+  // Keep a small bounded sample of the longest tasks. Long-task attribution
+  // is browser-dependent, but when available it can identify the responsible
+  // browsing context (for example, an iframe) rather than merely the delay.
+  var attributionText = '';
+  if (entry.attribution && entry.attribution.length) {
+    for (var i = 0; i < entry.attribution.length; i++) {
+      var attribution = entry.attribution[i];
+      var fields = [];
+      if (attribution.name) fields.push('name=' + attribution.name);
+      if (attribution.containerType) fields.push('containerType=' + attribution.containerType);
+      if (attribution.containerName) fields.push('containerName=' + attribution.containerName);
+      if (attribution.containerId) fields.push('containerId=' + attribution.containerId);
+      if (attribution.containerSrc) fields.push('containerSrc=' + attribution.containerSrc);
+      if (fields.length) attributionText += (attributionText ? ';' : '') + fields.join(',');
+    }
+  }
+
+  var detail = {
+    startOffset: Math.max(0, entry.startTime - metrics.startedAt),
+    duration: entry.duration,
+    name: entry.name || 'unknown',
+    attribution: attributionText || 'unavailable'
+  };
+  var details = metrics.longTaskDetails;
+  details.push(detail);
+  details.sort(function(left, right) { return right.duration - left.duration; });
+  if (details.length > 12) details.length = 12;
+}
+
 function startStreamTransitionFrameMetrics() {
   if (!DEBUG_MODE || typeof performance === 'undefined' || typeof performance.now !== 'function') {
     streamTransitionFrameMetrics = null;
@@ -6597,6 +6635,7 @@ function startStreamTransitionFrameMetrics() {
     framesOver40Ms: 0,
     longTaskCount: 0,
     maxLongTaskDuration: 0,
+    longTaskDetails: [],
     longTaskObserverSupported: false
   };
 
@@ -6606,11 +6645,7 @@ function startStreamTransitionFrameMetrics() {
         if (!streamTransitionFrameMetrics) return;
         var entries = list.getEntries();
         for (var i = 0; i < entries.length; i++) {
-          var duration = entries[i].duration;
-          streamTransitionFrameMetrics.longTaskCount++;
-          if (duration > streamTransitionFrameMetrics.maxLongTaskDuration) {
-            streamTransitionFrameMetrics.maxLongTaskDuration = duration;
-          }
+          recordStreamTransitionLongTask(entries[i]);
         }
       });
       streamTransitionLongTaskObserver.observe({ entryTypes: ['longtask'] });
@@ -6645,13 +6680,7 @@ function stopStreamTransitionFrameMetrics() {
     // run yet, so the final report does not lose the last long tasks.
     var pendingEntries = streamTransitionLongTaskObserver.takeRecords();
     for (var i = 0; i < pendingEntries.length; i++) {
-      var pendingDuration = pendingEntries[i].duration;
-      if (metrics) {
-        metrics.longTaskCount++;
-        if (pendingDuration > metrics.maxLongTaskDuration) {
-          metrics.maxLongTaskDuration = pendingDuration;
-        }
-      }
+      recordStreamTransitionLongTask(pendingEntries[i]);
     }
     streamTransitionLongTaskObserver.disconnect();
     streamTransitionLongTaskObserver = null;
@@ -6679,6 +6708,17 @@ function stopStreamTransitionFrameMetrics() {
     ' longTasksOver50Ms=' + metrics.longTaskCount +
     ' maxLongTaskDurationMs=' + Number(metrics.maxLongTaskDuration.toFixed(2))
   );
+
+  for (var detailIndex = 0; detailIndex < metrics.longTaskDetails.length; detailIndex++) {
+    var task = metrics.longTaskDetails[detailIndex];
+    console.info(
+      '[stream-transition-longtask] ' +
+      'startOffsetMs=' + Number(task.startOffset.toFixed(2)) +
+      ' durationMs=' + Number(task.duration.toFixed(2)) +
+      ' name=' + task.name +
+      ' attribution=' + task.attribution
+    );
+  }
 }
 
 var streamTransitionVisible = false;
