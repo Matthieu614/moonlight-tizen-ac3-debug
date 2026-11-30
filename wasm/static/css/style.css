@@ -2401,9 +2401,9 @@ body[data-color-theme="black-orange"] #background-layer {
     position: absolute;
     z-index: 0;
     top: -15px;
-    right: -50px;
-    bottom: -20px;
-    left: -50px;
+    right: -12px;
+    bottom: -12px;
+    left: -12px;
     display: block;
     margin: 0;
     overflow: hidden;
@@ -2413,13 +2413,13 @@ body[data-color-theme="black-orange"] #background-layer {
 }
 
 /* Waves occupy the same lower-quarter band as on the main screen. The
-   negative horizontal offsets cancel the information button's 50px padding
+   negative horizontal offsets cancel the information button's 12px padding
    so the animation reaches both side edges. */
 #systemInfoWebGLPreview[data-preview-preset="waves"] {
     top: auto;
-    right: -50px;
+    right: -12px;
     bottom: 0;
-    left: -50px;
+    left: -12px;
     height: 25%;
 }
 #systemInfoWebGLPreview .ambient-wave-webgl {
@@ -2439,7 +2439,7 @@ body[data-color-theme="black-orange"] #background-layer {
     width: 100%;
     height: auto;
     min-height: 0;
-    padding: 15px 50px;
+    padding: 12px;
     border-radius: 8px;
     font-size: 1.45rem;
     letter-spacing: 0.5px;
