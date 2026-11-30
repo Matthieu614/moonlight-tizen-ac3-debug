@@ -3256,6 +3256,9 @@ if (document.body) {
     push: Stack.push,
     change: Stack.change,
     pop: Stack.pop,
+    // Expose the active stack entry so recovery can distinguish a normal Apps
+    // session from a direct Smart Hub launch that still has Hosts on the stack.
+    isActive: (view) => Stack.get() === view,
     start: State.start,
     stop: State.stop,
   };
