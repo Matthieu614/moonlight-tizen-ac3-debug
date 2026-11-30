@@ -340,9 +340,15 @@
             renderer.canvas.height = 0;
             renderer.canvas.parentNode.removeChild(renderer.canvas);
           }
+          canvas.width = FRAME_WIDTH;
+          canvas.height = FRAME_HEIGHT;
+          context.lineCap = 'round';
+          context.lineJoin = 'round';
           canvas.style.visibility = '';
         }, false);
         stage.appendChild(glCanvas);
+        canvas.width = 0;
+        canvas.height = 0;
         canvas.style.visibility = 'hidden';
 
         splashWebGL = {
