@@ -93,6 +93,12 @@
     context.textAlign = 'center';
     context.textBaseline = 'middle';
     context.font = 'normal 400 190px "Material Symbols Outlined"';
+    if ('textRendering' in context) context.textRendering = 'optimizeLegibility';
+    if (context.measureText('stadia_controller').width > 380) {
+      glyph.width = 0;
+      glyph.height = 0;
+      return false;
+    }
     context.fillText('stadia_controller', 128, 128, 236);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     texture = gl.createTexture();
@@ -326,6 +332,8 @@
     // literal string "stadia_controller" inside the texture.
     document.fonts.load('normal 400 190px "Material Symbols Outlined"', 'stadia_controller')
       .then(function(loadedFaces) {
+        return document.fonts.ready.then(function() { return loadedFaces; });
+      }).then(function(loadedFaces) {
         if (requestId !== startRequestId || !pendingStart) return;
         pendingStart = false;
 
