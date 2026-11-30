@@ -4668,10 +4668,10 @@ function navigateSettingsView(view, allowAboutDiagnostics) {
 
 // Handle category selection, display appropriate options, and navigate to the provided settings pane
 function handleSettingsView(category, sourceEvent) {
-  // Ignore synthetic startup/navigation events for the About diagnostics view.
-  // A trusted click (including a remote-control activation) is required.
-  var allowAboutDiagnostics = category !== 'aboutSettings' ||
-    !!(sourceEvent && sourceEvent.isTrusted === true);
+  // About diagnostics are permitted only when the About category handler is
+  // actually activated. Remote-control navigation may synthesize the click,
+  // so require the handler's event object rather than event.isTrusted.
+  var allowAboutDiagnostics = category !== 'aboutSettings' || !!sourceEvent;
   // Remember the selected category and restore full opacity for option navigation.
   lastSettingsCategory = category;
   const settingsPane = document.getElementById('settings-right-pane');
