@@ -483,11 +483,13 @@ function revealPerformanceStatsOverlayWhenReady() {
   if (!performanceStatsPendingFirstReveal || performanceStatsStreamTerminated ||
       !performanceStatsInitialSnapshotReady) return;
 
-  // The normal path waits for the transition layer. The bounded fallback must
-  // never remain blocked by a transition or readiness condition that did not arrive.
+  // A new stream explicitly marks its transition as pending before startup.
+  // Do not infer completion from CSS display: the authoritative flag is set only
+  // by the transition's afterHidden callback, once its fade-out has completed.
+  if (window._streamTransitionHiddenForSession === false) return;
+
+  // Retain a DOM fallback for launch paths that do not publish a session flag.
   var transitionLayer = document.getElementById('stream-transition-layer');
-  // The readiness timeout may force missing statistics data, but it must never
-  // reveal the overlay over the startup transition layer.
   if (transitionLayer && window.getComputedStyle(transitionLayer).display !== 'none') {
     if (performanceStatsRevealTimer === null) {
       performanceStatsRevealTimer = window.setTimeout(function() {
@@ -530,6 +532,12 @@ function revealPerformanceStatsOverlayWhenReady() {
   performanceStatsOverlayVisible = true;
   overlay.style.visibility = 'visible';
   fadeInUiElement(overlay, 'inline-block');
+}
+
+// Called by index.js only after hideStreamTransitionBackground has completed
+// its fade-out and released the transition layer.
+function onPerformanceStatsStreamTransitionHidden() {
+  revealPerformanceStatsOverlayWhenReady();
 }
 
 function schedulePerformanceStatsFirstRevealTimeout() {
