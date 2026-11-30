@@ -698,6 +698,7 @@ function resumeBackgroundUiResources() {
 function handleAppVisibilityChange() {
   if (document.hidden) {
     appVisibilitySuspended = true;
+    streamTransitionLastFrameTime = 0;
     var transition = document.getElementById('stream-transition-layer');
     resumeHostPollingAfterVisibility = !isInGame && isMainUiLayerActive() &&
       transition && getComputedStyle(transition).display === 'none';
@@ -6572,6 +6573,7 @@ var streamTransitionGlData = null;
 var streamTransitionRenderer = 'none';
 var streamTransitionStars = [];
 var streamTransitionAnimationFrame = null;
+var streamTransitionLastFrameTime = 0;
 
 // Debug-only frame-pacing telemetry for diagnosing transition stutter during
 // connection negotiation and media-track registration. Counters are scalar;
@@ -6678,7 +6680,9 @@ var streamTransitionHideLayerTimeout = null;
 var streamTransitionStatusTimeout = null;
 var STREAM_TRANSITION_STAR_COUNT = 2000;
 var STREAM_TRANSITION_MAX_DEPTH = 1500;
-var STREAM_TRANSITION_SPEED = 5;
+var STREAM_TRANSITION_SPEED = 2.5;
+var STREAM_TRANSITION_FRAME_INTERVAL_MS = 1000 / 60;
+var STREAM_TRANSITION_MAX_FRAME_SCALE = 2;
 
 function createStreamTransitionBackground() {
   return document.getElementById('stream-transition-frame');
@@ -6872,6 +6876,7 @@ function handleStreamTransitionWebGLContextLost(event) {
   if (event && typeof event.preventDefault === 'function') event.preventDefault();
   if (streamTransitionRenderer !== 'webgl2') return;
 
+  streamTransitionLastFrameTime = 0;
   if (streamTransitionAnimationFrame !== null) {
     window.cancelAnimationFrame(streamTransitionAnimationFrame);
     streamTransitionAnimationFrame = null;
@@ -6931,8 +6936,9 @@ function renderStreamTransitionWebGL() {
   gl.drawArrays(gl.POINTS, 0, STREAM_TRANSITION_STAR_COUNT);
 }
 
-function animateStreamTransitionBackground() {
+function animateStreamTransitionBackground(timestamp) {
   if (document.hidden) {
+    streamTransitionLastFrameTime = 0;
     streamTransitionAnimationFrame = null;
     return;
   }
@@ -6943,6 +6949,16 @@ function animateStreamTransitionBackground() {
   }
 
   recordStreamTransitionFrame();
+
+  var frameTime = typeof timestamp === 'number'
+    ? timestamp
+    : (typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? performance.now() : Date.now());
+  var frameScale = streamTransitionLastFrameTime > 0
+    ? Math.min(STREAM_TRANSITION_MAX_FRAME_SCALE,
+      Math.max(0, (frameTime - streamTransitionLastFrameTime) / STREAM_TRANSITION_FRAME_INTERVAL_MS))
+    : 1;
+  streamTransitionLastFrameTime = frameTime;
 
   var canvas = streamTransitionCanvas;
   var ctx = streamTransitionContext;
@@ -6958,7 +6974,7 @@ function animateStreamTransitionBackground() {
 
   for (var i = 0; i < streamTransitionStars.length; i++) {
     var star = streamTransitionStars[i];
-    star.z -= STREAM_TRANSITION_SPEED * (2 - star.z / STREAM_TRANSITION_MAX_DEPTH);
+    star.z -= STREAM_TRANSITION_SPEED * frameScale * (2 - star.z / STREAM_TRANSITION_MAX_DEPTH);
     if (star.z <= 1) resetStreamTransitionStar(star, false);
 
     if (useWebGL) {
@@ -7299,6 +7315,7 @@ function showStreamTransitionBackground(onVisible, showStatusImmediately) {
   canvas.width = Math.max(1, window.innerWidth);
   canvas.height = Math.max(1, window.innerHeight);
   streamTransitionVisible = true;
+  streamTransitionLastFrameTime = 0;
   startStreamTransitionFrameMetrics();
   var rendererReady = initializeStreamTransitionRenderer(canvas);
 
