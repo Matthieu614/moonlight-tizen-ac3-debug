@@ -714,6 +714,8 @@ function handleAppVisibilityChange() {
     // app is off-screen. The transition state itself remains intact for resume.
     if (streamTransitionCanvas) {
       streamTransitionStars = [];
+      releaseStreamTransitionWebGL();
+      streamTransitionRenderer = 'none';
       streamTransitionCanvas.width = 1;
       streamTransitionCanvas.height = 1;
       streamTransitionCanvas = null;
@@ -731,11 +733,9 @@ function handleAppVisibilityChange() {
   if (streamTransitionVisible && streamTransitionAnimationFrame === null) {
     var transitionCanvas = createStreamTransitionBackground();
     if (transitionCanvas) {
-      streamTransitionCanvas = transitionCanvas;
-      streamTransitionCanvas.width = Math.max(1, window.innerWidth);
-      streamTransitionCanvas.height = Math.max(1, window.innerHeight);
-      streamTransitionContext = streamTransitionCanvas.getContext('2d');
-      if (streamTransitionContext && streamTransitionBackgroundEnabled) {
+      transitionCanvas.width = Math.max(1, window.innerWidth);
+      transitionCanvas.height = Math.max(1, window.innerHeight);
+      if (initializeStreamTransitionRenderer(transitionCanvas) && streamTransitionBackgroundEnabled) {
         initializeStreamTransitionStars();
         animateStreamTransitionBackground();
       }
@@ -6474,6 +6474,14 @@ function quitAppDialog() {
 // continuously running animation is kept alive while the transition is hidden.
 var streamTransitionCanvas = null;
 var streamTransitionContext = null;
+var streamTransitionGl = null;
+var streamTransitionGlProgram = null;
+var streamTransitionGlBuffer = null;
+var streamTransitionGlPositionAttribute = -1;
+var streamTransitionGlResolutionUniform = null;
+var streamTransitionGlDepthUniform = null;
+var streamTransitionGlData = null;
+var streamTransitionRenderer = 'none';
 var streamTransitionStars = [];
 var streamTransitionAnimationFrame = null;
 var streamTransitionVisible = false;
@@ -6511,6 +6519,181 @@ function resetStreamTransitionStar(star, randomDepth) {
   star.size = (1 - distance / (width / 2)) * 0.1 + 0.5;
 }
 
+function replaceStreamTransitionCanvas(canvas) {
+  if (!canvas || !canvas.parentNode) return null;
+  var replacement = canvas.cloneNode(false);
+  replacement.width = canvas.width;
+  replacement.height = canvas.height;
+  canvas.parentNode.replaceChild(replacement, canvas);
+  streamTransitionCanvas = replacement;
+  return replacement;
+}
+
+function releaseStreamTransitionWebGL() {
+  if (streamTransitionGl) {
+    try {
+      if (streamTransitionGlBuffer) streamTransitionGl.deleteBuffer(streamTransitionGlBuffer);
+      if (streamTransitionGlProgram) streamTransitionGl.deleteProgram(streamTransitionGlProgram);
+    } catch (error) {
+      console.warn('%c[index.js, releaseStreamTransitionWebGL]', 'color: gray;', 'Could not release WebGL resources:', error);
+    }
+  }
+  streamTransitionGl = null;
+  streamTransitionGlProgram = null;
+  streamTransitionGlBuffer = null;
+  streamTransitionGlPositionAttribute = -1;
+  streamTransitionGlResolutionUniform = null;
+  streamTransitionGlDepthUniform = null;
+  streamTransitionGlData = null;
+}
+
+function compileStreamTransitionShader(gl, type, source) {
+  var shader = gl.createShader(type);
+  if (!shader) return null;
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    console.warn('%c[index.js, compileStreamTransitionShader]', 'color: gray;', 'WebGL shader compilation failed:', gl.getShaderInfoLog(shader));
+    gl.deleteShader(shader);
+    return null;
+  }
+  return shader;
+}
+
+function createStreamTransitionWebGLProgram(gl) {
+  var vertexShader = compileStreamTransitionShader(gl, gl.VERTEX_SHADER,
+    'attribute vec4 a_star;\n' +
+    'uniform vec2 u_resolution;\n' +
+    'uniform float u_maxDepth;\n' +
+    'void main() {\n' +
+    '  float depth = max(a_star.z, 1.0);\n' +
+    '  float x = (a_star.x / depth) * u_resolution.x * 0.5 + u_resolution.x * 0.5;\n' +
+    '  float y = (a_star.y / depth) * u_resolution.y * 0.5 + u_resolution.y * 0.5;\n' +
+    '  float radius = (1.0 - depth / u_maxDepth) * a_star.w * 3.0;\n' +
+    '  if (radius <= 0.1 || x < -radius || x > u_resolution.x + radius || y < -radius || y > u_resolution.y + radius) {\n' +
+    '    gl_Position = vec4(2.0, 2.0, 0.0, 1.0);\n' +
+    '    gl_PointSize = 1.0;\n' +
+    '  } else {\n' +
+    '    gl_Position = vec4(x / u_resolution.x * 2.0 - 1.0, 1.0 - y / u_resolution.y * 2.0, 0.0, 1.0);\n' +
+    '    gl_PointSize = max(1.0, radius * 2.0);\n' +
+    '  }\n' +
+    '}');
+  if (!vertexShader) return null;
+
+  var fragmentShader = compileStreamTransitionShader(gl, gl.FRAGMENT_SHADER,
+    'precision mediump float;\n' +
+    'void main() {\n' +
+    '  float distanceFromCenter = length(gl_PointCoord - vec2(0.5));\n' +
+    '  float alpha = 1.0 - smoothstep(0.43, 0.5, distanceFromCenter);\n' +
+    '  gl_FragColor = vec4(1.0, 1.0, 1.0, alpha);\n' +
+    '}');
+  if (!fragmentShader) {
+    gl.deleteShader(vertexShader);
+    return null;
+  }
+
+  var program = gl.createProgram();
+  if (!program) {
+    gl.deleteShader(vertexShader);
+    gl.deleteShader(fragmentShader);
+    return null;
+  }
+  gl.attachShader(program, vertexShader);
+  gl.attachShader(program, fragmentShader);
+  gl.linkProgram(program);
+  gl.deleteShader(vertexShader);
+  gl.deleteShader(fragmentShader);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    console.warn('%c[index.js, createStreamTransitionWebGLProgram]', 'color: gray;', 'WebGL program linking failed:', gl.getProgramInfoLog(program));
+    gl.deleteProgram(program);
+    return null;
+  }
+  return program;
+}
+
+function initializeStreamTransitionRenderer(canvas) {
+  streamTransitionCanvas = canvas;
+  streamTransitionContext = null;
+  streamTransitionRenderer = 'none';
+  releaseStreamTransitionWebGL();
+
+  var gl = null;
+  try {
+    var attributes = {
+      alpha: false,
+      antialias: true,
+      depth: false,
+      stencil: false,
+      preserveDrawingBuffer: false
+    };
+    gl = canvas.getContext('webgl', attributes) ||
+      canvas.getContext('experimental-webgl', attributes);
+  } catch (error) {
+    console.warn('%c[index.js, initializeStreamTransitionRenderer]', 'color: gray;', 'WebGL initialization is unavailable:', error);
+  }
+
+  if (gl) {
+    var program = createStreamTransitionWebGLProgram(gl);
+    var buffer = program ? gl.createBuffer() : null;
+    var positionAttribute = program ? gl.getAttribLocation(program, 'a_star') : -1;
+    var resolutionUniform = program ? gl.getUniformLocation(program, 'u_resolution') : null;
+    var depthUniform = program ? gl.getUniformLocation(program, 'u_maxDepth') : null;
+    if (program && buffer && positionAttribute >= 0 && resolutionUniform !== null && depthUniform !== null) {
+      streamTransitionGl = gl;
+      streamTransitionGlProgram = program;
+      streamTransitionGlBuffer = buffer;
+      streamTransitionGlPositionAttribute = positionAttribute;
+      streamTransitionGlResolutionUniform = resolutionUniform;
+      streamTransitionGlDepthUniform = depthUniform;
+      streamTransitionRenderer = 'webgl';
+      gl.clearColor(0, 0, 0, 1);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      canvas.removeEventListener('webglcontextlost', handleStreamTransitionWebGLContextLost, false);
+      canvas.addEventListener('webglcontextlost', handleStreamTransitionWebGLContextLost, false);
+      return true;
+    }
+    if (program) gl.deleteProgram(program);
+    if (buffer) gl.deleteBuffer(buffer);
+
+    // A canvas that has created a WebGL context cannot later acquire a 2D
+    // context. Replace it before activating the Canvas 2D fallback.
+    canvas = replaceStreamTransitionCanvas(canvas);
+    if (!canvas) return false;
+  }
+
+  try {
+    streamTransitionContext = canvas.getContext('2d');
+  } catch (error) {
+    streamTransitionContext = null;
+  }
+  streamTransitionRenderer = streamTransitionContext ? 'canvas2d' : 'none';
+  if (!streamTransitionContext) {
+    console.warn('%c[index.js, initializeStreamTransitionRenderer]', 'color: gray;', 'Neither WebGL nor Canvas 2D could initialize the transition starfield.');
+  }
+  return !!streamTransitionContext;
+}
+
+function handleStreamTransitionWebGLContextLost(event) {
+  if (event && typeof event.preventDefault === 'function') event.preventDefault();
+  if (streamTransitionRenderer !== 'webgl') return;
+
+  if (streamTransitionAnimationFrame !== null) {
+    window.cancelAnimationFrame(streamTransitionAnimationFrame);
+    streamTransitionAnimationFrame = null;
+  }
+  var fallbackCanvas = replaceStreamTransitionCanvas(streamTransitionCanvas);
+  releaseStreamTransitionWebGL();
+  streamTransitionRenderer = 'none';
+  streamTransitionContext = fallbackCanvas ? fallbackCanvas.getContext('2d') : null;
+  if (streamTransitionContext) {
+    streamTransitionRenderer = 'canvas2d';
+    if (streamTransitionVisible && !document.hidden) animateStreamTransitionBackground();
+  } else {
+    console.warn('%c[index.js, handleStreamTransitionWebGLContextLost]', 'color: red;', 'WebGL was lost and the Canvas 2D fallback could not be initialized.');
+  }
+}
+
 function initializeStreamTransitionStars() {
   streamTransitionStars = [];
   if (!streamTransitionCanvas || streamTransitionCanvas.width <= 0) return;
@@ -6519,6 +6702,14 @@ function initializeStreamTransitionStars() {
     var star = {};
     resetStreamTransitionStar(star, true);
     streamTransitionStars.push(star);
+  }
+  streamTransitionGlData = streamTransitionRenderer === 'webgl'
+    ? new Float32Array(STREAM_TRANSITION_STAR_COUNT * 4)
+    : null;
+  if (streamTransitionGl) {
+    streamTransitionGl.bindBuffer(streamTransitionGl.ARRAY_BUFFER, streamTransitionGlBuffer);
+    streamTransitionGl.bufferData(streamTransitionGl.ARRAY_BUFFER,
+      STREAM_TRANSITION_STAR_COUNT * 4 * Float32Array.BYTES_PER_ELEMENT, streamTransitionGl.DYNAMIC_DRAW);
   }
 }
 
@@ -6530,12 +6721,29 @@ function resizeStreamTransitionBackground() {
   initializeStreamTransitionStars();
 }
 
+function renderStreamTransitionWebGL() {
+  var gl = streamTransitionGl;
+  if (!gl || !streamTransitionGlData) return;
+  var canvas = streamTransitionCanvas;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.useProgram(streamTransitionGlProgram);
+  gl.bindBuffer(gl.ARRAY_BUFFER, streamTransitionGlBuffer);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, streamTransitionGlData);
+  gl.enableVertexAttribArray(streamTransitionGlPositionAttribute);
+  gl.vertexAttribPointer(streamTransitionGlPositionAttribute, 4, gl.FLOAT, false, 16, 0);
+  gl.uniform2f(streamTransitionGlResolutionUniform, canvas.width, canvas.height);
+  gl.uniform1f(streamTransitionGlDepthUniform, STREAM_TRANSITION_MAX_DEPTH);
+  gl.drawArrays(gl.POINTS, 0, STREAM_TRANSITION_STAR_COUNT);
+}
+
 function animateStreamTransitionBackground() {
   if (document.hidden) {
     streamTransitionAnimationFrame = null;
     return;
   }
-  if (!streamTransitionVisible || !streamTransitionCanvas || !streamTransitionContext) {
+  if (!streamTransitionVisible || !streamTransitionCanvas ||
+      (streamTransitionRenderer !== 'webgl' && !streamTransitionContext)) {
     streamTransitionAnimationFrame = null;
     return;
   }
@@ -6544,29 +6752,44 @@ function animateStreamTransitionBackground() {
   var ctx = streamTransitionContext;
   var width = canvas.width;
   var height = canvas.height;
+  var useWebGL = streamTransitionRenderer === 'webgl';
 
-  ctx.fillStyle = '#000';
-  ctx.fillRect(0, 0, width, height);
-  ctx.beginPath();
+  if (!useWebGL) {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, width, height);
+    ctx.beginPath();
+  }
 
   for (var i = 0; i < streamTransitionStars.length; i++) {
     var star = streamTransitionStars[i];
     star.z -= STREAM_TRANSITION_SPEED * (2 - star.z / STREAM_TRANSITION_MAX_DEPTH);
     if (star.z <= 1) resetStreamTransitionStar(star, false);
 
-    var x = ((star.x / star.z) * width) / 2 + width / 2;
-    var y = ((star.y / star.z) * height) / 2 + height / 2;
-    var radius = (1 - star.z / STREAM_TRANSITION_MAX_DEPTH) * star.size * 3;
+    if (useWebGL) {
+      var offset = i * 4;
+      streamTransitionGlData[offset] = star.x;
+      streamTransitionGlData[offset + 1] = star.y;
+      streamTransitionGlData[offset + 2] = star.z;
+      streamTransitionGlData[offset + 3] = star.size;
+    } else {
+      var x = ((star.x / star.z) * width) / 2 + width / 2;
+      var y = ((star.y / star.z) * height) / 2 + height / 2;
+      var radius = (1 - star.z / STREAM_TRANSITION_MAX_DEPTH) * star.size * 3;
 
-    if (radius > 0.1 && x > -radius && x < width + radius && y > -radius && y < height + radius) {
-      // Append all stars to one path to minimize canvas draw calls on TV hardware.
-      ctx.moveTo(x + radius, y);
-      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      if (radius > 0.1 && x > -radius && x < width + radius && y > -radius && y < height + radius) {
+        // Append all stars to one path to minimize canvas draw calls on TV hardware.
+        ctx.moveTo(x + radius, y);
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+      }
     }
   }
 
-  ctx.fillStyle = '#fff';
-  ctx.fill();
+  if (useWebGL) {
+    renderStreamTransitionWebGL();
+  } else {
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+  }
 
   if (streamTransitionFirstFrameCallback) {
     var callback = streamTransitionFirstFrameCallback;
@@ -6862,21 +7085,23 @@ function showStreamTransitionBackground(onVisible, showStatusImmediately) {
   // The direct Smart Hub launch marks the transition as active as soon as its
   // launch route is recognized. That does not mean this canvas has been prepared:
   // initialize it once here unless the existing canvas/context are already ready.
-  if (streamTransitionVisible && streamTransitionCanvas === canvas && streamTransitionContext) {
+  if (streamTransitionVisible && streamTransitionCanvas === canvas &&
+      (streamTransitionRenderer === 'webgl' || streamTransitionContext)) {
     revealTransitionContent();
     return;
   }
 
-  streamTransitionCanvas = canvas;
-  streamTransitionCanvas.width = Math.max(1, window.innerWidth);
-  streamTransitionCanvas.height = Math.max(1, window.innerHeight);
-  streamTransitionContext = streamTransitionCanvas.getContext('2d');
+  canvas.width = Math.max(1, window.innerWidth);
+  canvas.height = Math.max(1, window.innerHeight);
   streamTransitionVisible = true;
+  var rendererReady = initializeStreamTransitionRenderer(canvas);
 
   // The opt-out keeps the transition layer but leaves its CSS background solid black.
   if (!streamTransitionBackgroundEnabled) {
     if (streamTransitionContext) {
       streamTransitionContext.clearRect(0, 0, streamTransitionCanvas.width, streamTransitionCanvas.height);
+    } else if (streamTransitionGl) {
+      streamTransitionGl.clear(streamTransitionGl.COLOR_BUFFER_BIT);
     }
     streamTransitionRevealTimeout = window.setTimeout(revealTransitionContent, 16);
     return;
@@ -6890,7 +7115,7 @@ function showStreamTransitionBackground(onVisible, showStatusImmediately) {
     streamTransitionRevealTimeout = window.setTimeout(revealTransitionContent, 16);
   };
 
-  if (!streamTransitionContext) {
+  if (!rendererReady) {
     streamTransitionFirstFrameCallback = null;
     revealTransitionContent();
     return;
@@ -6930,7 +7155,13 @@ function hideStreamTransitionBackground(afterHidden) {
       }
       streamTransitionFirstFrameCallback = null;
       streamTransitionStars = [];
+      releaseStreamTransitionWebGL();
+      streamTransitionRenderer = 'none';
       streamTransitionContext = null;
+      if (streamTransitionCanvas) {
+        streamTransitionCanvas.width = 1;
+        streamTransitionCanvas.height = 1;
+      }
       streamTransitionCanvas = null;
       streamTransitionTeardownTimeout = null;
       var completedCallbacks = streamTransitionAfterHiddenCallbacks.splice(0);
