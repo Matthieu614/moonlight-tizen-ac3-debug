@@ -9,6 +9,39 @@ Evidence is stated explicitly:
 
 Do not infer argument types, accepted values, return-code meanings, availability, or behavior from names alone.
 
+## AVOC name and daemon service
+
+The target TV's systemd unit file `avocd-launcher.service` identifies AVOC as **AvoutputControl**. The retrieved unit file contains:
+
+```ini
+[Unit]
+Description=AvoutputControl-launcher service
+DefaultDependencies=no
+
+[Service]
+Type=simple
+Environment=LD_USE_LOAD_BIAS=1
+ExecStart=/usr/bin/avocd
+Restart=always
+RestartSec=2
+NotifyAccess=all
+```
+
+This establishes the following facts about the target system:
+
+- The service description expands AVOC to **AvoutputControl**.
+- The launcher starts the daemon executable at `/usr/bin/avocd`.
+- The service is configured as `Type=simple`.
+- The daemon process is configured to be restarted whenever it exits, with a two-second delay before restart (`Restart=always`, `RestartSec=2`).
+- The service sets `LD_USE_LOAD_BIAS=1` in the daemon's environment.
+- `DefaultDependencies=no` and `NotifyAccess=all` are also present in the unit.
+
+**Important distinction:** `RestartSec=2` is systemd's delay before restarting the `avocd` process after it exits. It is not evidence of a two-second delay or retry policy for individual AVOC API calls, nor does it explain the meaning of an AVOC return code such as `-2`.
+
+The unit file names `/usr/bin/avocd` as the executable, but does not describe the daemon's internal implementation, its D-Bus methods, or the semantics of its return codes. Those require examination of the daemon binary and/or the relevant service implementation.
+
+A separate `avocd.service` path was present in the extracted systemd unit whitelist, but an attempt to retrieve that file from the TV using `sdb pull` failed with an `unknown reason` error. Its contents and relationship to `avocd-launcher.service` therefore remain unverified. Do not infer its configuration from the launcher unit alone.
+
 ## Public AVOC C API register interpretation rule
 
 For the public AVOC C function signatures being reconstructed for use by Moonlight, apply this project-specific register mapping to **every AVOC function**:
