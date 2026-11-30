@@ -2,6 +2,7 @@
 #define __DISPATCHER_LIB_HPP
 
 #include <condition_variable>
+#include <cstddef>
 #include <functional>
 #include <mutex>
 #include <queue>
@@ -139,7 +140,7 @@ class Dispatcher {
   }
 
   template<class Callable, typename... Ts>
-  void post_job(Callable&& fn, bool end, Ts... ts) {
+  bool post_job(Callable&& fn, bool end, Ts... ts) {
     Entry entry;
     int* err = &errno;
     entry.func = [=]() {
