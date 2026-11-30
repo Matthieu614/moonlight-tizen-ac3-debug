@@ -235,7 +235,7 @@ var pendingNormalSmartHubLaunch = null;
 var pendingNormalSmartHubLaunchTimeout = null;
 var SMART_HUB_NORMAL_STARTUP_WAIT_TIMEOUT = 30000;
 var lastObservedNormalSmartHubPayload = null;
-var normalSmartHubLaunchInProgress = false;
+var normalStreamStartupInProgress = false;
 var isSubnetScanFinished = false; // Indicates if the initial subnet scan has completed
 var subnetScannerLoadPromise = null;
 
@@ -454,7 +454,7 @@ function streamStartupTimeoutFailure(stage, customMessage) {
   window._streamStartupFailureHandled = true;
   console.error('%c[index.js, streamStartupTimeoutFailure]', 'color: red;', message);
 
-  normalSmartHubLaunchInProgress = false;
+  normalStreamStartupInProgress = false;
   if (!isInGame) {
     shutdownAmbilightForStreamIfEnabled('stream startup timeout');
   }
@@ -514,7 +514,7 @@ function streamStartupTimeoutFailure(stage, customMessage) {
 // Non-timeout host launch failures follow the same transition -> UI -> error-dialog
 // sequence, while retaining the host API status code and its original message.
 function streamStartupApiFailure(host, message, errorCode, apiMessage) {
-  if (!_directSmartHubLaunch) normalSmartHubLaunchInProgress = false;
+  if (!_directSmartHubLaunch) normalStreamStartupInProgress = false;
   if (streamStartupFailureHandled) return;
   // Direct Smart Hub failures must not enter the normal Apps/Hosts recovery UI.
   if (_directSmartHubLaunch) {
@@ -7598,7 +7598,7 @@ function restoreEmssVideoFocus() {
 function handleNormalStreamVideoReady() {
   if (window._directSmartHubLaunch || !isInGame || window._normalStreamVideoReady) return;
 
-  normalSmartHubLaunchInProgress = false;
+  normalStreamStartupInProgress = false;
   if (window._activeStreamingEngine !== 'ESPLUSPLAYER') clearStreamStartupWatchdog();
   window._normalStreamVideoReady = true;
   $('body, .mdl-layout__container, .mdl-layout, .mdl-layout__content, main, #main-content, #listener').css({
@@ -7782,6 +7782,9 @@ function startGame(host, appID) {
     if (_directSmartHubLaunch) directSmartHubLaunchFailure(t('The selected host is no longer available on Moonlight.'));
     return;
   }
+  // Cover the complete normal startup lifecycle, including host refresh and the
+  // visible transition before isInGame becomes true.
+  if (!_directSmartHubLaunch) normalStreamStartupInProgress = true;
   localStorage.setItem('lastOpenedApp_' + host.serverUid, appID);
 
   if (_directSmartHubLaunch) {
@@ -7857,7 +7860,7 @@ function startGame(host, appID) {
             fadeOutUiElement(quitAppOverlay);
             closeUiDialog(quitAppDialog);
             isDialogOpen = false;
-            normalSmartHubLaunchInProgress = false;
+            normalStreamStartupInProgress = false;
             Navigation.pop();
           });
 
@@ -12868,13 +12871,24 @@ function isNormalSmartHubLaunchReady() {
 
 function tryStartPendingNormalSmartHubLaunch() {
   if (!pendingNormalSmartHubLaunch || !isNormalSmartHubLaunchReady()) return;
-  if (normalSmartHubLaunchInProgress || isInGame || isDialogOpen) {
-    console.warn('%c[index.js, Smart Hub]', 'color: gray;', 'Ignoring a Smart Hub launch because a stream is already active or starting.');
+  if (normalStreamStartupInProgress || isInGame) {
+    console.warn('%c[index.js, Smart Hub]', 'color: gray;', 'Rejecting a Smart Hub launch because a stream is already active or starting.');
     pendingNormalSmartHubLaunch = null;
     if (pendingNormalSmartHubLaunchTimeout !== null) {
       window.clearTimeout(pendingNormalSmartHubLaunchTimeout);
       pendingNormalSmartHubLaunchTimeout = null;
     }
+    snackbarLog(t('A stream is already active or starting. Close it before launching another app.'));
+    return;
+  }
+  if (isDialogOpen) {
+    console.warn('%c[index.js, Smart Hub]', 'color: gray;', 'Rejecting a Smart Hub launch while another dialog is open.');
+    pendingNormalSmartHubLaunch = null;
+    if (pendingNormalSmartHubLaunchTimeout !== null) {
+      window.clearTimeout(pendingNormalSmartHubLaunchTimeout);
+      pendingNormalSmartHubLaunchTimeout = null;
+    }
+    snackbarLog(t('Close the current dialog before launching another app.'));
     return;
   }
 
@@ -12894,12 +12908,12 @@ function tryStartPendingNormalSmartHubLaunch() {
   // Reuse the initialized host and the normal stream lifecycle. In particular,
   // never set _directSmartHubLaunch: that flag belongs exclusively to cold start.
   api = host;
-  normalSmartHubLaunchInProgress = true;
+  normalStreamStartupInProgress = true;
   console.log('%c[index.js, Smart Hub]', 'color: green;', 'Starting the requested app through the initialized Moonlight interface.');
   try {
     startGame(host, actionData.appId);
   } catch (error) {
-    normalSmartHubLaunchInProgress = false;
+    normalStreamStartupInProgress = false;
     console.error('%c[index.js, Smart Hub]', 'color: red;', 'Could not start the requested app from the active interface:', error);
     snackbarLog(t('Moonlight could not start the selected app.'));
   }
