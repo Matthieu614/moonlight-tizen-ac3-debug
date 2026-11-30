@@ -9549,10 +9549,14 @@ function destroyAmbientBackground(preset) {
 
 function restoreAmbientWaveBackground() {
   var waveWrapper = document.getElementById('ambient-trails');
-  if (!waveWrapper || document.getElementById('ambient-wave-svg') || !ambientWaveTemplate) return;
-  // Reattach the detached SVG instead of cloning it, keeping only one copy
-  // of the animated wave tree in memory across hide/show cycles.
-  waveWrapper.appendChild(ambientWaveTemplate);
+  if (!waveWrapper) return;
+  if (!document.getElementById('ambient-wave-svg') && ambientWaveTemplate) {
+    // Reattach the detached SVG instead of cloning it, keeping only one copy
+    // of the animated wave tree in memory across hide/show cycles.
+    waveWrapper.appendChild(ambientWaveTemplate);
+  }
+  // Start WebGL whether the original SVG was already present or reattached.
+  // The SVG remains visible if WebGL initialization fails.
   if (typeof window.startAmbientWavesWebGL === 'function') window.startAmbientWavesWebGL();
 }
 
