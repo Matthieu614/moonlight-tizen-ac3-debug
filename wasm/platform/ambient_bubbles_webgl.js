@@ -12,6 +12,8 @@
   var particles = [];
   var vertexData = new Float32Array(12 * 6 * 6);
   var active = false;
+  var pendingStart = false;
+  var startRequestId = 0;
   var contextLost = false;
   var fallbackCallback = null;
   var lastWidth = 0;
@@ -185,7 +187,10 @@
       var cssSize = particle.size * width / 100;
       var x = particle.x * width + cssSize * 0.5;
       var startY = height + cssSize;
-      var endY = -height * 0.3 - cssSize;
+      // Match the original CSS keyframe: the element starts at translateY(100%)
+      // and ends at translateY(-30vh), relative to its bottom:0 anchor.
+      // It therefore travels only about 30% of the viewport, not the full screen.
+      var endY = height - cssSize * 0.5 - height * 0.3;
       var y = startY + (endY - startY) * progress;
       var rotation = particle.rotation + particle.direction * progress;
       var alpha = particle.opacity * (1 - progress);
@@ -251,12 +256,7 @@
     if (typeof fallbackCallback === 'function') fallbackCallback();
   }
 
-  function start(container, onFailure) {
-    if (active) return true;
-    if (!window.WebGL2RenderingContext || document.hidden) return false;
-    fallbackCallback = onFailure || null;
-    var target = container || document.getElementById('ambient-bubbles');
-    if (!target) return false;
+  function initializeRenderer(target) {
     targetElement = target;
     var createdCanvas = document.createElement('canvas');
     createdCanvas.className = 'ambient-bubbles-webgl';
@@ -311,7 +311,51 @@
     }
   }
 
+  function start(container, onFailure) {
+    if (active || pendingStart) return true;
+    if (!window.WebGL2RenderingContext || document.hidden) return false;
+    var target = container || document.getElementById('ambient-bubbles');
+    if (!target || !document.fonts || typeof document.fonts.load !== 'function') return false;
+
+    fallbackCallback = onFailure || null;
+    pendingStart = true;
+    var requestId = ++startRequestId;
+
+    // Canvas text rasterization does not wait for CSS fonts. Load the exact
+    // ligature before creating the glyph atlas, otherwise it becomes the
+    // literal string "stadia_controller" inside the texture.
+    document.fonts.load('normal 400 190px "Material Symbols Outlined"', 'stadia_controller')
+      .then(function(loadedFaces) {
+        if (requestId !== startRequestId || !pendingStart) return;
+        pendingStart = false;
+
+        if (!loadedFaces || loadedFaces.length === 0 ||
+            !document.fonts.check('normal 400 190px "Material Symbols Outlined"', 'stadia_controller')) {
+          targetElement = null;
+          fallbackCallback = null;
+          return;
+        }
+
+        if (!initializeRenderer(target) && typeof fallbackCallback === 'function') {
+          var callback = fallbackCallback;
+          fallbackCallback = null;
+          callback();
+        }
+      }, function() {
+        if (requestId !== startRequestId || !pendingStart) return;
+        pendingStart = false;
+        targetElement = null;
+        // Do not invoke the DOM fallback here: without the ligature font it
+        // would expose the same literal text instead of a controller glyph.
+        fallbackCallback = null;
+      });
+
+    return true;
+  }
+
   function stop() {
+    startRequestId++;
+    pendingStart = false;
     release(true);
     fallbackCallback = null;
   }
