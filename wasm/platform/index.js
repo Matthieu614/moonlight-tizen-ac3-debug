@@ -1583,8 +1583,6 @@ function startDeferredNormalStartup() {
 
   isDeferredStartupStarted = true;
   deferredStartupTimeout = null;
-  // Capture AppControl while normal startup is still restoring its dependencies.
-  window.addEventListener('appcontrol', handleDeepLink);
 
   // Reveal the Hosts UI before showing startup feedback.
   if (!isStartupUiRestored) {
@@ -12869,7 +12867,7 @@ function isNormalSmartHubLaunchReady() {
 
 function tryStartPendingNormalSmartHubLaunch() {
   if (!pendingNormalSmartHubLaunch || !isNormalSmartHubLaunchReady()) return;
-  if (normalSmartHubLaunchInProgress || isInGame) {
+  if (normalSmartHubLaunchInProgress || isInGame || isDialogOpen) {
     console.warn('%c[index.js, Smart Hub]', 'color: gray;', 'Ignoring a Smart Hub launch because a stream is already active or starting.');
     pendingNormalSmartHubLaunch = null;
     return;
@@ -13708,6 +13706,9 @@ function onWindowLoad() {
     return;
   }
 
+  // Install the listener as soon as the normal document is active, before
+  // preference/WASM/host restoration can leave an AppControl waiting unobserved.
+  window.addEventListener('appcontrol', handleDeepLink);
   isStartupWindowLoaded = true;
   ensurePersistedPreferencesLoaded().then(function() {
     isStartupPreferencesReady = true;
