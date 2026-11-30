@@ -151,10 +151,11 @@ var LOG_SHOW_PRIVATE_DATA = false;
 var appInfo = tizen.application.getAppInfo(); // Retrieve the application information
 var platformVer = tizen.systeminfo.getCapability("http://tizen.org/feature/platform.version"); // Retrieve the device platform version
 
-// Detect PMS once during application startup. A non-empty PMS API version and
-// the complete set of memory methods are required before any PMS call is made.
+// Detect PMS once during application startup. Keep the read-only memory
+// getters independent from the optional over-limit notification callback.
 var pmsApiVersion = null;
 var pmsMemoryApiSupported = false;
+var pmsMemoryCallbackApiSupported = false;
 try {
   var startupPms = typeof webapis !== 'undefined' ? webapis.pms : null;
   if (startupPms && typeof startupPms.getVersion === 'function') {
@@ -163,7 +164,8 @@ try {
       pmsApiVersion = detectedPmsVersion.trim();
       pmsMemoryApiSupported =
         typeof startupPms.getWebAppMemoryUsage === 'function' &&
-        typeof startupPms.getWebAppMemoryLimit === 'function' &&
+        typeof startupPms.getWebAppMemoryLimit === 'function';
+      pmsMemoryCallbackApiSupported =
         typeof startupPms.setMemoryUsageCallback === 'function' &&
         typeof startupPms.unsetMemoryUsageCallback === 'function';
     }
@@ -171,12 +173,14 @@ try {
 } catch (error) {
   pmsApiVersion = null;
   pmsMemoryApiSupported = false;
+  pmsMemoryCallbackApiSupported = false;
   console.warn('%c[index.js, PMS]', 'color: gray;', 'PMS API version detection failed; memory APIs will remain disabled:', error);
 }
-// Publish the single startup capability decision globally. No PMS method may
-// be called later unless this version-and-method check succeeded at startup.
+// Publish startup capability decisions. Every PMS operation is gated by the
+// API version and the specific methods it requires.
 window._pmsApiVersion = pmsApiVersion;
 window._pmsMemoryApiSupported = pmsMemoryApiSupported;
+window._pmsMemoryCallbackApiSupported = pmsMemoryCallbackApiSupported;
 
 var modelSeries = webapis.productinfo.getModel(); // Retrieve the device model series
 var modelName = webapis.productinfo.getRealModel(); // Retrieve the device model name
@@ -10702,7 +10706,7 @@ function formatMemoryLimitFromKb(memoryKb) {
 }
 
 function unregisterMemoryUsageCallback() {
-  if (window._pmsMemoryApiSupported !== true || !memoryUsageCallbackRegistered) return;
+  if (window._pmsMemoryCallbackApiSupported !== true || !memoryUsageCallbackRegistered) return;
   memoryUsageCallbackRegistered = false;
   try {
     var pms = window._pmsMemoryApiSupported === true && typeof webapis !== 'undefined' ? webapis.pms : null;
@@ -10715,9 +10719,9 @@ function unregisterMemoryUsageCallback() {
 }
 
 function registerMemoryUsageCallback() {
-  if (window._pmsMemoryApiSupported !== true || memoryUsageCallbackRegistered) return;
+  if (window._pmsMemoryCallbackApiSupported !== true || memoryUsageCallbackRegistered) return;
   try {
-    var pms = typeof webapis !== 'undefined' ? webapis.pms : null;
+    var pms = window._pmsMemoryCallbackApiSupported === true && typeof webapis !== 'undefined' ? webapis.pms : null;
     if (!pms || typeof pms.setMemoryUsageCallback !== 'function') return;
     pms.setMemoryUsageCallback(function(memoryInfo) {
       if (!memoryInfo || !Number.isFinite(memoryInfo.allowedRss) || memoryInfo.allowedRss <= 0) return;
