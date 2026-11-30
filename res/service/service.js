@@ -32,7 +32,9 @@ try {
 var tvIp = '127.0.0.1';
 var localServer = null;
 var localServerStartPromise = null;
-var routeMap = {};
+// Keep only routes referenced by the currently published Preview payload.
+// The publisher limits the payload to SMART_HUB_MAX_TILES, so this map stays bounded.
+var routeMap = Object.create(null);
 
 function log(message) {
   console.log('[SmartHub Service] ' + message);
@@ -169,6 +171,7 @@ function handleDataInRequest() {
     log('Preview data received. Size: ' + previewJson.length + ' bytes');
 
     var hasLocalImageRoutes = false;
+    var nextRouteMap = Object.create(null);
     parsedPreviewData.sections.forEach(function(section) {
       if (!section || !Array.isArray(section.tiles)) return;
       section.tiles.forEach(function(tile) {
@@ -177,7 +180,7 @@ function handleDataInRequest() {
         var route = parsedUrl.pathname;
         if (!route) return;
         hasLocalImageRoutes = true;
-        routeMap[route] = tile.txtPath;
+        nextRouteMap[route] = tile.txtPath;
 
         if (tvIp === '127.0.0.1' && webapis.network && typeof webapis.network.getIp === 'function') {
           try {
@@ -195,6 +198,9 @@ function handleDataInRequest() {
     var publishPreview = function() {
       try {
         webapis.preview.setPreviewData(JSON.stringify(parsedPreviewData), function() {
+          // Replace the previous route set only after Samsung accepts the new
+          // Preview payload. Failed updates must keep serving the last published URLs.
+          routeMap = nextRouteMap;
           log('Preview set successfully. Service remains alive to serve HTTP requests.');
           finish(req, 'ok', false);
         }, function(error) {
