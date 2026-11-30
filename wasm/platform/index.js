@@ -6535,18 +6535,26 @@ function replaceStreamTransitionCanvas(canvas) {
   return replacement;
 }
 
+function loseStreamTransitionWebGLContext(gl) {
+  if (!gl) return;
+  try {
+    var loseContextExtension = gl.getExtension('WEBGL_lose_context');
+    if (loseContextExtension) loseContextExtension.loseContext();
+  } catch (error) {
+    console.warn('%c[index.js, loseStreamTransitionWebGLContext]', 'color: gray;', 'Could not explicitly lose the WebGL context:', error);
+  }
+}
+
 function releaseStreamTransitionWebGL() {
   if (streamTransitionGl) {
     try {
       if (streamTransitionGlBuffer) streamTransitionGl.deleteBuffer(streamTransitionGlBuffer);
       if (streamTransitionGlProgram) streamTransitionGl.deleteProgram(streamTransitionGlProgram);
-
-      // Explicitly relinquish the context; WebGL objects are not GC-managed resources.
-      var loseContextExtension = streamTransitionGl.getExtension('WEBGL_lose_context');
-      if (loseContextExtension) loseContextExtension.loseContext();
     } catch (error) {
-      console.warn('%c[index.js, releaseStreamTransitionWebGL]', 'color: gray;', 'Could not release WebGL resources:', error);
+      console.warn('%c[index.js, releaseStreamTransitionWebGL]', 'color: gray;', 'Could not delete WebGL objects:', error);
     }
+    // WebGL objects are not reclaimed by JavaScript GC; release the context too.
+    loseStreamTransitionWebGLContext(streamTransitionGl);
   }
   streamTransitionGl = null;
   streamTransitionGlProgram = null;
@@ -6668,6 +6676,7 @@ function initializeStreamTransitionRenderer(canvas) {
     }
     if (program) gl.deleteProgram(program);
     if (buffer) gl.deleteBuffer(buffer);
+    loseStreamTransitionWebGLContext(gl);
 
     // A canvas that has created a WebGL context cannot later acquire a 2D
     // context. Replace it before activating the Canvas 2D fallback.
