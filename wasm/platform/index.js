@@ -5938,7 +5938,16 @@ function showApps(host, options) {
           // on the next differential refresh after its cached source was invalidated.
           var existingCard = document.getElementById('game-container-' + app.id);
           var existingImage = existingCard && existingCard.querySelector('img[data-artwork-error="true"]');
-          if (preserveExistingAppGrid && existingCard && !existingImage) return;
+          if (preserveExistingAppGrid && existingCard && !existingImage) {
+            // Update metadata in place without replacing the card or its artwork.
+            var existingTitle = existingCard.querySelector('.game-text');
+            if (existingTitle && existingTitle.textContent !== app.title) {
+              existingTitle.textContent = app.title;
+              existingTitle.classList.toggle('disable-animation', app.title.length <= 20);
+              existingCard.setAttribute('aria-label', app.title);
+            }
+            return;
+          }
           if (existingImage) existingImage.remove();
 
           // Double clicking the button will cause multiple box arts to appear.
