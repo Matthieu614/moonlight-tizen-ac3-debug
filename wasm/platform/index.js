@@ -6090,6 +6090,8 @@ function showApps(host, options) {
         }, function() {
           return settled || isOperationCancelled();
         }).then(function() {
+          if (settled || isOperationCancelled()) return;
+
         if (preserveExistingAppGrid) {
           // Reorder the actual app cards in the computed sequence. Do not use
           // grid.children indexes: non-card children must not affect card ordering.
