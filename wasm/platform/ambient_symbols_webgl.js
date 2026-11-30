@@ -12,6 +12,8 @@
   var texture = null;
   var frameHandle = 0;
   var active = false;
+  var pendingStart = false;
+  var startRequestId = 0;
   var lost = false;
   var fallbackCallback = null;
   var particles = [];
@@ -290,17 +292,12 @@
     if (typeof fallbackCallback === 'function') fallbackCallback();
   }
 
-  function start(container, onFailure) {
-    if (active) return true;
-    if (!window.WebGL2RenderingContext || document.hidden) return false;
-    fallbackCallback = onFailure || null;
-    var target = container || document.getElementById('ambient-symbols');
-    if (!target) return false;
+  function initializeRenderer(target) {
     targetElement = target;
     canvas = document.createElement('canvas');
     canvas.className = 'ambient-symbols-webgl';
     canvas.setAttribute('aria-hidden', 'true');
-    canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;';
+    canvas.style.cssText = 'position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;display:block;pointer-events:none;';
     try {
       gl = canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true });
       if (!gl) {
@@ -344,7 +341,49 @@
     }
   }
 
+  function start(container, onFailure) {
+    if (active || pendingStart) return true;
+    if (!window.WebGL2RenderingContext || document.hidden) return false;
+    var target = container || document.getElementById('ambient-symbols');
+    if (!target || !document.fonts || typeof document.fonts.load !== 'function') return false;
+
+    fallbackCallback = onFailure || null;
+    pendingStart = true;
+    var requestId = ++startRequestId;
+
+    // Rasterize the Material Symbols ligatures only after the font is ready.
+    document.fonts.load('normal 400 190px "Material Symbols Outlined"',
+      'joystick missing_controller connected_tv').then(function(loadedFaces) {
+        if (requestId !== startRequestId || !pendingStart) return;
+        pendingStart = false;
+
+        if (!loadedFaces || loadedFaces.length === 0 ||
+            !document.fonts.check('normal 400 190px "Material Symbols Outlined"',
+              'joystick missing_controller connected_tv')) {
+          targetElement = null;
+          fallbackCallback = null;
+          return;
+        }
+
+        if (!initializeRenderer(target) && typeof fallbackCallback === 'function') {
+          var callback = fallbackCallback;
+          fallbackCallback = null;
+          callback();
+        }
+      }, function() {
+        if (requestId !== startRequestId || !pendingStart) return;
+        pendingStart = false;
+        targetElement = null;
+        // Do not create a broken atlas or expose literal ligature names.
+        fallbackCallback = null;
+      });
+
+    return true;
+  }
+
   function stop() {
+    startRequestId++;
+    pendingStart = false;
     release(true);
     fallbackCallback = null;
   }
