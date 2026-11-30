@@ -5934,7 +5934,7 @@ function showApps(host, options) {
           }
           clearViewLoadingSnackbarTimer();
           // Navigate to the Apps view
-          showAppsMode(ownsAppListLock || !!(options && options.keepInteractionLocked));
+          showAppsMode(appListInteractionLocked || !!(options && options.keepInteractionLocked));
           // Stream recovery excludes this host from the global polling restart.
           // With no apps there are no box-art downloads to trigger the usual resume.
           beginBackgroundPollingOfHost(host);
@@ -6157,6 +6157,10 @@ function showApps(host, options) {
         // Check all game containers for the current running app and apply CSS styling accordingly
         stylizeBoxArts(host, sortedAppList, options && options.differentialAppIds);
         host._lastRenderedCurrentGame = host.currentGame;
+
+        // Enter Apps mode only after the non-empty grid has been reconciled.
+        // Preserve any interaction lock until the caller completes navigation.
+        showAppsMode(appListInteractionLocked || !!(options && options.keepInteractionLocked));
 
         var settledPromises = boxArtPromises;
 
