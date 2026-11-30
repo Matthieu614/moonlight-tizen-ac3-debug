@@ -6597,7 +6597,7 @@ function compileStreamTransitionShader(gl, type, source) {
 
 function createStreamTransitionWebGLProgram(gl) {
   var vertexShader = compileStreamTransitionShader(gl, gl.VERTEX_SHADER,
-    '#version 300 es\\n' +
+    '#version 300 es\n' +
     'in vec4 a_star;\n' +
     'uniform vec2 u_resolution;\n' +
       'uniform float u_maxDepth;\n' +
@@ -6619,7 +6619,7 @@ function createStreamTransitionWebGLProgram(gl) {
   if (!vertexShader) return null;
 
   var fragmentShader = compileStreamTransitionShader(gl, gl.FRAGMENT_SHADER,
-    '#version 300 es\\n' +
+    '#version 300 es\n' +
     'precision mediump float;\n' +
     'in float v_coverage;\n' +
     'out vec4 outColor;\n' +
