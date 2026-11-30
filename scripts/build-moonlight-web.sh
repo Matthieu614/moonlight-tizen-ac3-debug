@@ -93,7 +93,14 @@ else
   fi
 fi
 cp -a "$widget" "$OUT/web"
+if [[ "$DEBUG_MODE" == "true" ]]; then
+  bash "$ROOT/tools/minify-web-js.sh" "$OUT/web" debug
+else
+  bash "$ROOT/tools/minify-web-js.sh" "$OUT/web" release
+fi
 for file in config.xml index.html moonlight-wasm.js moonlight-wasm.wasm service/service.js; do
   test -s "$OUT/web/$file"
 done
+node --check "$OUT/web/platform.js"
+node --check "$OUT/web/service/service.js"
 echo "Moonlight Web payload built."
