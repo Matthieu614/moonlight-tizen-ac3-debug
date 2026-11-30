@@ -715,7 +715,7 @@ function handleAppVisibilityChange() {
     if (streamTransitionCanvas) {
       streamTransitionStars = [];
       // Detach the WebGL-backed element so its context can be reclaimed while hidden.
-      if (streamTransitionRenderer === 'webgl') {
+      if (streamTransitionRenderer === 'webgl2') {
         replaceStreamTransitionCanvas(streamTransitionCanvas);
       }
       releaseStreamTransitionWebGL();
@@ -6597,10 +6597,11 @@ function compileStreamTransitionShader(gl, type, source) {
 
 function createStreamTransitionWebGLProgram(gl) {
   var vertexShader = compileStreamTransitionShader(gl, gl.VERTEX_SHADER,
-    'attribute vec4 a_star;\n' +
+    '#version 300 es\\n' +
+    'in vec4 a_star;\n' +
     'uniform vec2 u_resolution;\n' +
       'uniform float u_maxDepth;\n' +
-    'varying float v_coverage;\n' +
+    'out float v_coverage;\n' +
     'void main() {\n' +
     '  float depth = max(a_star.z, 1.0);\n' +
     '  float x = (a_star.x / depth) * u_resolution.x * 0.5 + u_resolution.x * 0.5;\n' +
@@ -6618,12 +6619,14 @@ function createStreamTransitionWebGLProgram(gl) {
   if (!vertexShader) return null;
 
   var fragmentShader = compileStreamTransitionShader(gl, gl.FRAGMENT_SHADER,
+    '#version 300 es\\n' +
     'precision mediump float;\n' +
-    'varying float v_coverage;\n' +
+    'in float v_coverage;\n' +
+    'out vec4 outColor;\n' +
     'void main() {\n' +
     '  float distanceFromCenter = length(gl_PointCoord - vec2(0.5));\n' +
     '  float alpha = (1.0 - smoothstep(0.43, 0.5, distanceFromCenter)) * v_coverage;\n' +
-    '  gl_FragColor = vec4(1.0, 1.0, 1.0, alpha);\n' +
+    '  outColor = vec4(1.0, 1.0, 1.0, alpha);\n' +
     '}');
   if (!fragmentShader) {
     gl.deleteShader(vertexShader);
@@ -6664,8 +6667,7 @@ function initializeStreamTransitionRenderer(canvas) {
       stencil: false,
       preserveDrawingBuffer: false
     };
-    gl = canvas.getContext('webgl', attributes) ||
-      canvas.getContext('experimental-webgl', attributes);
+    gl = canvas.getContext('webgl2', attributes);
   } catch (error) {
     console.warn('%c[index.js, initializeStreamTransitionRenderer]', 'color: gray;', 'WebGL initialization is unavailable:', error);
   }
@@ -6683,7 +6685,7 @@ function initializeStreamTransitionRenderer(canvas) {
       streamTransitionGlPositionAttribute = positionAttribute;
       streamTransitionGlResolutionUniform = resolutionUniform;
       streamTransitionGlDepthUniform = depthUniform;
-      streamTransitionRenderer = 'webgl';
+      streamTransitionRenderer = 'webgl2';
       gl.clearColor(0, 0, 0, 1);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -6715,7 +6717,7 @@ function initializeStreamTransitionRenderer(canvas) {
 
 function handleStreamTransitionWebGLContextLost(event) {
   if (event && typeof event.preventDefault === 'function') event.preventDefault();
-  if (streamTransitionRenderer !== 'webgl') return;
+  if (streamTransitionRenderer !== 'webgl2') return;
 
   if (streamTransitionAnimationFrame !== null) {
     window.cancelAnimationFrame(streamTransitionAnimationFrame);
@@ -11067,11 +11069,11 @@ function probeWebGLContext(contextName) {
 function getWebGLCapabilitySummary() {
   var ambientWebGLActive = typeof window.isAmbientWavesWebGLActive === 'function' &&
     window.isAmbientWavesWebGLActive();
-  // An active Waves renderer proves WebGL 1.0 is available; avoid allocating
-  // a second WebGL 1 context while the ambient renderer is already running.
-  var webgl1Supported = ambientWebGLActive || probeWebGLContext('webgl') ||
+  // Waves now runs on WebGL 2.0. Its active context proves WebGL 2.0
+  // availability, but does not imply that the separate WebGL 1.0 API exists.
+  var webgl1Supported = probeWebGLContext('webgl') ||
     probeWebGLContext('experimental-webgl');
-  var webgl2Supported = probeWebGLContext('webgl2');
+  var webgl2Supported = ambientWebGLActive || probeWebGLContext('webgl2');
   var yes = t('Yes');
   var no = t('No');
   return t('WebGL support: WebGL 1.0 %1$s, WebGL 2.0 %2$s, animated background using WebGL: %3$s',
