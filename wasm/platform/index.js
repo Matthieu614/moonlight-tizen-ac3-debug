@@ -7255,9 +7255,6 @@ function hideStreamTransitionBackground(afterHidden) {
       var hiddenTransitionLayer = document.getElementById('stream-transition-layer');
       if (hiddenTransitionLayer) hiddenTransitionLayer.classList.remove('stream-transition-compositing');
       streamTransitionVisible = false;
-      // The main UI may have been revealed underneath this transition while
-      // isInGame was still true. Restore its artwork only after the overlay is gone.
-      resumeBackgroundUiResources();
       if (streamTransitionAnimationFrame !== null) {
         window.cancelAnimationFrame(streamTransitionAnimationFrame);
         streamTransitionAnimationFrame = null;
@@ -7278,6 +7275,11 @@ function hideStreamTransitionBackground(afterHidden) {
       }
       streamTransitionCanvas = null;
       streamTransitionTeardownTimeout = null;
+
+      // Release the transition renderer before restoring the main-screen ambient
+      // renderer. This prevents overlapping WebGL contexts during the hand-off.
+      resumeBackgroundUiResources();
+
       var completedCallbacks = streamTransitionAfterHiddenCallbacks.splice(0);
       completedCallbacks.forEach(function(callback) {
         try { callback(); }
@@ -7371,7 +7373,8 @@ function showStreamMode(streamWidth, streamHeight, startupGeneration) {
       }
       if (!isDirectLaunch) {
         // Normal launches also stop the ambient backgrounds and UI animations.
-        updateAmbientBackgroundActivation(false);
+        // The ambient WebGL context is released before the transition renderer is
+        // initialized, avoiding two active renderers competing for TV GPU resources.
         $('#main-ui-layer').find('*').stop(true, false);
         $('#main-content').addClass('fullscreen');
         handleOnScreenOverlays();
@@ -7407,6 +7410,11 @@ function showStreamMode(streamWidth, streamHeight, startupGeneration) {
       showUiLayer('stream-diagnostics-layer');
       resolve();
     };
+
+    // Release the main-screen ambient renderer before creating the transition
+    // renderer. Keep this in the same task so there is no intermediate painted
+    // frame with the background missing.
+    if (!isDirectLaunch) updateAmbientBackgroundActivation(false);
 
     // Both entry paths use the same transition layer, progress messages and encryption indicator.
     window._normalStreamVideoReady = false;
