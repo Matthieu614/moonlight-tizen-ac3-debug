@@ -12915,6 +12915,9 @@ function updatePreviewData() {
             return;
           }
           finishReply();
+          if (returnedRequestId !== requestId) {
+            console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Smart Hub service reply correlation mismatch (expected=' + requestId + ', received=' + (returnedRequestId || 'missing') + ').');
+          }
           if (status === 'ok') {
             console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Smart Hub Preview published successfully (requestId=' + requestId + ').');
           } else {
