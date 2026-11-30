@@ -642,21 +642,118 @@
     }
 
     var lastRenderedFrame = -1;
+    var splashPerformance = {
+      renderedFrames: 0,
+      firstFrameAt: 0,
+      lastFrameAt: 0,
+      previousFrameAt: 0,
+      totalFrameIntervalMs: 0,
+      maxFrameIntervalMs: 0,
+      framesOver16_67Ms: 0,
+      framesOver25Ms: 0,
+      framesOver33_33Ms: 0,
+      updateTotalMs: 0,
+      updateMaxMs: 0,
+      updateSamples: 0,
+      drawTotalMs: 0,
+      drawMaxMs: 0,
+      logoTotalMs: 0,
+      logoMaxMs: 0,
+      webgl2Frames: 0,
+      canvas2dFrames: 0
+    };
+
+    function recordSplashPhase(totalKey, maxKey, duration) {
+      splashPerformance[totalKey] += duration;
+      if (duration > splashPerformance[maxKey]) {
+        splashPerformance[maxKey] = duration;
+      }
+    }
+
+    function logSplashPerformance() {
+      var metrics = splashPerformance;
+      var measuredDurationMs = metrics.firstFrameAt && metrics.lastFrameAt > metrics.firstFrameAt
+        ? metrics.lastFrameAt - metrics.firstFrameAt : 0;
+      var intervalCount = Math.max(0, metrics.renderedFrames - 1);
+      var effectiveFps = measuredDurationMs > 0
+        ? intervalCount * 1000 / measuredDurationMs : 0;
+      var averageIntervalMs = intervalCount > 0
+        ? metrics.totalFrameIntervalMs / intervalCount : 0;
+      var averageUpdateMs = metrics.updateSamples > 0
+        ? metrics.updateTotalMs / metrics.updateSamples : 0;
+      var renderer = metrics.webgl2Frames && metrics.canvas2dFrames
+        ? 'webgl2+canvas2d'
+        : metrics.webgl2Frames ? 'webgl2' : 'canvas2d';
+
+      console.log(
+        '[launch_splash.js] Performance:' +
+        ' renderer=' + renderer +
+        ' effectiveFps=' + effectiveFps.toFixed(2) +
+        ' renderedFrames=' + metrics.renderedFrames +
+        ' measuredDurationMs=' + measuredDurationMs.toFixed(2) +
+        ' avgFrameIntervalMs=' + averageIntervalMs.toFixed(2) +
+        ' maxFrameIntervalMs=' + metrics.maxFrameIntervalMs.toFixed(2) +
+        ' framesOver16_67ms=' + metrics.framesOver16_67Ms +
+        ' framesOver25ms=' + metrics.framesOver25Ms +
+        ' framesOver33_33ms=' + metrics.framesOver33_33Ms +
+        ' avgUpdateMs=' + averageUpdateMs.toFixed(3) +
+        ' maxUpdateMs=' + metrics.updateMaxMs.toFixed(3) +
+        ' avgDrawMs=' + (metrics.renderedFrames
+          ? metrics.drawTotalMs / metrics.renderedFrames : 0).toFixed(3) +
+        ' maxDrawMs=' + metrics.drawMaxMs.toFixed(3) +
+        ' avgLogoMs=' + (metrics.renderedFrames
+          ? metrics.logoTotalMs / metrics.renderedFrames : 0).toFixed(3) +
+        ' maxLogoMs=' + metrics.logoMaxMs.toFixed(3) +
+        ' webgl2Frames=' + metrics.webgl2Frames +
+        ' canvas2dFrames=' + metrics.canvas2dFrames
+      );
+    }
+
     function renderThroughFrame(targetFrame) {
       targetFrame = Math.min(TOTAL_FRAMES - 1, targetFrame);
+      var frameStartedAt = nowMilliseconds();
+
+      if (splashPerformance.previousFrameAt > 0) {
+        var frameInterval = frameStartedAt - splashPerformance.previousFrameAt;
+        splashPerformance.totalFrameIntervalMs += frameInterval;
+        if (frameInterval > splashPerformance.maxFrameIntervalMs) {
+          splashPerformance.maxFrameIntervalMs = frameInterval;
+        }
+        if (frameInterval > 16.67) splashPerformance.framesOver16_67Ms++;
+        if (frameInterval > 25) splashPerformance.framesOver25Ms++;
+        if (frameInterval > 33.33) splashPerformance.framesOver33_33Ms++;
+      } else {
+        splashPerformance.firstFrameAt = frameStartedAt;
+      }
+      splashPerformance.previousFrameAt = frameStartedAt;
+      splashPerformance.lastFrameAt = frameStartedAt;
+      splashPerformance.renderedFrames++;
+
       // Advance the simulation once per displayed frame. Catch-up loops after a
       // delayed frame create bursts of thousands of updates and visible stutter.
       if (targetFrame > lastRenderedFrame) {
         // Speeds are expressed per 60 Hz frame. Scale by elapsed frame steps
         // so dropped frames do not slow the starfield or require catch-up loops.
         var elapsedFrames = lastRenderedFrame < 0 ? 1 : targetFrame - lastRenderedFrame;
+        var updateStartedAt = nowMilliseconds();
         starField.update(starSpeedForFrame(targetFrame) * elapsedFrames);
+        var updateDuration = nowMilliseconds() - updateStartedAt;
+        splashPerformance.updateSamples++;
+        recordSplashPhase('updateTotalMs', 'updateMaxMs', updateDuration);
       }
       lastRenderedFrame = targetFrame;
+
       var currentSpeed = targetFrame < ANIMATED_FRAME_COUNT
         ? starSpeedForFrame(targetFrame) : 0.0;
+      var drawStartedAt = nowMilliseconds();
       drawStarField(currentSpeed);
+      recordSplashPhase('drawTotalMs', 'drawMaxMs', nowMilliseconds() - drawStartedAt);
+      if (splashWebGL) splashPerformance.webgl2Frames++;
+      else splashPerformance.canvas2dFrames++;
+
+      var logoStartedAt = nowMilliseconds();
       drawLogoFrame(targetFrame);
+      recordSplashPhase('logoTotalMs', 'logoMaxMs', nowMilliseconds() - logoStartedAt);
     }
 
     var audioPlayback = null;
@@ -690,6 +787,9 @@
       if (audioPlayback && audioPlayback.source) {
         try { audioPlayback.source.stop(); } catch (error) {}
       }
+
+      // Emit one compact summary; never log synchronously on every animation frame.
+      logSplashPerformance();
 
       // Start normal initialization while the final starfield remains visible.
       // Keep the splash opaque until the real UI layer has begun appearing below it.
