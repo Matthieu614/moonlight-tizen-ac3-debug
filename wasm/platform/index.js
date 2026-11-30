@@ -5869,6 +5869,16 @@ function showApps(host, options) {
         $('#game-grid').show();
 
         if (appList.length == 0) {
+          // A locked refresh can legitimately confirm that every cached app was
+          // removed. Clear stale cards before displaying the empty-list state.
+          if (preserveExistingAppGrid) {
+            var existingGrid = document.getElementById('game-grid');
+            if (existingGrid) {
+              Array.from(existingGrid.querySelectorAll('.game-container')).forEach(function(card) {
+                card.remove();
+              });
+            }
+          }
           // Persist even an empty successful result so stale application names are discarded.
           cacheHostAppList(host, appList);
           updatePreviewData();
@@ -5895,30 +5905,18 @@ function showApps(host, options) {
         host._memCachedApplist = sortedAppList.slice();
 
         if (preserveExistingAppGrid) {
-          // Reconcile by app ID instead of tearing down the entire visible list.
+          // Remove only cards that disappeared from the host list. The common
+          // renderer below creates newly added cards, updates changed titles,
+          // and leaves healthy existing cards and their artwork untouched.
           const grid = document.getElementById('game-grid');
-          // A cached empty list may have rendered the empty-state illustration.
-          // Remove it only when the confirmed list now contains applications.
-          if (sortedAppList.length > 0) {
-            var emptyState = grid.querySelector('img[src="static/res/applist_empty.svg"]');
-            if (emptyState) emptyState.remove();
-          }
-          const desiredIds = new Set(sortedAppList.map(function(app) {
+          var desiredIds = new Set(sortedAppList.map(function(app) {
             return 'game-container-' + app.id;
           }));
           Array.from(grid.querySelectorAll('.game-container')).forEach(function(card) {
             if (!desiredIds.has(card.id)) card.remove();
           });
-          return runAppGridInBatches(sortedAppList, 3, function(app) {
-            const card = document.getElementById('game-container-' + app.id);
-            if (!card) return;
-            const title = card.querySelector('.game-text');
-            if (title && title.textContent !== app.title) {
-              title.textContent = app.title;
-              title.classList.toggle('disable-animation', app.title.length <= 20);
-              card.setAttribute('aria-label', app.title);
-            }
-          });
+          var emptyState = grid.querySelector('img[src="static/res/applist_empty.svg"]');
+          if (emptyState) emptyState.remove();
         }
 
         // Keep the host's app ID/title mapping available independently of Smart Hub support.
@@ -6382,14 +6380,8 @@ function reconcileVisibleAppGrid(host, freshAppList, keepInteractionLockedOnComp
 
   var changedIds = [];
   var hasListChanges = false;
-  // Failed cards are deliberately retried even when the host's app list is unchanged.
-  document.querySelectorAll('#game-grid .game-container').forEach(function(card) {
-    var failedImage = card.querySelector('img[data-artwork-error="true"]');
-    if (!failedImage) return;
-    var appId = Number(card.id.replace('game-container-', ''));
-    if (Number.isFinite(appId) && changedIds.indexOf(appId) === -1) changedIds.push(appId);
-    hasListChanges = true;
-  });
+  // This confirmation compares only host app-list metadata. Artwork retries
+  // are independent background work and must not mutate an identical app grid.
   previousList.forEach(function(app) {
     var next = nextById[String(app.id)];
     if (!next) {
@@ -6408,17 +6400,8 @@ function reconcileVisibleAppGrid(host, freshAppList, keepInteractionLockedOnComp
   });
 
   if (!hasListChanges) {
-    // The server's running-app state is independent of /applist. Update only
-    // the previous and current running cards when that state actually changes.
-    if (host._lastRenderedCurrentGame !== host.currentGame) {
-      var runningIds = [];
-      var previousRunningId = Number(host._lastRenderedCurrentGame);
-      var currentRunningId = Number(host.currentGame);
-      if (previousRunningId) runningIds.push(previousRunningId);
-      if (currentRunningId && runningIds.indexOf(currentRunningId) === -1) runningIds.push(currentRunningId);
-      stylizeBoxArts(host, previousList, runningIds);
-      host._lastRenderedCurrentGame = host.currentGame;
-    }
+    // An identical /applist confirmation is observational only: do not touch
+    // the DOM, card classes, artwork, or running-app presentation here.
     return Promise.resolve();
   }
 
