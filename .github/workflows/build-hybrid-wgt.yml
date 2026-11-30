@@ -127,6 +127,7 @@ jobs:
             -e WMP_DEPS=/opt/wmp-tizen-deps \
             -e WMP_BACKPORT_DEPS=/opt/wmp-backport-deps \
             -e CCACHE_DIR=/runner-temp/moonlight-home/.cache/ccache \
+            -e EM_CACHE=/runner-temp/moonlight-home/.emscripten_cache \
             "$image" bash -lc '
               set -euo pipefail
               for tool in autoconf automake autoreconf libtoolize pkg-config; do command -v "$tool" >/dev/null; done
@@ -183,6 +184,15 @@ jobs:
         with:
           path: ffmpeg-install
           key: ffmpeg-wasm-9.0.2-${{ runner.os }}-emsdk-6.1-v5-${{ hashFiles('ffmpeg/**', '!ffmpeg-build/**', '!ffmpeg-install/**', 'scripts/build-ffmpeg.sh', 'scripts/build-moonlight-web.sh') }}
+      - name: Restore Emscripten compiler cache
+        id: restore-emscripten-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/moonlight-home/.emscripten_cache
+          key: emscripten-${{ runner.os }}-emsdk-6.1-v5-${{ matrix.variant }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            emscripten-${{ runner.os }}-emsdk-6.1-v5-${{ matrix.variant }}-
+            emscripten-${{ runner.os }}-emsdk-6.1-v5-
       - name: Build the ${{ matrix.variant }} Moonlight Web payload inside optimized v5 image
         shell: bash
         run: |
@@ -204,6 +214,12 @@ jobs:
             -e REPO_NAME="${GITHUB_REPOSITORY#*/}" \
             "$image" bash scripts/build-moonlight-web.sh /runner-temp/moonlight-web
 
+      - name: Save Emscripten compiler cache
+        if: success()
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/moonlight-home/.emscripten_cache
+          key: emscripten-${{ runner.os }}-emsdk-6.1-v5-${{ matrix.variant }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Save FFmpeg WebAssembly build cache
         if: success() && steps.restore-ffmpeg-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
