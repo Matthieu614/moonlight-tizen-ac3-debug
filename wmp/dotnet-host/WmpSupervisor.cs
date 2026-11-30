@@ -279,8 +279,8 @@ namespace MoonlightWmpHost
                 Log.Error("WMP_SUPERVISOR startup_timeout_forward_failed " + ex);
             }
 
-            // The startup watchdog can kill WMP after Game Mode was enabled but
-            // before WMP reaches its own cleanup path. Clear both AVOC scopes here.
+            // The startup watchdog can kill WMP after Cloud Game Mode was enabled but
+            // before WMP reaches its own cleanup path. Disable that AVOC state here.
             ForceCloudGameModeOff("WMP startup watchdog termination");
 
             // StartSessionV2 may be blocked in native code. Do not call ml_engine_stop
@@ -328,9 +328,9 @@ namespace MoonlightWmpHost
 
             if (!expected)
             {
-                // WMP may have died before ml_engine_stop could restore AVOC.
+                // WMP may have died before ml_engine_stop could disable Cloud Game Mode.
                 // The supervisor is a separate process, so it can still issue
-                // the source and global full-off requests after the player dies.
+                // the AVOC Cloud Game Mode off request after the player dies.
                 ForceCloudGameModeOff("unexpected WMP process termination");
                 try
                 {
