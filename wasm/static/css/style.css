@@ -2417,6 +2417,7 @@ body[data-color-theme="black-orange"] #background-layer {
     right: -50px;
     bottom: 0;
     left: -50px;
+    /* The exact pixel height is set from the button's measured height. */
     height: 25%;
 }
 #systemInfoWebGLPreview .ambient-wave-webgl {
