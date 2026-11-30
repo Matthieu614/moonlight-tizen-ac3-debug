@@ -232,6 +232,8 @@ var isNormalStartupPreparationStarted = false;
 var isNormalStartupPrepared = false;
 var isStartupUserDataReady = false;
 var pendingNormalSmartHubLaunch = null;
+var pendingNormalSmartHubLaunchTimeout = null;
+var SMART_HUB_NORMAL_STARTUP_WAIT_TIMEOUT = 30000;
 var lastObservedNormalSmartHubPayload = null;
 var normalSmartHubLaunchInProgress = false;
 var isSubnetScanFinished = false; // Indicates if the initial subnet scan has completed
@@ -12870,11 +12872,19 @@ function tryStartPendingNormalSmartHubLaunch() {
   if (normalSmartHubLaunchInProgress || isInGame || isDialogOpen) {
     console.warn('%c[index.js, Smart Hub]', 'color: gray;', 'Ignoring a Smart Hub launch because a stream is already active or starting.');
     pendingNormalSmartHubLaunch = null;
+    if (pendingNormalSmartHubLaunchTimeout !== null) {
+      window.clearTimeout(pendingNormalSmartHubLaunchTimeout);
+      pendingNormalSmartHubLaunchTimeout = null;
+    }
     return;
   }
 
   var actionData = pendingNormalSmartHubLaunch;
   pendingNormalSmartHubLaunch = null;
+  if (pendingNormalSmartHubLaunchTimeout !== null) {
+    window.clearTimeout(pendingNormalSmartHubLaunchTimeout);
+    pendingNormalSmartHubLaunchTimeout = null;
+  }
   var host = hosts[String(actionData.serverUid)];
   if (!host || !host.paired) {
     console.error('%c[index.js, Smart Hub]', 'color: red;', 'The requested saved host is unavailable or not paired.');
@@ -12926,6 +12936,16 @@ function handleDeepLink(event) {
         if (!event && payloadSignature === lastObservedNormalSmartHubPayload) return;
         lastObservedNormalSmartHubPayload = payloadSignature;
         pendingNormalSmartHubLaunch = actionData;
+        if (pendingNormalSmartHubLaunchTimeout !== null) {
+          window.clearTimeout(pendingNormalSmartHubLaunchTimeout);
+        }
+        pendingNormalSmartHubLaunchTimeout = window.setTimeout(function() {
+          pendingNormalSmartHubLaunchTimeout = null;
+          if (!pendingNormalSmartHubLaunch) return;
+          pendingNormalSmartHubLaunch = null;
+          console.error('%c[index.js, Smart Hub]', 'color: red;', 'Normal startup did not become ready before the queued Smart Hub request expired.');
+          snackbarLog(t('Moonlight could not initialize the streaming interface.'));
+        }, SMART_HUB_NORMAL_STARTUP_WAIT_TIMEOUT);
         tryStartPendingNormalSmartHubLaunch();
         return;
       }
