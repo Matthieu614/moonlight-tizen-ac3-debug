@@ -793,7 +793,7 @@ The corresponding asynchronous helpers and completion functions are also present
 - `avoc_service_complete_set_cloud_game_mode`
 - `avoc_service_complete_get_cloud_game_mode`
 
-The set handler's one integer is passed in its fourth C++ argument register (`r3)); the get handler has no integer input. The get handler calls `avoc_service_complete_get_cloud_game_mode(service, invocation, value, 0)`, which establishes the two integer reply fields and their order. The set handler completes with a single zero result. This agrees with the method tuple shapes `(i) -> (i)` and `() -> (ii)`.
+The set handler's one integer is passed in its fourth C++ argument register (`r3`); the get handler has no integer input. The get handler calls `avoc_service_complete_get_cloud_game_mode(service, invocation, value, 0)`, which establishes the two integer reply fields and their order. The set handler completes with a single zero result. This agrees with the method tuple shapes `(i) -> (i)` and `() -> (ii)`.
 
 ### Server-side state storage
 
