@@ -6565,12 +6565,14 @@ function createStreamTransitionWebGLProgram(gl) {
   var vertexShader = compileStreamTransitionShader(gl, gl.VERTEX_SHADER,
     'attribute vec4 a_star;\n' +
     'uniform vec2 u_resolution;\n' +
-    'uniform float u_maxDepth;\n' +
+      'uniform float u_maxDepth;\n' +
+    'varying float v_coverage;\n' +
     'void main() {\n' +
     '  float depth = max(a_star.z, 1.0);\n' +
     '  float x = (a_star.x / depth) * u_resolution.x * 0.5 + u_resolution.x * 0.5;\n' +
     '  float y = (a_star.y / depth) * u_resolution.y * 0.5 + u_resolution.y * 0.5;\n' +
     '  float radius = (1.0 - depth / u_maxDepth) * a_star.w * 3.0;\n' +
+    '  v_coverage = min(1.0, 3.14159265 * radius * radius);\n' +
     '  if (radius <= 0.1 || x < -radius || x > u_resolution.x + radius || y < -radius || y > u_resolution.y + radius) {\n' +
     '    gl_Position = vec4(2.0, 2.0, 0.0, 1.0);\n' +
     '    gl_PointSize = 1.0;\n' +
@@ -6583,9 +6585,10 @@ function createStreamTransitionWebGLProgram(gl) {
 
   var fragmentShader = compileStreamTransitionShader(gl, gl.FRAGMENT_SHADER,
     'precision mediump float;\n' +
+    'varying float v_coverage;\n' +
     'void main() {\n' +
     '  float distanceFromCenter = length(gl_PointCoord - vec2(0.5));\n' +
-    '  float alpha = 1.0 - smoothstep(0.43, 0.5, distanceFromCenter);\n' +
+    '  float alpha = (1.0 - smoothstep(0.43, 0.5, distanceFromCenter)) * v_coverage;\n' +
     '  gl_FragColor = vec4(1.0, 1.0, 1.0, alpha);\n' +
     '}');
   if (!fragmentShader) {
@@ -6622,7 +6625,7 @@ function initializeStreamTransitionRenderer(canvas) {
   try {
     var attributes = {
       alpha: true,
-      antialias: true,
+      antialias: false,
       depth: false,
       stencil: false,
       preserveDrawingBuffer: false
