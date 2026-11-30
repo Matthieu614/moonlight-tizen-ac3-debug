@@ -2383,6 +2383,24 @@ body[data-color-theme="black-orange"] #background-layer {
     box-sizing: border-box;
     cursor: pointer;
 }
+#systemInfoWebGLPreview {
+    display: block;
+    position: relative;
+    width: 100%;
+    height: 104px;
+    margin: 0 0 14px;
+    overflow: hidden;
+    border-radius: 6px;
+    background: transparent;
+}
+#systemInfoWebGLPreview .ambient-wave-webgl {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
 #systemInfoBtn {
     color: var(--theme-text-primary);
     background-color: var(--theme-surface);
