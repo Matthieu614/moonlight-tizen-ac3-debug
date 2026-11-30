@@ -602,6 +602,127 @@ function flushDeferredMainUiActions() {
   });
 }
 
+// Resources that are useful only while the app grid is on screen.
+var suspendedAppArtworkSources = new WeakMap();
+var suspendedAppArtworkObserver = null;
+var appVisibilitySuspended = false;
+var resumeHostPollingAfterVisibility = false;
+
+function suspendAppArtworkImage(image) {
+  if (!image || image.tagName !== 'IMG') return;
+  var saved = suspendedAppArtworkSources.get(image) || { src: null, srcset: null };
+  var src = image.getAttribute('src');
+  var srcset = image.getAttribute('srcset');
+  if (src !== null) saved.src = src;
+  if (srcset !== null) saved.srcset = srcset;
+  if (saved.src === null && saved.srcset === null) return;
+  suspendedAppArtworkSources.set(image, saved);
+  if (src !== null) image.removeAttribute('src');
+  if (srcset !== null) image.removeAttribute('srcset');
+}
+
+function suspendAppGridArtwork() {
+  var grid = document.getElementById('game-grid');
+  if (!grid) return;
+  Array.prototype.forEach.call(grid.querySelectorAll('img'), suspendAppArtworkImage);
+  if (suspendedAppArtworkObserver || typeof MutationObserver !== 'function') return;
+  suspendedAppArtworkObserver = new MutationObserver(function(records) {
+    records.forEach(function(record) {
+      if (record.type === 'attributes') {
+        suspendAppArtworkImage(record.target);
+        return;
+      }
+      record.addedNodes.forEach(function(node) {
+        if (node.nodeType !== 1) return;
+        if (node.tagName === 'IMG') suspendAppArtworkImage(node);
+        if (node.querySelectorAll) {
+          Array.prototype.forEach.call(node.querySelectorAll('img'), suspendAppArtworkImage);
+        }
+      });
+    });
+  });
+  suspendedAppArtworkObserver.observe(grid, {
+    childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset']
+  });
+}
+
+function restoreAppGridArtwork() {
+  if (suspendedAppArtworkObserver) {
+    suspendedAppArtworkObserver.disconnect();
+    suspendedAppArtworkObserver = null;
+  }
+  var grid = document.getElementById('game-grid');
+  if (!grid) return;
+  Array.prototype.forEach.call(grid.querySelectorAll('img'), function(image) {
+    var saved = suspendedAppArtworkSources.get(image);
+    if (!saved) return;
+    if (saved.srcset !== null) image.setAttribute('srcset', saved.srcset);
+    if (saved.src !== null) image.setAttribute('src', saved.src);
+    suspendedAppArtworkSources.delete(image);
+  });
+}
+
+function isAmbientContentViewVisible() {
+  var mainUi = document.getElementById('main-ui-layer');
+  var mainContent = document.getElementById('main-content');
+  var transition = document.getElementById('stream-transition-layer');
+  return !document.hidden && !isInGame && mainUi && mainContent &&
+    !mainUi.classList.contains('ui-inactive') &&
+    getComputedStyle(mainUi).display !== 'none' &&
+    !mainContent.classList.contains('settings-view-active') &&
+    transition && getComputedStyle(transition).display === 'none';
+}
+
+function resumeBackgroundUiResources() {
+  if (document.hidden || !isMainUiLayerActive()) return;
+  restoreAppGridArtwork();
+  if (isAmbientContentViewVisible() && typeof updateAmbientBackgroundActivation === 'function') {
+    updateAmbientBackgroundActivation(true);
+  }
+  if (resumeHostPollingAfterVisibility && !isInGame) {
+    var transition = document.getElementById('stream-transition-layer');
+    if (transition && getComputedStyle(transition).display === 'none') {
+      resumeHostPollingAfterVisibility = false;
+      startPollingHosts();
+    }
+  }
+  if (typeof syncScreensaverTimer === 'function') syncScreensaverTimer();
+}
+
+function handleAppVisibilityChange() {
+  if (document.hidden) {
+    appVisibilitySuspended = true;
+    var mainUi = document.getElementById('main-ui-layer');
+    var transition = document.getElementById('stream-transition-layer');
+    resumeHostPollingAfterVisibility = !isInGame && isMainUiLayerActive() &&
+      transition && getComputedStyle(transition).display === 'none';
+    stopPollingHosts();
+    suspendAppGridArtwork();
+    if (typeof updateAmbientBackgroundActivation === 'function') {
+      updateAmbientBackgroundActivation(false);
+    }
+    if (streamTransitionAnimationFrame !== null) {
+      window.cancelAnimationFrame(streamTransitionAnimationFrame);
+      streamTransitionAnimationFrame = null;
+    }
+    if (typeof syncScreensaverTimer === 'function') syncScreensaverTimer();
+    return;
+  }
+
+  if (!appVisibilitySuspended) {
+    if (typeof syncScreensaverTimer === 'function') syncScreensaverTimer();
+    return;
+  }
+  appVisibilitySuspended = false;
+  if (streamTransitionVisible && streamTransitionCanvas && streamTransitionContext &&
+      streamTransitionAnimationFrame === null) {
+    streamTransitionAnimationFrame = window.requestAnimationFrame(animateStreamTransitionBackground);
+  }
+  resumeBackgroundUiResources();
+}
+
+document.addEventListener('visibilitychange', handleAppVisibilityChange);
+
 function showUiLayer(layerId, callback) {
   var layer = resolveUiElement(layerId);
   if (!layer) { if (typeof callback === 'function') callback(); return; }
@@ -611,7 +732,7 @@ function showUiLayer(layerId, callback) {
     if (typeof callback === 'function') callback();
     if (layer.id === 'main-ui-layer') {
       flushDeferredMainUiActions();
-      if (typeof syncScreensaverTimer === 'function') syncScreensaverTimer();
+      resumeBackgroundUiResources();
     }
     return;
   }
@@ -637,7 +758,7 @@ function showUiLayer(layerId, callback) {
     if (typeof callback === 'function') callback();
     if (layer.id === 'main-ui-layer') {
       flushDeferredMainUiActions();
-      if (typeof syncScreensaverTimer === 'function') syncScreensaverTimer();
+      resumeBackgroundUiResources();
     }
   }, UI_FADE_DURATION_MS);
 }
