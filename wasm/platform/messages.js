@@ -2235,7 +2235,15 @@ function handleMessage(msg) {
           }
           Navigation.switch();
           if (!window.isDialogOpen) {
-            Navigation.change(Views.Apps);
+            // A direct Smart Hub launch starts with Hosts as the only stack entry.
+            // Push Apps in that case so showHostsMode() can pop back to Hosts.
+            // Normal launches already have Apps pushed above Hosts; replace that
+            // entry instead of creating a duplicate Apps view.
+            if (Navigation.isActive(Views.Hosts)) {
+              Navigation.push(Views.Apps);
+            } else {
+              Navigation.change(Views.Apps);
+            }
           }
           // Hide the complete transition layer, then stop the background animation 100 ms later.
           if (typeof hideStreamTransitionBackground === "function") {
