@@ -42,21 +42,18 @@ The unit file names `/usr/bin/avocd` as the executable, but does not describe th
 
 A separate `avocd.service` path was present in the extracted systemd unit whitelist, but an attempt to retrieve that file from the TV using `sdb pull` failed with an `unknown reason` error. Its contents and relationship to `avocd-launcher.service` therefore remain unverified. Do not infer its configuration from the launcher unit alone.
 
-## Public AVOC C API register interpretation rule
+## Public AVOC C API register interpretation
 
-For the public AVOC C function signatures being reconstructed for use by Moonlight, apply this project-specific register mapping to **every AVOC function**:
+**Correction to the earlier blanket rule:** the register convention previously inferred from the Game Mode wrappers must not be applied to every exported AVOC function. The newly examined Cloud Game Mode and Low Input Lag wrappers demonstrably consume their first public argument in `r0`, while the Game Mode getter uses a different wrapper layout (its `save_type` and output pointer are consumed from `r1` and `r2`). The AVOC library therefore cannot be treated as having one universal incoming-register pattern based on a single family of functions.
 
-- `r0` is the function's return value: the success code or error code returned to the caller. It is **not counted as a public C parameter**.
-- `r1` carries the first public C parameter.
-- `r2` carries the second public C parameter.
-- `r3` carries the third public C parameter.
-- Further public parameters, if present, must be established from the relevant stack locations.
+For every function, reconstruct the public C arguments from that function's own entry-point data flow:
+- Identify which incoming registers are read before being overwritten.
+- Trace each value into the synchronous proxy call and any output-pointer store.
+- Distinguish the final C return value from incoming arguments and internal proxy-call temporaries.
+- Do not infer the argument count from the D-Bus tuple alone.
+- Record any unusual or function-family-specific ABI explicitly.
 
-Therefore, a function whose public inputs are `source_type` and `mode` has two parameters, corresponding to `r1` and `r2`; it does not have a third parameter merely because `r0` also contains a value. A function with only one public input has that input in `r1`, not an additional parameter in `r0`.
-
-When reconstructing a prototype, count only the public input/output parameters identified by this mapping and the wrapper's data flow. Separately trace the value returned in `r0` on every exit path to establish its success/error behavior. Do not count the return code as an argument, and do not promote internal proxy/D-Bus call values or stack temporaries into public C parameters.
-
-This is the working convention for the AVOC public API investigation in this project. Do not silently replace it with a generic register-argument assumption when documenting the AVOC prototypes.
+The conventional ARM AAPCS register order is a useful baseline, but the actual wrapper instructions are the evidence. In particular, the Cloud Game Mode and Low Input Lag prototypes documented below are based on their own direct register use and must not be forced into the earlier Game Mode-specific mapping.
 
 ## Game Mode
 
@@ -872,3 +869,147 @@ These are the proposed client API declarations to verify independently against t
 
 **Not yet confirmed from this daemon alone:** the client-side `libavoc.so` C ABI, exact DRM enum values, all Auto Motion Plus side effects, runtime permissions for third-party WMP processes, and measured input-latency improvement.
 
+
+## Cloud Game Mode and Low Input Lag — client library `libavoc.so`
+
+### Binary identity and provenance
+
+The uploaded `libavoc.so` was examined directly. Its identity is:
+
+| Property | Observed value |
+|---|---|
+| File | `libavoc.so` |
+| Format | ELF32, little-endian shared object |
+| Architecture | ARM, EABI5 |
+| Dynamic linking | Yes |
+| Stripped | Yes |
+| Build ID | `29524124928a5dc9412591fcf9a6554b37647ccd` |
+| SHA-256 | `8ba4c80f0335432d33eec39421899289a62adbc99dc19c3ebc06054c32b990ca` |
+| Size | 599,916 bytes |
+
+The upload did not include the TV model, firmware/build number, extraction date, or extraction method. Those provenance fields remain unknown. Do not assume this library is from the same firmware as the previously examined `avocd` daemon: the two artifacts have distinct build IDs, and no shared device/firmware provenance was supplied.
+
+The library is stripped, but its dynamic symbol table retains the relevant exported native functions and generated proxy helpers. Focused disassembly was performed using:
+
+```sh
+llvm-objdump -d --triple=thumbv7-unknown-linux-gnueabi \
+  --start-address=0x465a6e18 --stop-address=0x465a7020 libavoc.so
+```
+
+Use the Thumb target triple. The host-default disassembler mode does not correctly decode this ARM Thumb instruction stream.
+
+### Confirmed native Cloud Game Mode C interface
+
+Both public client symbols are present in the dynamic symbol table:
+
+- `avoc_get_cloud_game_mode` — symbol value `0x465a6e19`, size 268 bytes.
+- `avoc_set_cloud_game_mode` — symbol value `0x465a6f25`, size 252 bytes.
+
+The verified function-pointer shapes for this exact library are:
+
+```c
+typedef int (*avoc_set_cloud_game_mode_fn)(int onoff);
+typedef int (*avoc_get_cloud_game_mode_fn)(int *onoff);
+```
+
+#### `avoc_set_cloud_game_mode`
+
+At entry `0x465a6f24`, the wrapper copies incoming `r0` into `r5` (`mov r5, r0`). That value is then forwarded as the integer input to the Cloud Game Mode synchronous proxy call. This establishes one public integer input, `onoff`; no second public input is evidenced.
+
+The wrapper calls the generated Cloud Game Mode proxy path and returns an integer result in the C return register. The exact mapping of native return values to success/failure, and the accepted `onoff` values beyond the expected enable/disable use, are not fully established by this disassembly.
+
+#### `avoc_get_cloud_game_mode`
+
+At entry `0x465a6e18`, the wrapper copies incoming `r0` into `r5` (`mov r5, r0`), preserving it as the caller's output-pointer address. After the synchronous proxy reply is decoded, the wrapper stores the returned Cloud Game Mode state through that pointer (`str r3, [r5]` at `0x465a6e7c`).
+
+This establishes one public pointer argument, `int *onoff`. It is not a no-argument C function, and the output state is not itself the C return value. The function separately returns an integer result. As with the setter, the complete native return-code semantics are not established here.
+
+The corresponding exported generated proxy helpers are present:
+
+- `avoc_proxy_call_get_cloud_game_mode_sync`
+- `avoc_proxy_call_get_cloud_game_mode`
+- `avoc_proxy_call_get_cloud_game_mode_finish`
+- `avoc_proxy_complete_get_cloud_game_mode`
+- `avoc_proxy_call_set_cloud_game_mode_sync`
+- `avoc_proxy_call_set_cloud_game_mode`
+- `avoc_proxy_call_set_cloud_game_mode_finish`
+- `avoc_proxy_complete_set_cloud_game_mode`
+- `avoc_proxy_emit_cloud_game_mode_changed`
+
+The client wrapper evidence is consistent with the previously documented daemon-side D-Bus contracts: Set takes one integer, while Get has no D-Bus input and returns the state plus a separate method result. The C wrapper adapts that D-Bus reply to the output-pointer interface above. Keep the native C ABI, proxy API, and D-Bus tuple contract distinct.
+
+### Confirmed native Low Input Lag status getter
+
+The dynamic symbol table also exports:
+
+- `avoc_get_low_input_lag_status` — symbol value `0x465a795d`, size 256 bytes.
+
+Its verified function-pointer shape for this library is:
+
+```c
+typedef int (*avoc_get_low_input_lag_status_fn)(int *status);
+```
+
+At entry `0x465a795c`, the wrapper copies incoming `r0` into `r6` (`mov r6, r0`). After the proxy reply is decoded, it writes the returned status through that pointer (`str r3, [r6]` at `0x465a79b4`). This is a one-pointer getter; the output status is distinct from the C function's integer return value.
+
+The generated proxy symbols `avoc_proxy_call_get_low_input_lag_status_sync`, `avoc_proxy_call_get_low_input_lag_status`, `avoc_proxy_call_get_low_input_lag_status_finish`, and `avoc_proxy_complete_get_low_input_lag_status` are present. The change-notification emitter `avoc_proxy_emit_low_input_lag_status_changed` is also exported.
+
+**Important limitation:** this pass establishes the native getter ABI and the existence of its proxy/signal support. It does not establish the numeric status enum, whether the status means requested, configured, or physically applied low-latency state, or whether the getter is available in every firmware. No exported native `avoc_set_low_input_lag_status` symbol was found in this library's dynamic symbol table. Do not invent a setter or infer one from the getter.
+
+### Ordinary Game Mode and motion-processing symbols in this library
+
+The same dynamic symbol table contains the ordinary Game Mode functions:
+
+- `avoc_set_game_mode`
+- `avoc_get_game_mode`
+- `avoc_check_game_mode`
+- `avoc_set_game_mode_by_source`
+
+It also contains these Auto Motion Plus functions:
+
+- `avoc_get_auto_motion_plus`
+- `avoc_set_auto_motion_plus`
+- `avoc_check_auto_motion_plus`
+- `avoc_check_auto_motion_plus_by_mode`
+
+Generated proxy helpers for Auto Motion Plus operations are present, including `avoc_proxy_call_reset_auto_motion_plus` and its synchronous/finish forms. This library's dynamic symbol inventory does not show a corresponding exported native `avoc_reset_auto_motion_plus` function.
+
+The presence of these exports establishes API availability in this exact binary, not the complete argument semantics or the runtime side effects of each operation. In particular, the exact interaction between Cloud Game Mode and Auto Motion Plus still requires tracing the relevant daemon call sites and runtime state transitions.
+
+### Interpretation for Ultra Low Latency / internal-player streaming
+
+Combining this client-library evidence with the previously documented `avocd` analysis gives a stronger, but still bounded, picture:
+
+1. Moonlight can resolve a real exported client setter and getter for Cloud Game Mode in this exact `libavoc.so`; the proposed client ABI is no longer speculative.
+2. The daemon examined earlier implements a dedicated Cloud Game Mode setting and a separate video-pipeline path involving `ave_api_set_cloud_game_info`, `secvideo_drm_set_input_lag_mode`, and source-aware low-input-lag helpers.
+3. The daemon's AVE helper debug string defines selector `0` as input-lag mode and `1` as picture-quality mode. This is the AVE helper's mode selector; it must not be confused with the Cloud Game Mode on/off argument or assumed to be the DRM helper's enum.
+4. The daemon also contains explicit UNIPLAYER integration and ordinary Game Mode coordination. This supports preferring Cloud Game Mode for the internal Tizen player path over treating it as an HDMI Game Mode toggle.
+5. The client library exports `avoc_get_low_input_lag_status(int *status)`, which offers a separate status observation path. Its numeric values and exact meaning remain unresolved; it should be logged independently from the Cloud Game Mode state and from each function's return code.
+6. Neither the client getter nor the daemon's stored Cloud Game Mode setting alone proves that AVE/DRM successfully applied the hardware path or that end-to-end input latency improved. Hardware-level confirmation still requires the daemon's AVE/DRM logs or further tracing, and performance claims require measurement.
+
+Because the provenance of the uploaded `libavoc.so` and `avocd` is unknown, compatibility between these two exact binaries is not established. Before deployment, verify that both came from the same target TV/firmware or repeat the symbol/ABI checks on the matching pair.
+
+### Moonlight integration implications
+
+For this exact client library, the dynamic lookup declarations should use:
+
+```c
+typedef int (*avoc_set_cloud_game_mode_fn)(int onoff);
+typedef int (*avoc_get_cloud_game_mode_fn)(int *onoff);
+typedef int (*avoc_get_low_input_lag_status_fn)(int *status);
+```
+
+Recommended integration and diagnostics:
+
+- Resolve both Cloud Game Mode symbols independently; do not assume one is present merely because the other is.
+- On stream start, request Cloud Game Mode only after the internal player connection has started successfully, following the existing post-`LiStartConnectionEx` integration point.
+- Query Cloud Game Mode and log the native return code separately from the output state.
+- Query Low Input Lag status separately and log its return code and output value separately. Until its enum is decoded, log the numeric value without assigning labels such as enabled/disabled.
+- On teardown, request Cloud Game Mode off after releasing the video player, then query the state if the AVOC connection remains usable.
+- Update the WMP supervisor/watchdog cleanup path to disable Cloud Game Mode as well, so a worker crash does not leave the setting enabled.
+- Do not replace the ordinary Game Mode API globally. Use Cloud Game Mode for the internal-player use case and preserve existing behavior for other source types unless separately justified.
+- Do not report the setting as confirmed hardware-level ultra-low-latency operation without AVE/DRM confirmation or measured input-latency data.
+
+**Confirmed by this `libavoc.so`:** exported Cloud Game Mode setter/getter; their one-argument C interfaces; exported Low Input Lag status getter and its output-pointer interface; associated generated proxy helpers and change emitters; ordinary Game Mode and Auto Motion Plus symbol availability.
+
+**Still unresolved:** device/firmware provenance; return-code meanings; accepted Cloud Game Mode values; Low Input Lag status enum and semantic meaning; exact AVE/DRM application result for this library's matching daemon; exact Auto Motion Plus side effects; runtime permission requirements; and measured latency improvement.
