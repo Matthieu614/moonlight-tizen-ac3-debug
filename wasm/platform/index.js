@@ -9436,12 +9436,29 @@ function initializeBubbleAnimation() {
 }
 
 function startAmbientBubbleAnimation() {
-  initializeBubbleAnimation();
+  if (!ambientBubbleContainer) {
+    ambientBubbleContainer = document.getElementById('ambient-bubbles');
+  }
   if (!ambientBubbleContainer) return;
-  ambientBubbleContainer.classList.add('ambient-gamepads-active');
+
+  // Prefer WebGL 2.0. The legacy DOM particles are created only if the
+  // renderer cannot initialize, so supported devices never pay their DOM cost.
+  if (window.AmbientBubblesWebGL &&
+      window.AmbientBubblesWebGL.start(ambientBubbleContainer, function() {
+        initializeBubbleAnimation();
+        if (ambientBubbleContainer) {
+          ambientBubbleContainer.classList.add('ambient-gamepads-active');
+        }
+      })) {
+    return;
+  }
+
+  initializeBubbleAnimation();
+  if (ambientBubbleContainer) ambientBubbleContainer.classList.add('ambient-gamepads-active');
 }
 
 function stopAmbientBubbleAnimation() {
+  if (window.AmbientBubblesWebGL) window.AmbientBubblesWebGL.stop();
   if (ambientBubbleContainer) ambientBubbleContainer.classList.remove('ambient-gamepads-active');
 }
 
