@@ -4588,13 +4588,35 @@ function showSettingsOverview(category) {
 function updateAboutWebGLPreview(active) {
   var preview = document.getElementById('systemInfoWebGLPreview');
   if (!preview) return;
-  if (active && ambientBackgroundPreset === 'waves' &&
-      typeof window.startAmbientWavesWebGL === 'function') {
-    // The preview deliberately has no SVG/Canvas fallback: a visible animation
-    // here means the selected Waves renderer successfully initialized WebGL.
-    window.startAmbientWavesWebGL(preview);
-  } else if (typeof window.stopAmbientWavesWebGL === 'function') {
+
+  // Preview rendering is independent of the full-screen ambient background.
+  // Stop every renderer first so changing presets cannot leave stale canvases
+  // or multiple animation loops attached to the About panel.
+  if (typeof window.stopAmbientWavesWebGL === 'function') {
     window.stopAmbientWavesWebGL();
+  }
+  if (window.AmbientBubblesWebGL) window.AmbientBubblesWebGL.stop();
+  if (window.AmbientSymbolsWebGL) window.AmbientSymbolsWebGL.stop();
+  while (preview.firstChild) preview.removeChild(preview.firstChild);
+  preview.removeAttribute('data-preview-preset');
+
+  if (!active || !ambientBackgroundPreferenceLoaded || ambientBackgroundPreset === 'none') {
+    return;
+  }
+
+  preview.setAttribute('data-preview-preset', ambientBackgroundPreset);
+  if (ambientBackgroundPreset === 'waves') {
+    if (typeof window.startAmbientWavesWebGL === 'function') {
+      window.startAmbientWavesWebGL(preview);
+    }
+  } else if (ambientBackgroundPreset === 'bubbles') {
+    if (window.AmbientBubblesWebGL) {
+      window.AmbientBubblesWebGL.start(preview);
+    }
+  } else if (ambientBackgroundPreset === 'symbols') {
+    if (window.AmbientSymbolsWebGL) {
+      window.AmbientSymbolsWebGL.start(preview);
+    }
   }
 }
 
