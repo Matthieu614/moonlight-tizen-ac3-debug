@@ -2386,11 +2386,12 @@ body[data-color-theme="black-orange"] #background-layer {
 #systemInfoWebGLPreview {
     display: block;
     position: relative;
-    width: 100%;
+    flex: 0 0 104px;
+    width: calc(100% + 100px);
     height: 104px;
-    margin: 0 0 14px;
+    margin: 14px 0 -20px -50px;
     overflow: hidden;
-    border-radius: 6px;
+    border-radius: 0 0 8px 8px;
     background: transparent;
 }
 #systemInfoWebGLPreview .ambient-wave-webgl {
@@ -2402,6 +2403,9 @@ body[data-color-theme="black-orange"] #background-layer {
     pointer-events: none;
 }
 #systemInfoBtn {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
     color: var(--theme-text-primary);
     background-color: var(--theme-surface);
     width: 100%;
