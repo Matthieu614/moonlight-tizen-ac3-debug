@@ -9535,6 +9535,28 @@ function initializeAmbientSymbols() {
 }
 
 function startAmbientSymbolsAnimation() {
+  if (!ambientSymbolsContainer) {
+    ambientSymbolsContainer = document.getElementById('ambient-symbols');
+  }
+  if (!ambientSymbolsContainer) return;
+
+  // Prefer WebGL 2.0. The legacy symbol spans are created only when the
+  // renderer cannot initialize or when its context is lost.
+  if (window.AmbientSymbolsWebGL &&
+      window.AmbientSymbolsWebGL.start(ambientSymbolsContainer, function() {
+        initializeAmbientSymbols();
+        if (ambientSymbolsContainer) {
+          ambientSymbolsContainer.classList.add('ambient-symbols-active');
+          ambientSymbolElements.forEach(function(element) {
+            if (!element.classList.contains('ambient-symbol-animating')) {
+              element.classList.add('ambient-symbol-animating');
+            }
+          });
+        }
+      })) {
+    return;
+  }
+
   initializeAmbientSymbols();
   if (!ambientSymbolsContainer) return;
   ambientSymbolsContainer.classList.add('ambient-symbols-active');
@@ -9546,6 +9568,7 @@ function startAmbientSymbolsAnimation() {
 }
 
 function stopAmbientSymbolsAnimation() {
+  if (window.AmbientSymbolsWebGL) window.AmbientSymbolsWebGL.stop();
   if (ambientSymbolsContainer) ambientSymbolsContainer.classList.remove('ambient-symbols-active');
 }
 
