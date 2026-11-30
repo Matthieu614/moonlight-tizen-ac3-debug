@@ -7883,6 +7883,11 @@ function startGame(host, appID) {
         persistedPreferences.frameRate = '30';
         requiredPreferenceWrites.push(storeData('frameRate', '30', null));
       }
+      // A TV capability query is relevant to this stream only when HDR is enabled
+      // in the saved preferences. Do not query AVInfo for an HDR-disabled stream.
+      if (persistedHdrEnabled && isHdrCapable === null) {
+        refreshHdrCapability();
+      }
       if ((persistedCodec === 'H264' || isHdrCapable === false) && persistedHdrEnabled) {
         streamSettings.hdrMode = 0;
         persistedPreferences.hdrMode = false;
@@ -13472,13 +13477,14 @@ function onWindowLoad() {
     return;
   }
 
-  // Run synchronous Tizen metadata queries only after the launch splash has completed.
-  initializeStartupDeviceInfo();
-  registerMemoryUsageCallback();
-
-  var buildVer = getBuildVersion(appInfo && appInfo.version ? appInfo.version : '0');
-  console.log('%c[index.js, onWindowLoad]', 'color: green;', 'App Version: ' + (appInfo && appInfo.name ? appInfo.name : 'Moonlight') + ' v' + buildVer);
   if (!_directSmartHubLaunch) {
+    // These APIs support normal UI features only. Keep them out of the direct
+    // Smart Hub path, which proceeds straight to the requested stream.
+    initializeStartupDeviceInfo();
+    registerMemoryUsageCallback();
+
+    var buildVer = getBuildVersion(appInfo && appInfo.version ? appInfo.version : '0');
+    console.log('%c[index.js, onWindowLoad]', 'color: green;', 'App Version: ' + (appInfo && appInfo.name ? appInfo.name : 'Moonlight') + ' v' + buildVer);
     initSamsungKeys();
     initSpecialKeys();
   }
