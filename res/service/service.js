@@ -40,13 +40,18 @@ function log(message) {
   console.log('[SmartHub Service] ' + message);
 }
 
-function finish(req, status, shouldExit) {
+function finish(req, status, shouldExit, requestId) {
   try {
     if (req) {
-      req.replyResult([new tizen.ApplicationControlData('status', [status])]);
+      var replyData = [new tizen.ApplicationControlData('status', [status])];
+      if (requestId) replyData.push(new tizen.ApplicationControlData('requestId', [requestId]));
+      log('Replying to AppControl: status=' + status + (requestId ? ', requestId=' + requestId : ''));
+      req.replyResult(replyData);
+    } else {
+      log('Cannot reply to AppControl because no request handle is available: ' + status);
     }
   } catch (e) {
-    log('Could not reply to AppControl: ' + e.message);
+    log('Could not reply to AppControl: ' + e.message + (requestId ? ', requestId=' + requestId : ''));
   }
   if (shouldExit !== false) {
     setTimeout(function() {
@@ -142,30 +147,33 @@ function startLocalServer() {
 
 function handleDataInRequest() {
   var req = null;
+  var requestId = null;
   try {
     req = tizen.application.getCurrentApplication().getRequestedAppControl();
     if (!req || !req.appControl || !req.appControl.data) {
       log('No AppControl data received.');
-      finish(req, 'nothing to process');
+      finish(req, 'nothing to process', true, requestId);
       return;
     }
 
     var previewJson = null;
     req.appControl.data.forEach(function(entry) {
       if (entry.key === 'preview' || entry.key === 'Preview') previewJson = entry.value && entry.value[0];
+      if (entry.key === 'requestId') requestId = entry.value && entry.value[0];
     });
+    log('Processing AppControl request' + (requestId ? ' requestId=' + requestId : '') + '.');
     if (!previewJson) {
-      finish(req, 'nothing to publish');
+      finish(req, 'nothing to publish', true, requestId);
       return;
     }
     if (!webapis || !webapis.preview || typeof webapis.preview.setPreviewData !== 'function') {
-      finish(req, 'preview API unavailable' + (loadError ? ': ' + loadError : ''));
+      finish(req, 'preview API unavailable' + (loadError ? ': ' + loadError : ''), true, requestId);
       return;
     }
 
     var parsedPreviewData = JSON.parse(previewJson);
     if (!parsedPreviewData || !Array.isArray(parsedPreviewData.sections)) {
-      finish(req, 'invalid preview payload');
+      finish(req, 'invalid preview payload', true, requestId);
       return;
     }
     log('Preview data received. Size: ' + previewJson.length + ' bytes');
@@ -202,16 +210,16 @@ function handleDataInRequest() {
           // Preview payload. Failed updates must keep serving the last published URLs.
           routeMap = nextRouteMap;
           log('Preview set successfully. Service remains alive to serve HTTP requests.');
-          finish(req, 'ok', false);
+          finish(req, 'ok', false, requestId);
         }, function(error) {
           var message = error && error.message ? error.message : String(error || 'unknown error');
           log('Preview data setting failed: ' + message);
-          finish(req, 'preview API failed: ' + message);
+          finish(req, 'preview API failed: ' + message, true, requestId);
         });
       } catch (apiError) {
         var message = apiError && apiError.message ? apiError.message : String(apiError);
         log('Preview API threw an exception: ' + message);
-        finish(req, 'preview API exception: ' + message);
+        finish(req, 'preview API exception: ' + message, true, requestId);
       }
     };
 
@@ -221,14 +229,14 @@ function handleDataInRequest() {
       startLocalServer().then(publishPreview, function(serverError) {
         var message = serverError && serverError.message ? serverError.message : String(serverError);
         log('Could not start local HTTP server: ' + message);
-        finish(req, 'HTTP server failed: ' + message);
+        finish(req, 'HTTP server failed: ' + message, true, requestId);
       });
     } else {
       publishPreview();
     }
   } catch (e) {
     log('Error handling AppControl request: ' + e.message);
-    finish(req, 'exception: ' + e.message);
+    finish(req, 'exception: ' + e.message, true, requestId);
   }
 }
 
