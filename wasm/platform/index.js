@@ -9514,6 +9514,7 @@ function stopAmbientSymbolsAnimation() {
 
 function destroyAmbientBackground(preset) {
   if (preset === 'waves') {
+    if (typeof window.stopAmbientWavesWebGL === 'function') window.stopAmbientWavesWebGL();
     var waveSvg = document.getElementById('ambient-wave-svg');
     if (waveSvg) {
       if (!ambientWaveTemplate) ambientWaveTemplate = waveSvg.cloneNode(true);
@@ -9552,6 +9553,7 @@ function restoreAmbientWaveBackground() {
   // Reattach the detached SVG instead of cloning it, keeping only one copy
   // of the animated wave tree in memory across hide/show cycles.
   waveWrapper.appendChild(ambientWaveTemplate);
+  if (typeof window.startAmbientWavesWebGL === 'function') window.startAmbientWavesWebGL();
 }
 
 function updateAmbientBackgroundActivation(activate) {
