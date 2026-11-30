@@ -720,8 +720,9 @@ function handleAppVisibilityChange() {
       }
       releaseStreamTransitionWebGL();
       streamTransitionRenderer = 'none';
-      streamTransitionCanvas.width = 1;
-      streamTransitionCanvas.height = 1;
+      // Release the backing store completely while the transition is off-screen.
+      streamTransitionCanvas.width = 0;
+      streamTransitionCanvas.height = 0;
       streamTransitionCanvas = null;
       streamTransitionContext = null;
     }
@@ -6539,6 +6540,10 @@ function releaseStreamTransitionWebGL() {
     try {
       if (streamTransitionGlBuffer) streamTransitionGl.deleteBuffer(streamTransitionGlBuffer);
       if (streamTransitionGlProgram) streamTransitionGl.deleteProgram(streamTransitionGlProgram);
+
+      // Explicitly relinquish the context; WebGL objects are not GC-managed resources.
+      var loseContextExtension = streamTransitionGl.getExtension('WEBGL_lose_context');
+      if (loseContextExtension) loseContextExtension.loseContext();
     } catch (error) {
       console.warn('%c[index.js, releaseStreamTransitionWebGL]', 'color: gray;', 'Could not release WebGL resources:', error);
     }
@@ -7173,8 +7178,9 @@ function hideStreamTransitionBackground(afterHidden) {
       streamTransitionRenderer = 'none';
       streamTransitionContext = null;
       if (streamTransitionCanvas) {
-        streamTransitionCanvas.width = 1;
-        streamTransitionCanvas.height = 1;
+        // Drop the Canvas 2D/WebGL drawing buffer before cutting the reference.
+        streamTransitionCanvas.width = 0;
+        streamTransitionCanvas.height = 0;
       }
       streamTransitionCanvas = null;
       streamTransitionTeardownTimeout = null;
