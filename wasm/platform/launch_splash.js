@@ -331,6 +331,17 @@
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         gl.clearColor(0, 0, 0, 0);
+        glCanvas.addEventListener('webglcontextlost', function(event) {
+          event.preventDefault();
+          var renderer = splashWebGL;
+          splashWebGL = null;
+          if (renderer && renderer.canvas.parentNode) {
+            renderer.canvas.width = 0;
+            renderer.canvas.height = 0;
+            renderer.canvas.parentNode.removeChild(renderer.canvas);
+          }
+          canvas.style.visibility = '';
+        }, false);
         stage.appendChild(glCanvas);
         canvas.style.visibility = 'hidden';
 
@@ -405,7 +416,7 @@
               gl.useProgram(trailProgram);
               gl.uniform2f(trailResolution, FRAME_WIDTH, FRAME_HEIGHT);
               gl.bindBuffer(gl.ARRAY_BUFFER, trailBuffer);
-              gl.bufferSubData(gl.ARRAY_BUFFER, 0, trailData.subarray(0, trailVertexCount * 3));
+              gl.bufferSubData(gl.ARRAY_BUFFER, 0, trailData, 0, trailVertexCount * 3);
               gl.enableVertexAttribArray(trailPosition);
               gl.vertexAttribPointer(trailPosition, 2, gl.FLOAT, false, 12, 0);
               gl.enableVertexAttribArray(trailAlpha);
@@ -416,7 +427,7 @@
               gl.useProgram(program);
               gl.uniform2f(starResolution, FRAME_WIDTH, FRAME_HEIGHT);
               gl.bindBuffer(gl.ARRAY_BUFFER, starBuffer);
-              gl.bufferSubData(gl.ARRAY_BUFFER, 0, starData.subarray(0, starCount * 4));
+              gl.bufferSubData(gl.ARRAY_BUFFER, 0, starData, 0, starCount * 4);
               gl.enableVertexAttribArray(starPosition);
               gl.vertexAttribPointer(starPosition, 2, gl.FLOAT, false, 16, 0);
               gl.enableVertexAttribArray(starSize);
