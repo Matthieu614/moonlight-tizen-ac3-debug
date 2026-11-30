@@ -701,5 +701,7 @@
     "Host-client latency:": "Задержка между хостом и клиентом:",
     "Memory usage: %1$s": "Использование памяти: %1$s",
     "The application has exceeded its maximum memory limit of %1$s.": "Приложение превысило максимальный лимит памяти: %1$s.",
-    "WebGL 2.0 compatible:": "Совместимость с WebGL 2.0:"
+    "WebGL 2.0 compatible:": "Совместимость с WebGL 2.0:",
+    "A stream is already active or starting. Close it before launching another app.": "Трансляция уже активна или запускается. Закройте её, прежде чем запускать другое приложение.",
+    "Close the current dialog before launching another app.": "Закройте текущее диалоговое окно, прежде чем запускать другое приложение."
 }
