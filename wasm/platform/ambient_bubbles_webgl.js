@@ -214,7 +214,10 @@
       var y = startY + (endY - startY) * progress;
       var rotation = particle.rotation + particle.direction * progress;
       var alpha = particle.opacity * (1 - progress);
-      writeQuad(count * 36, x, y, cssSize, rotation, alpha, particle.blur, width, height);
+      // Increase the blur radius as the particle rises and fades. The initial
+      // per-particle blur remains 0-3px; the fade adds up to 7px more.
+      var blur = particle.blur + progress * 7;
+      writeQuad(count * 36, x, y, cssSize, rotation, alpha, blur, width, height);
       count++;
     }
 
