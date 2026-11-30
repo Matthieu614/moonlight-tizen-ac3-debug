@@ -705,6 +705,15 @@ function handleAppVisibilityChange() {
       window.cancelAnimationFrame(streamTransitionAnimationFrame);
       streamTransitionAnimationFrame = null;
     }
+    // Drop the transition canvas backing store and its per-star objects while the
+    // app is off-screen. The transition state itself remains intact for resume.
+    if (streamTransitionCanvas) {
+      streamTransitionStars = [];
+      streamTransitionCanvas.width = 1;
+      streamTransitionCanvas.height = 1;
+      streamTransitionCanvas = null;
+      streamTransitionContext = null;
+    }
     if (typeof syncScreensaverTimer === 'function') syncScreensaverTimer();
     return;
   }
@@ -714,9 +723,18 @@ function handleAppVisibilityChange() {
     return;
   }
   appVisibilitySuspended = false;
-  if (streamTransitionVisible && streamTransitionCanvas && streamTransitionContext &&
-      streamTransitionAnimationFrame === null) {
-    streamTransitionAnimationFrame = window.requestAnimationFrame(animateStreamTransitionBackground);
+  if (streamTransitionVisible && streamTransitionAnimationFrame === null) {
+    var transitionCanvas = createStreamTransitionBackground();
+    if (transitionCanvas) {
+      streamTransitionCanvas = transitionCanvas;
+      streamTransitionCanvas.width = Math.max(1, window.innerWidth);
+      streamTransitionCanvas.height = Math.max(1, window.innerHeight);
+      streamTransitionContext = streamTransitionCanvas.getContext('2d');
+      if (streamTransitionContext && streamTransitionBackgroundEnabled) {
+        initializeStreamTransitionStars();
+        animateStreamTransitionBackground();
+      }
+    }
   }
   resumeBackgroundUiResources();
 }
