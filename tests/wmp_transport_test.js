@@ -15,12 +15,16 @@ const engineAvoc = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/
 const engineApi = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/engine_api.c'), 'utf8');
 const supervisor = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/WmpSupervisor.cs'), 'utf8');
 const avocInvestigation = fs.readFileSync(path.join(__dirname, '../wmp/AVOC-TIZEN60-INVESTIGATION.md'), 'utf8');
-assert.ok(/typedef int \(\*avoc_set_game_mode_fn\)\(int save_type, int on\)/.test(engineAvoc) && engineAvoc.includes('s_set_game_mode(save_type, on)'),
-  'AVOC setter must use the confirmed two-argument C ABI');
-assert.ok(/typedef int \(\*avoc_get_game_mode_fn\)\(int save_type, int \*mode\)/.test(engineAvoc) &&
-  engineAvoc.includes('s_get_game_mode(0, &observed_mode)') &&
-  engineAvoc.includes('Modo Juego actual: %d (0=Off, 1=On, 2=Auto)'),
-  'trace-only AVOC getter must use the confirmed two-argument C ABI');
+assert.ok(/typedef int \(\*avoc_set_cloud_game_mode_fn\)\(int onoff\)/.test(engineAvoc) &&
+  engineAvoc.includes('s_set_cloud_game_mode(enabled)') &&
+  engineAvoc.includes('ml_avoc_set_cloud_game_mode_with_retry(int on, int max_retries)'),
+  'Cloud Game Mode setter must use the confirmed one-argument C ABI and retry wrapper');
+assert.ok(/typedef int \(\*avoc_get_low_input_lag_status_fn\)\(int \*status\)/.test(engineAvoc) &&
+  engineAvoc.includes('s_get_low_input_lag_status(&observed_status)') &&
+  engineAvoc.includes('Normal (OFF)') &&
+  engineAvoc.includes('Low latency') &&
+  engineAvoc.includes('Ultra-low latency (FAST)'),
+  'trace-only AVE Low Input Lag getter must log the three documented states');
 assert.ok(avocInvestigation.includes('typedef int (*avoc_set_game_mode_fn)(int save_type, int mode);'),
   'AVOC investigation must document the setter as a two-argument C ABI');
 assert.ok(avocInvestigation.includes('typedef int (*avoc_get_game_mode_fn)(int save_type, int *mode);'),
@@ -28,16 +32,19 @@ assert.ok(avocInvestigation.includes('typedef int (*avoc_get_game_mode_fn)(int s
 assert.ok(!avocInvestigation.includes('typedef int (*avoc_get_game_mode_fn)(int reserved, int save_type, int *mode);') &&
   !avocInvestigation.includes('typedef int (*avoc_set_game_mode_fn)(int save_type, int mode, int'),
   'AVOC investigation must not describe obsolete or three-argument prototypes');
-assert.ok(/ml_avoc_set_game_mode_with_retry\(1, 0, max_retries\)[\s\S]*ml_avoc_set_game_mode_with_retry\(0, 0, max_retries\)/.test(engineAvoc),
-  'native AVOC full-off must attempt source and global scopes independently');
-assert.ok(engineApi.includes('ml_avoc_force_game_mode_off(3)'),
-  'normal WMP teardown must use the AVOC full-off helper');
-assert.ok(supervisor.includes('AvocSetGameMode(saveType, 0)'),
-  'the independent supervisor must call AVOC with the confirmed two-argument ABI');
-assert.ok(supervisor.includes('ForceGameModeFullOff("WMP startup watchdog termination")'),
-  'the startup watchdog must restore AVOC before force-killing WMP');
-assert.ok(supervisor.includes('ForceGameModeFullOff("unexpected WMP process termination")'),
-  'unexpected WMP process death must trigger AVOC full-off in the supervisor');
+assert.ok(engineApi.includes('ml_avoc_set_cloud_game_mode_with_retry(1, 3)') &&
+  engineApi.includes('ml_avoc_set_cloud_game_mode_with_retry(0, 3)'),
+  'WMP must enable Cloud Game Mode after connection start and disable it after player teardown');
+assert.ok(!engineApi.includes('ml_avoc_force_game_mode_off') &&
+  !engineAvoc.includes('avoc_set_game_mode') &&
+  !engineAvoc.includes('avoc_get_game_mode'),
+  'the active native integration must no longer use conventional Game Mode APIs');
+assert.ok(supervisor.includes('AvocSetCloudGameMode(0)'),
+  'the independent supervisor must disable Cloud Game Mode using its one-argument ABI');
+assert.ok(supervisor.includes('ForceCloudGameModeOff("WMP startup watchdog termination")'),
+  'the startup watchdog must disable Cloud Game Mode before force-killing WMP');
+assert.ok(supervisor.includes('ForceCloudGameModeOff("unexpected WMP process termination")'),
+  'unexpected WMP process death must trigger Cloud Game Mode cleanup in the supervisor');
 assert.ok(supervisor.includes('cleanupThread.Join(2500)') && supervisor.includes('cleanup.Join(5000)'),
   'AVOC cleanup waits must be bounded so a stalled firmware call cannot block the WMP watchdog or supervisor exit');
 assert.ok(/case "get_logs":[\s\S]{0,220}SendNewNativeDiagnosticLogs\(appId, remotePort, id\)/.test(hostProtocol),
