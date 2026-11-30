@@ -1964,6 +1964,11 @@
     }
   }
 
+  // These handlers are installed once for this page-lifetime transport singleton.
+  // They deliberately survive close()/stopStream(): the same transport object is
+  // reused by later ESPlusPlayer sessions, and every input path is gated by
+  // nativeInputActive() (or only clears local pointer/key state). Removing and
+  // re-adding them per stream would risk duplicate or missing input handlers.
   if (global.document && global.document.addEventListener) {
     global.document.addEventListener('keydown', onPhysicalKeyboard, true);
     global.document.addEventListener('keyup', onPhysicalKeyboard, true);
