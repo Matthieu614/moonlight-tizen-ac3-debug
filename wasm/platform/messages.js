@@ -2227,6 +2227,12 @@ function handleMessage(msg) {
         }), 10000, 'Application list recovery', function() {
           appListOperation.cancel();
         }).then(function() {
+          // Stream termination acquired this lock before recovery began. showApps()
+          // does not own a lock that was already held, so release it explicitly
+          // only after the refreshed Apps list has been rendered successfully.
+          if (typeof unlockAppListInteraction === 'function') {
+            unlockAppListInteraction();
+          }
           Navigation.switch();
           if (!window.isDialogOpen) {
             Navigation.change(Views.Apps);
