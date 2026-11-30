@@ -10349,7 +10349,10 @@ function initDirectSamsungKeys() {
   });
 }
 
+var specialKeysInitialized = false;
 function initSpecialKeys() {
+  if (specialKeysInitialized) return;
+  specialKeysInitialized = true;
   console.log('%c[index.js, initSpecialKeys]', 'color: green;', 'Initializing special TV input keys...');
 
   // Recover lost video focus on the first keyboard input without consuming it.
