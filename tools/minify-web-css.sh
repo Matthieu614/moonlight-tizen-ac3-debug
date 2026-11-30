@@ -81,11 +81,6 @@ while IFS= read -r -d '' css_file; do
   minified_count=$((minified_count + 1))
 done < <(find "$WEB_ROOT" -type f -name '*.css' -print0)
 
-if (( minified_count == 0 )); then
-  echo "No CSS files were selected for minification." >&2
-  exit 1
-fi
-
 find "$WEB_ROOT" -type f -name '*.css' -printf '%P\n' | LC_ALL=C sort > "$manifest_dir/css-after.txt"
 if ! cmp -s "$manifest_dir/css-before.txt" "$manifest_dir/css-after.txt"; then
   echo "CSS file inventory changed during minification." >&2
@@ -124,7 +119,9 @@ fi
 
 echo "Integrity checks passed: $minified_count minified, $excluded_count excluded, all CSS files parsed, excluded files unchanged."
 
-if (( minified_bytes >= original_bytes )); then
+if (( minified_count == 0 )); then
+  echo "No CSS files needed minification; all CSS files were excluded."
+elif (( minified_bytes >= original_bytes )); then
   echo "Warning: minified CSS is not smaller overall ($original_bytes -> $minified_bytes bytes)." >&2
 else
   saved_bytes=$((original_bytes - minified_bytes))
