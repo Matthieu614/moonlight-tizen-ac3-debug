@@ -459,18 +459,18 @@
             gl.clear(gl.COLOR_BUFFER_BIT);
             if (trailVertexCount) {
               gl.useProgram(trailProgram);
+              gl.bindVertexArray(trailVao);
               gl.uniform2f(trailResolution, FRAME_WIDTH, FRAME_HEIGHT);
               gl.bindBuffer(gl.ARRAY_BUFFER, trailBuffer);
               gl.bufferSubData(gl.ARRAY_BUFFER, 0, trailData, 0, trailVertexCount * 3);
-              gl.bindVertexArray(trailVao);
               gl.drawArrays(gl.LINES, 0, trailVertexCount);
             }
             if (starCount) {
               gl.useProgram(program);
+              gl.bindVertexArray(starVao);
               gl.uniform2f(starResolution, FRAME_WIDTH, FRAME_HEIGHT);
               gl.bindBuffer(gl.ARRAY_BUFFER, starBuffer);
               gl.bufferSubData(gl.ARRAY_BUFFER, 0, starData, 0, starCount * 4);
-              gl.bindVertexArray(starVao);
               gl.drawArrays(gl.POINTS, 0, starCount);
             }
           }
@@ -478,9 +478,12 @@
         return true;
       } catch (error) {
         if (gl) {
+          if (starVao) gl.deleteVertexArray(starVao);
+          if (trailVao) gl.deleteVertexArray(trailVao);
           if (starBuffer) gl.deleteBuffer(starBuffer);
           if (trailBuffer) gl.deleteBuffer(trailBuffer);
           if (program) gl.deleteProgram(program);
+          if (trailProgram) gl.deleteProgram(trailProgram);
           var failedExtension = gl.getExtension('WEBGL_lose_context');
           if (failedExtension) failedExtension.loseContext();
         }
