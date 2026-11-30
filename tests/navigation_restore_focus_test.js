@@ -19,4 +19,19 @@ assert.ok(
   'Restoring modal navigation focus must also restart navigation input after streaming'
 );
 
+const messagesSource = fs.readFileSync(
+  path.join(__dirname, '../wasm/platform/messages.js'),
+  'utf8'
+);
+assert.match(
+  source,
+  /isActive: \(view\) => Stack\.get\(\) === view/,
+  'Navigation must expose the current stack entry for lifecycle recovery'
+);
+assert.match(
+  messagesSource,
+  /if \(Navigation\.isActive\(Views\.Hosts\)\) \{\s*Navigation\.push\(Views\.Apps\);\s*\} else \{\s*Navigation\.change\(Views\.Apps\);/,
+  'A direct Smart Hub stream must push Apps above Hosts so Back can restore Hosts'
+);
+
 console.log('Navigation modal focus restoration tests passed.');
