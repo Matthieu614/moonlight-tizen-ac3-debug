@@ -5,30 +5,30 @@
 (function() {
   'use strict';
 
-  var FPS = 30;
-  var TOTAL_FRAMES = 198; // 6.6 seconds: shorten the original presentation by 2 seconds.
-  var ANIMATED_FRAME_COUNT = 168;
+  var FPS = 60;
+  var TOTAL_FRAMES = 396; // 6.6 seconds: shorten the original presentation by 2 seconds.
+  var ANIMATED_FRAME_COUNT = 336;
   // Keep a barely perceptible star drift after the logo settles, rather than
   // freezing the background during the final hold and UI hand-off.
-  var STAR_HOLD_SPEED = 0.45;
-  var SECTOR_INTERVAL_FRAMES = 9;
-  var SECTOR_FADE_FRAMES = 9;
-  var SECTOR_PHASE_FRAMES = 72;
-  var SETTLE_FRAMES = 36;
-  var DOLBY_LOGO_FADE_START_FRAME = 123;
-  var DOLBY_LOGO_FADE_IN_FRAMES = 15;
+  var STAR_HOLD_SPEED = 0.225;
+  var SECTOR_INTERVAL_FRAMES = 18;
+  var SECTOR_FADE_FRAMES = 18;
+  var SECTOR_PHASE_FRAMES = 144;
+  var SETTLE_FRAMES = 72;
+  var DOLBY_LOGO_FADE_START_FRAME = 246;
+  var DOLBY_LOGO_FADE_IN_FRAMES = 30;
 
   var FRAME_WIDTH = 1280;
   var FRAME_HEIGHT = 720;
   var STAR_COUNT = 2000;
-  var STAR_SPEED = 25.0;
-  var STAR_SPEED_PEAK = 30.0;
-  var STAR_ACCELERATION_FRAMES = 8;
+  var STAR_SPEED = 12.5;
+  var STAR_SPEED_PEAK = 15.0;
+  var STAR_ACCELERATION_FRAMES = 16;
   var STAR_DECEL_LOG_STRENGTH = 2.5;
   var STAR_TRAIL_MAX_LENGTH = 30.0;
   var STAR_TRAIL_RADIAL_FRACTION = 0.075;
   var STAR_TRAIL_MAX_OPACITY = 0.22;
-  var STAR_TRAIL_MIN_SPEED = 0.35;
+  var STAR_TRAIL_MIN_SPEED = 0.175;
   var MAX_STAR_DEPTH = 1500.0;
   var STAR_MIN_OPACITY = 0.15;
   var STAR_DEPTH_OPACITY_POWER = 1.3;
@@ -647,7 +647,10 @@
       // Advance the simulation once per displayed frame. Catch-up loops after a
       // delayed frame create bursts of thousands of updates and visible stutter.
       if (targetFrame > lastRenderedFrame) {
-        starField.update(starSpeedForFrame(targetFrame));
+        // Speeds are expressed per 60 Hz frame. Scale by elapsed frame steps
+        // so dropped frames do not slow the starfield or require catch-up loops.
+        var elapsedFrames = lastRenderedFrame < 0 ? 1 : targetFrame - lastRenderedFrame;
+        starField.update(starSpeedForFrame(targetFrame) * elapsedFrames);
       }
       lastRenderedFrame = targetFrame;
       var currentSpeed = targetFrame < ANIMATED_FRAME_COUNT
@@ -742,12 +745,18 @@
     function waitForUiReveal() {
       var mainUi = document.getElementById('main-ui-layer');
 
+      var lastHandoffFrameAt = 0;
       function waitFrame() {
         if (splashFadeCompleted) return;
 
         // Continue the low-speed starfield while startup runs and throughout
-        // the crossfade, so the presentation never freezes before it disappears.
-        starField.update(STAR_HOLD_SPEED);
+        // the crossfade, scaling movement to elapsed time at the 60 Hz baseline.
+        var handoffFrameAt = nowMilliseconds();
+        var elapsedFrames = lastHandoffFrameAt > 0
+          ? Math.max(0, (handoffFrameAt - lastHandoffFrameAt) * FPS / 1000)
+          : 1;
+        lastHandoffFrameAt = handoffFrameAt;
+        starField.update(STAR_HOLD_SPEED * elapsedFrames);
         drawStarField(STAR_HOLD_SPEED);
 
         if (mainUi && !mainUi.classList.contains('ui-inactive') &&
