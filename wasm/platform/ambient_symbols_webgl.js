@@ -125,6 +125,7 @@
       var row = Math.floor(cell / 5);
       var duration = 4 + Math.random() * 3;
       particles.push({
+        cell: cell,
         symbol: Math.floor(Math.random() * SYMBOLS.length),
         x: ((column + 0.5) * 20 + (-5 + Math.random() * 10)) / 100,
         y: ((row + 0.5) * 25 + (-5 + Math.random() * 10)) / 100,
@@ -133,6 +134,36 @@
         delay: -Math.random() * duration * 0.85
       });
     }
+  }
+
+  function recycleParticle(particle, now) {
+    var start = Math.floor(Math.random() * COUNT);
+    var cell = particle.cell;
+    for (var offset = 0; offset < COUNT; offset++) {
+      var candidate = (start + offset) % COUNT;
+      var occupied = false;
+      for (var i = 0; i < particles.length; i++) {
+        var other = particles[i];
+        if (other !== particle && other.cell === candidate) {
+          occupied = true;
+          break;
+        }
+      }
+      if (!occupied) {
+        cell = candidate;
+        break;
+      }
+    }
+    particle.cell = cell;
+    var column = cell % 5;
+    var row = Math.floor(cell / 5);
+    particle.symbol = Math.floor(Math.random() * SYMBOLS.length);
+    particle.x = ((column + 0.5) * 20 + (-5 + Math.random() * 10)) / 100;
+    particle.y = ((row + 0.5) * 25 + (-5 + Math.random() * 10)) / 100;
+    particle.size = (2.5 + Math.random() * 10.5) / 100;
+    particle.duration = 4 + Math.random() * 3;
+    particle.delay = 0;
+    particle.restartedAt = now;
   }
 
   function resize() {
@@ -174,8 +205,14 @@
     var count = 0;
     for (var i = 0; i < particles.length; i++) {
       var particle = particles[i];
-      var cycle = (elapsed - particle.delay) % particle.duration;
-      var progress = cycle / particle.duration;
+      var particleElapsed = elapsed + (particle.restartedAt === undefined
+        ? -particle.delay
+        : (now - particle.restartedAt) / 1000);
+      var progress = particleElapsed / particle.duration;
+      if (progress >= 1) {
+        recycleParticle(particle, now);
+        progress = 0;
+      }
       var scale;
       var opacity;
       if (progress <= 0.9) {
