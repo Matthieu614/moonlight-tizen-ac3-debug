@@ -223,12 +223,242 @@
     context.lineCap = 'round';
     context.lineJoin = 'round';
 
+    initializeSplashWebGL();
+
     var opacityBuckets = [];
     for (var bucketIndex = 0; bucketIndex < 16; bucketIndex++) {
       opacityBuckets.push({ alpha: bucketIndex / 15, stars: [] });
     }
 
-    function drawStarField(speed) {
+    var splashWebGL = null;
+
+    function initializeSplashWebGL() {
+      if (!window.WebGL2RenderingContext) return false;
+      var glCanvas = document.createElement('canvas');
+      glCanvas.width = FRAME_WIDTH;
+      glCanvas.height = FRAME_HEIGHT;
+      glCanvas.setAttribute('aria-hidden', 'true');
+      glCanvas.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;z-index:0;pointer-events:none;';
+      var gl = null;
+      var program = null;
+      var starBuffer = null;
+      var trailBuffer = null;
+      var starData = new Float32Array(STAR_COUNT * 4);
+      var trailData = new Float32Array(STAR_COUNT * 6);
+      var starCount = 0;
+      var trailVertexCount = 0;
+
+      var vertexSource = '#version 300 es\nin vec2 a_position; in float a_size; in float a_alpha; uniform vec2 u_resolution; out float v_alpha; void main(){ vec2 clip=(a_position/u_resolution)*2.0-1.0; gl_Position=vec4(clip.x,-clip.y,0.0,1.0); gl_PointSize=max(1.0,a_size); v_alpha=a_alpha; }';
+      var fragmentSource = '#version 300 es\nprecision mediump float; in float v_alpha; out vec4 outColor; void main(){ vec2 p=gl_PointCoord*2.0-1.0; float d=length(p); float aa=max(fwidth(d),0.002); float coverage=1.0-smoothstep(1.0-aa,1.0,d); float a=v_alpha*coverage; outColor=vec4(a,a,a,a); }';
+      var trailVertexSource = '#version 300 es\nin vec2 a_position; in float a_alpha; uniform vec2 u_resolution; out float v_alpha; void main(){ vec2 clip=(a_position/u_resolution)*2.0-1.0; gl_Position=vec4(clip.x,-clip.y,0.0,1.0); v_alpha=a_alpha; }';
+      var trailFragmentSource = '#version 300 es\nprecision mediump float; in float v_alpha; out vec4 outColor; void main(){ outColor=vec4(v_alpha,v_alpha,v_alpha,v_alpha); }';
+
+      function compile(type, source) {
+        var shader = gl.createShader(type);
+        if (!shader) return null;
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+          gl.deleteShader(shader);
+          return null;
+        }
+        return shader;
+      }
+      function link(vertexText, fragmentText) {
+        var vertex = compile(gl.VERTEX_SHADER, vertexText);
+        var fragment = compile(gl.FRAGMENT_SHADER, fragmentText);
+        if (!vertex || !fragment) {
+          if (vertex) gl.deleteShader(vertex);
+          if (fragment) gl.deleteShader(fragment);
+          return null;
+        }
+        var result = gl.createProgram();
+        gl.attachShader(result, vertex);
+        gl.attachShader(result, fragment);
+        gl.linkProgram(result);
+        gl.deleteShader(vertex);
+        gl.deleteShader(fragment);
+        if (!gl.getProgramParameter(result, gl.LINK_STATUS)) {
+          gl.deleteProgram(result);
+          return null;
+        }
+        return result;
+      }
+
+      try {
+        gl = glCanvas.getContext('webgl2', {
+          alpha: true, antialias: true, premultipliedAlpha: true,
+          preserveDrawingBuffer: false
+        });
+        if (!gl) return false;
+        program = link(vertexSource, fragmentSource);
+        var trailProgram = link(trailVertexSource, trailFragmentSource);
+        if (!program || !trailProgram) {
+          if (program) gl.deleteProgram(program);
+          if (trailProgram) gl.deleteProgram(trailProgram);
+          return false;
+        }
+        starBuffer = gl.createBuffer();
+        trailBuffer = gl.createBuffer();
+        if (!starBuffer || !trailBuffer) {
+          if (starBuffer) gl.deleteBuffer(starBuffer);
+          if (trailBuffer) gl.deleteBuffer(trailBuffer);
+          gl.deleteProgram(program);
+          gl.deleteProgram(trailProgram);
+          return false;
+        }
+        var starPosition = gl.getAttribLocation(program, 'a_position');
+        var starSize = gl.getAttribLocation(program, 'a_size');
+        var starAlpha = gl.getAttribLocation(program, 'a_alpha');
+        var starResolution = gl.getUniformLocation(program, 'u_resolution');
+        var trailPosition = gl.getAttribLocation(trailProgram, 'a_position');
+        var trailAlpha = gl.getAttribLocation(trailProgram, 'a_alpha');
+        var trailResolution = gl.getUniformLocation(trailProgram, 'u_resolution');
+        if (starPosition < 0 || starSize < 0 || starAlpha < 0 ||
+            trailPosition < 0 || trailAlpha < 0 ||
+            !starResolution || !trailResolution) {
+          gl.deleteBuffer(starBuffer);
+          gl.deleteBuffer(trailBuffer);
+          gl.deleteProgram(program);
+          gl.deleteProgram(trailProgram);
+          return false;
+        }
+        gl.bindBuffer(gl.ARRAY_BUFFER, starBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, starData.byteLength, gl.DYNAMIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, trailBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, trailData.byteLength, gl.DYNAMIC_DRAW);
+        gl.disable(gl.DEPTH_TEST);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.clearColor(0, 0, 0, 0);
+        stage.appendChild(glCanvas);
+        canvas.style.visibility = 'hidden';
+
+        splashWebGL = {
+          canvas: glCanvas,
+          gl: gl,
+          program: program,
+          trailProgram: trailProgram,
+          starBuffer: starBuffer,
+          trailBuffer: trailBuffer,
+          starData: starData,
+          trailData: trailData,
+          starPosition: starPosition,
+          starSize: starSize,
+          starAlpha: starAlpha,
+          starResolution: starResolution,
+          trailPosition: trailPosition,
+          trailAlpha: trailAlpha,
+          trailResolution: trailResolution,
+          draw: function(speed) {
+            starCount = 0;
+            trailVertexCount = 0;
+            var speedRatio = Math.min(1.0, Math.max(0.0, speed / STAR_SPEED_PEAK));
+            var drawTrails = speed >= STAR_TRAIL_MIN_SPEED;
+            var trailOpacity = drawTrails ? STAR_TRAIL_MAX_OPACITY * Math.pow(speedRatio, 1.25) : 0;
+            for (var index = 0; index < starField.stars.length; index++) {
+              var star = starField.stars[index];
+              if (star.z <= 0.0) continue;
+              var x = ((star.x / star.z) * FRAME_WIDTH) / 2.0 + LOGO_CENTER_X;
+              var y = ((star.y / star.z) * FRAME_HEIGHT) / 2.0 + LOGO_CENTER_Y;
+              var radius = (1.0 - star.z / MAX_STAR_DEPTH) * star.size * 3.0;
+              if (radius <= 0.02 || x + radius < 0 || x - radius > FRAME_WIDTH ||
+                  y + radius < 0 || y - radius > FRAME_HEIGHT) continue;
+              var depthRatio = 1.0 - star.z / MAX_STAR_DEPTH;
+              var opacity = STAR_MIN_OPACITY + (1.0 - STAR_MIN_OPACITY) *
+                Math.pow(depthRatio, STAR_DEPTH_OPACITY_POWER);
+              var alpha = Math.max(0, Math.min(15, Math.round(opacity * 15))) / 15;
+              var starOffset = starCount * 4;
+              starData[starOffset] = x;
+              starData[starOffset + 1] = y;
+              starData[starOffset + 2] = radius * 2.0;
+              starData[starOffset + 3] = alpha;
+              starCount++;
+
+              if (drawTrails) {
+                var dx = x - LOGO_CENTER_X;
+                var dy = y - LOGO_CENTER_Y;
+                var radialDistance = Math.sqrt(dx * dx + dy * dy);
+                var trailLength = Math.min(
+                  STAR_TRAIL_MAX_LENGTH,
+                  radialDistance * STAR_TRAIL_RADIAL_FRACTION
+                ) * speedRatio;
+                if (radialDistance > 1.0 && trailLength >= 0.65) {
+                  var tailX = x - (dx / radialDistance) * trailLength;
+                  var tailY = y - (dy / radialDistance) * trailLength;
+                  var trailAlpha = trailOpacity * alpha;
+                  var trailOffset = trailVertexCount * 3;
+                  trailData[trailOffset] = tailX;
+                  trailData[trailOffset + 1] = tailY;
+                  trailData[trailOffset + 2] = trailAlpha;
+                  trailData[trailOffset + 3] = x;
+                  trailData[trailOffset + 4] = y;
+                  trailData[trailOffset + 5] = trailAlpha;
+                  trailVertexCount += 2;
+                }
+              }
+            }
+
+            gl.viewport(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            if (trailVertexCount) {
+              gl.useProgram(trailProgram);
+              gl.uniform2f(trailResolution, FRAME_WIDTH, FRAME_HEIGHT);
+              gl.bindBuffer(gl.ARRAY_BUFFER, trailBuffer);
+              gl.bufferSubData(gl.ARRAY_BUFFER, 0, trailData.subarray(0, trailVertexCount * 3));
+              gl.enableVertexAttribArray(trailPosition);
+              gl.vertexAttribPointer(trailPosition, 2, gl.FLOAT, false, 12, 0);
+              gl.enableVertexAttribArray(trailAlpha);
+              gl.vertexAttribPointer(trailAlpha, 1, gl.FLOAT, false, 12, 8);
+              gl.drawArrays(gl.LINES, 0, trailVertexCount);
+            }
+            if (starCount) {
+              gl.useProgram(program);
+              gl.uniform2f(starResolution, FRAME_WIDTH, FRAME_HEIGHT);
+              gl.bindBuffer(gl.ARRAY_BUFFER, starBuffer);
+              gl.bufferSubData(gl.ARRAY_BUFFER, 0, starData.subarray(0, starCount * 4));
+              gl.enableVertexAttribArray(starPosition);
+              gl.vertexAttribPointer(starPosition, 2, gl.FLOAT, false, 16, 0);
+              gl.enableVertexAttribArray(starSize);
+              gl.vertexAttribPointer(starSize, 1, gl.FLOAT, false, 16, 8);
+              gl.enableVertexAttribArray(starAlpha);
+              gl.vertexAttribPointer(starAlpha, 1, gl.FLOAT, false, 16, 12);
+              gl.drawArrays(gl.POINTS, 0, starCount);
+            }
+          }
+        };
+        return true;
+      } catch (error) {
+        if (gl) {
+          if (starBuffer) gl.deleteBuffer(starBuffer);
+          if (trailBuffer) gl.deleteBuffer(trailBuffer);
+          if (program) gl.deleteProgram(program);
+        }
+        if (glCanvas.parentNode) glCanvas.parentNode.removeChild(glCanvas);
+        return false;
+      }
+    }
+
+    function releaseSplashWebGL() {
+      var renderer = splashWebGL;
+      if (!renderer) return;
+      splashWebGL = null;
+      var gl = renderer.gl;
+      if (gl) {
+        gl.deleteBuffer(renderer.starBuffer);
+        gl.deleteBuffer(renderer.trailBuffer);
+        gl.deleteProgram(renderer.program);
+        gl.deleteProgram(renderer.trailProgram);
+        var extension = gl.getExtension('WEBGL_lose_context');
+        if (extension) extension.loseContext();
+      }
+      renderer.canvas.width = 0;
+      renderer.canvas.height = 0;
+      if (renderer.canvas.parentNode) renderer.canvas.parentNode.removeChild(renderer.canvas);
+      canvas.style.visibility = '';
+    }
+
+    function drawStarFieldCanvas(speed) {
       context.clearRect(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
       var speedRatio = Math.min(1.0, Math.max(0.0, speed / STAR_SPEED_PEAK));
       var drawTrails = speed >= STAR_TRAIL_MIN_SPEED;
@@ -309,6 +539,11 @@
         context.fill();
       }
       context.globalAlpha = 1.0;
+    }
+
+    function drawStarField(speed) {
+      if (splashWebGL) splashWebGL.draw(speed);
+      else drawStarFieldCanvas(speed);
     }
 
     function drawLogoFrame(frameNumber) {
@@ -420,6 +655,7 @@
             overlay.style.opacity = '';
             overlay.style.transition = '';
             window.removeEventListener('resize', resizeStage);
+            releaseSplashWebGL();
             window._normalLaunchSplashActive = false;
           }, 520);
         });
