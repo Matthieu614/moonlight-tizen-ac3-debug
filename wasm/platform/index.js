@@ -7849,8 +7849,6 @@ function startGame(host, appID) {
           showUiDialog(quitAppDialog);
           isDialogOpen = true;
           Navigation.push(Views.QuitAppDialog);
-          // No stream is being started until the user confirms the replacement.
-          normalSmartHubLaunchInProgress = false;
 
           // Cancel the operation if the Cancel button is pressed
           $('#cancelQuitApp').off('click');
@@ -7859,6 +7857,7 @@ function startGame(host, appID) {
             fadeOutUiElement(quitAppOverlay);
             closeUiDialog(quitAppDialog);
             isDialogOpen = false;
+            normalSmartHubLaunchInProgress = false;
             Navigation.pop();
           });
 
