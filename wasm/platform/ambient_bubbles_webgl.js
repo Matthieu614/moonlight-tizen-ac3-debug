@@ -3,6 +3,7 @@
   'use strict';
 
   var canvas = null;
+  var targetElement = null;
   var gl = null;
   var program = null;
   var vertexBuffer = null;
@@ -133,8 +134,9 @@
 
   function resize() {
     if (!canvas) return;
-    var width = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
-    var height = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
+    var bounds = targetElement ? targetElement.getBoundingClientRect() : null;
+    var width = Math.max(1, bounds ? bounds.width : (window.innerWidth || document.documentElement.clientWidth || 1));
+    var height = Math.max(1, bounds ? bounds.height : (window.innerHeight || document.documentElement.clientHeight || 1));
     var ratio = Math.min(1.5, window.devicePixelRatio || 1);
     var backingWidth = Math.max(1, Math.round(width * ratio));
     var backingHeight = Math.max(1, Math.round(height * ratio));
@@ -180,7 +182,7 @@
       var particle = particles[i];
       var cycle = (elapsed + particle.delay) % particle.duration;
       var progress = cycle / particle.duration;
-      var cssSize = particle.size * (window.innerWidth || 1) / 100;
+      var cssSize = particle.size * width / 100;
       var x = particle.x * width + cssSize * 0.5;
       var startY = height + cssSize;
       var endY = -height * 0.3 - cssSize;
@@ -234,6 +236,7 @@
       if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
     }
     canvas = null;
+    targetElement = null;
     gl = null;
     particles.length = 0;
     lastWidth = 0;
@@ -254,6 +257,7 @@
     fallbackCallback = onFailure || null;
     var target = container || document.getElementById('ambient-bubbles');
     if (!target) return false;
+    targetElement = target;
     var createdCanvas = document.createElement('canvas');
     createdCanvas.className = 'ambient-bubbles-webgl';
     createdCanvas.setAttribute('aria-hidden', 'true');
