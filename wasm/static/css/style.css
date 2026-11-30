@@ -2408,6 +2408,17 @@ body[data-color-theme="black-orange"] #background-layer {
     background: transparent;
     pointer-events: none;
 }
+
+/* Waves occupy the same lower-quarter band as on the main screen. The
+   negative horizontal offsets cancel the information button's 50px padding
+   so the animation reaches both side edges. */
+#systemInfoWebGLPreview[data-preview-preset="waves"] {
+    top: auto;
+    right: -50px;
+    bottom: 0;
+    left: -50px;
+    height: 25%;
+}
 #systemInfoWebGLPreview .ambient-wave-webgl {
     position: absolute;
     inset: 0;
