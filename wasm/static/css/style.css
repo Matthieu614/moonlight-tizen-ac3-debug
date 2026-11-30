@@ -2439,7 +2439,7 @@ body[data-color-theme="black-orange"] #background-layer {
     width: 100%;
     height: auto;
     min-height: 0;
-    padding: 12px;
+    padding: 15px 50px;
     border-radius: 8px;
     font-size: 1.45rem;
     letter-spacing: 0.5px;
