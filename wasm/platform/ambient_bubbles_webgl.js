@@ -181,14 +181,13 @@
       var cycle = (elapsed + particle.delay) % particle.duration;
       var progress = cycle / particle.duration;
       var cssSize = particle.size * (window.innerWidth || 1) / 100;
-      var x = particle.x * width;
+      var x = particle.x * width + cssSize * 0.5;
       var startY = height + cssSize;
       var endY = -height * 0.3 - cssSize;
       var y = startY + (endY - startY) * progress;
       var rotation = particle.rotation + particle.direction * progress;
       var alpha = particle.opacity * (1 - progress);
-      var blurScale = 1 + particle.blur * 0.08;
-      writeQuad(count * 36, x, y, cssSize * blurScale, rotation, alpha, particle.blur, width, height);
+      writeQuad(count * 36, x, y, cssSize, rotation, alpha, particle.blur, width, height);
       count++;
     }
 
