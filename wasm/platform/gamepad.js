@@ -1,6 +1,8 @@
 const Controller = (function() {
   let pollingInterval = null;
   const gamepads = {};
+  let gamepadConnectedListener = null;
+  let gamepadDisconnectedListener = null;
 
   class Button {
     constructor(button) {
@@ -140,12 +142,14 @@ const Controller = (function() {
     if (!pollingInterval) {
       // Register controllers already connected before the first polling tick.
       pollGamepads();
-      window.addEventListener('gamepadconnected', function(e) {
+      gamepadConnectedListener = function(e) {
         gamepadConnected(e.gamepad);
-      });
-      window.addEventListener('gamepaddisconnected', function(e) {
+      };
+      gamepadDisconnectedListener = function(e) {
         gamepadDisconnected(e.gamepad);
-      });
+      };
+      window.addEventListener('gamepadconnected', gamepadConnectedListener);
+      window.addEventListener('gamepaddisconnected', gamepadDisconnectedListener);
       pollingInterval = setInterval(pollGamepads, 5);
     }
   }
@@ -154,6 +158,14 @@ const Controller = (function() {
     if (pollingInterval) {
       clearInterval(pollingInterval);
       pollingInterval = null;
+    }
+    if (gamepadConnectedListener) {
+      window.removeEventListener('gamepadconnected', gamepadConnectedListener);
+      gamepadConnectedListener = null;
+    }
+    if (gamepadDisconnectedListener) {
+      window.removeEventListener('gamepaddisconnected', gamepadDisconnectedListener);
+      gamepadDisconnectedListener = null;
     }
   }
 
