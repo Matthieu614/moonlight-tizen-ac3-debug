@@ -12814,7 +12814,20 @@ function handleDeepLink() {
 // Builds Smart Hub Preview tiles from cached host app lists and sends them
 // directly to the background service. The service performs the Preview API call
 // and reports the operation's result through the AppControl reply.
+var smartHubPreviewRequestSequence = 0;
 function updatePreviewData() {
+  var requestId = Date.now() + '-' + (++smartHubPreviewRequestSequence);
+  var replyReceived = false;
+  var replyTimedOut = false;
+  var replyTimeout = null;
+  var finishReply = function() {
+    replyReceived = true;
+    if (replyTimeout !== null) {
+      clearTimeout(replyTimeout);
+      replyTimeout = null;
+    }
+  };
+
   try {
     var packageId = tizen.application.getCurrentApplication().appInfo.packageId;
     var serviceId = packageId + '.preview';
@@ -12854,7 +12867,7 @@ function updatePreviewData() {
       console.log('%c[index.js, updatePreviewData]', 'color: green;', 'No preview app data found; sending an empty Preview to clear existing tiles.');
     }
     var previewJson = JSON.stringify({ sections: sections });
-    console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Sending Preview data to service (' + previewJson.length + ' bytes).');
+    console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Sending Preview data to service (' + previewJson.length + ' bytes, ' + totalTiles + ' tiles, requestId=' + requestId + ').');
 
     tizen.application.launchAppControl(
       new tizen.ApplicationControl(
@@ -12862,39 +12875,61 @@ function updatePreviewData() {
         null,
         'image/jpeg',
         null,
-        [new tizen.ApplicationControlData('preview', [previewJson])]
+        [
+          new tizen.ApplicationControlData('preview', [previewJson]),
+          new tizen.ApplicationControlData('requestId', [requestId])
+        ]
       ),
       serviceId,
       function() {
-        console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Preview request dispatched to service: ' + serviceId);
+        console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Preview request dispatched to service: ' + serviceId + ' (requestId=' + requestId + ').');
       },
       function(err) {
-        console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Failed to launch Smart Hub service: ' + (err && err.message ? err.message : err));
+        finishReply();
+        console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Failed to launch Smart Hub service (requestId=' + requestId + '): ' + (err && err.message ? err.message : err));
       },
       {
         onsuccess: function(data) {
           var status = null;
+          var returnedRequestId = null;
           if (data && data.length) {
             for (var i = 0; i < data.length; i++) {
               if (data[i].key === 'status' && data[i].value && data[i].value.length) {
                 status = data[i].value[0];
-                break;
+              } else if (data[i].key === 'requestId' && data[i].value && data[i].value.length) {
+                returnedRequestId = data[i].value[0];
               }
             }
           }
+          if (replyTimedOut) {
+            console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Late Smart Hub service reply (requestId=' + requestId + ', returnedRequestId=' + (returnedRequestId || 'missing') + '): ' + (status || 'empty response'));
+            return;
+          }
+          finishReply();
           if (status === 'ok') {
-            console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Smart Hub Preview published successfully.');
+            console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Smart Hub Preview published successfully (requestId=' + requestId + ').');
           } else {
-            console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Smart Hub Preview service returned: ' + (status || 'empty response'));
+            console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Smart Hub Preview service returned (requestId=' + requestId + ', returnedRequestId=' + (returnedRequestId || 'missing') + '): ' + (status || 'empty response'));
           }
         },
-        onfailure: function() {
-          console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Smart Hub service returned an AppControl failure.');
+        onfailure: function(error) {
+          if (!replyTimedOut) finishReply();
+          console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Smart Hub service returned an AppControl failure (requestId=' + requestId + '): ' + (error && error.message ? error.message : error || 'unknown error'));
         }
       }
     );
+
+    // A service crash or a missing reply must also be visible in the main
+    // application's log. This watchdog never affects the Apps view or stream.
+    replyTimeout = setTimeout(function() {
+      if (replyReceived) return;
+      replyTimedOut = true;
+      replyTimeout = null;
+      console.error('%c[index.js, updatePreviewData]', 'color: red;', 'No reply from Smart Hub Preview service within 20000 ms (requestId=' + requestId + ', serviceId=' + serviceId + ').');
+    }, 20000);
   } catch (e) {
-    console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Error while sending Smart Hub Preview data: ' + e.message);
+    finishReply();
+    console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Error while sending Smart Hub Preview data (requestId=' + requestId + '): ' + e.message);
   }
 }
 
