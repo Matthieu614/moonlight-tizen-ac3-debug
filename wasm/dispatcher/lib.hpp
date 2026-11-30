@@ -29,6 +29,20 @@ class DispatcherQueue {
   DispatcherQueue(const DispatcherQueue&) = delete;
   DispatcherQueue operator=(const DispatcherQueue&) = delete;
 
+  // Asynchronous jobs must not retain an unbounded number of captured
+  // strings/callbacks when the single worker falls behind.
+  static constexpr size_t kMaxPendingJobs = 64;
+
+  bool try_push(Entry&& entry) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    if (queue_.size() >= kMaxPendingJobs) {
+      return false;
+    }
+    queue_.emplace(std::move(entry));
+    cv_.notify_one();
+    return true;
+  }
+
   void push(Entry&& entry) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     queue_.emplace(std::move(entry));
@@ -129,9 +143,7 @@ class Dispatcher {
     entry.end = end;
     entry.notify = false;
 
-    queue_.push(std::move(entry));
-
-    return;
+    return queue_.try_push(std::move(entry));
   }
 
   private:
