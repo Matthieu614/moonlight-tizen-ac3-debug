@@ -233,6 +233,7 @@ var isNormalStartupPrepared = false;
 var isStartupUserDataReady = false;
 var pendingNormalSmartHubLaunch = null;
 var pendingNormalSmartHubLaunchTimeout = null;
+var pendingNormalSmartHubLaunchCheckTimer = null;
 var SMART_HUB_NORMAL_STARTUP_WAIT_TIMEOUT = 30000;
 var lastObservedNormalSmartHubPayload = null;
 var normalStreamStartupInProgress = false;
@@ -12869,11 +12870,50 @@ function isNormalSmartHubLaunchReady() {
     isStartupHostsLoaded;
 }
 
+function isNormalSmartHubInterfaceVisible() {
+  if (document.documentElement.classList.contains('app-starting') || isHostOpening) return false;
+
+  var mainUiLayer = document.getElementById('main-ui-layer');
+  if (!mainUiLayer || getComputedStyle(mainUiLayer).display === 'none' ||
+      (parseFloat(getComputedStyle(mainUiLayer).opacity) || 0) < 0.999 ||
+      uiLayerFadeTimers['main-ui-layer']) {
+    return false;
+  }
+
+  // Accept only the three stable top-level destinations. During navigation
+  // transitions their panels are hidden/swapped, so no destination qualifies.
+  var visibleScreens = [
+    $('#host-grid').is(':visible'),
+    $('#game-grid').is(':visible'),
+    $('#settings-list').is(':visible')
+  ].filter(Boolean).length;
+  return visibleScreens === 1;
+}
+
+function schedulePendingNormalSmartHubLaunchCheck() {
+  if (!pendingNormalSmartHubLaunch || pendingNormalSmartHubLaunchCheckTimer !== null) return;
+  pendingNormalSmartHubLaunchCheckTimer = window.setTimeout(function() {
+    pendingNormalSmartHubLaunchCheckTimer = null;
+    tryStartPendingNormalSmartHubLaunch();
+  }, 100);
+}
+
+function clearPendingNormalSmartHubLaunchCheck() {
+  if (pendingNormalSmartHubLaunchCheckTimer !== null) {
+    window.clearTimeout(pendingNormalSmartHubLaunchCheckTimer);
+    pendingNormalSmartHubLaunchCheckTimer = null;
+  }
+}
+
 function tryStartPendingNormalSmartHubLaunch() {
-  if (!pendingNormalSmartHubLaunch || !isNormalSmartHubLaunchReady()) return;
+  if (!pendingNormalSmartHubLaunch) return;
+
+  // A stream lifecycle is a terminal rejection, not a reason to hold the
+  // request until the current stream ends.
   if (normalStreamStartupInProgress || isInGame || streamTransitionVisible || streamTransitionHiding) {
     console.warn('%c[index.js, Smart Hub]', 'color: gray;', 'Rejecting a Smart Hub launch because a stream is active, starting, or transitioning.');
     pendingNormalSmartHubLaunch = null;
+    clearPendingNormalSmartHubLaunchCheck();
     if (pendingNormalSmartHubLaunchTimeout !== null) {
       window.clearTimeout(pendingNormalSmartHubLaunchTimeout);
       pendingNormalSmartHubLaunchTimeout = null;
@@ -12881,9 +12921,11 @@ function tryStartPendingNormalSmartHubLaunch() {
     snackbarLog(t('A stream is already active or starting. Close it before launching another app.'));
     return;
   }
+
   if (isDialogOpen) {
     console.warn('%c[index.js, Smart Hub]', 'color: gray;', 'Rejecting a Smart Hub launch while another dialog is open.');
     pendingNormalSmartHubLaunch = null;
+    clearPendingNormalSmartHubLaunchCheck();
     if (pendingNormalSmartHubLaunchTimeout !== null) {
       window.clearTimeout(pendingNormalSmartHubLaunchTimeout);
       pendingNormalSmartHubLaunchTimeout = null;
@@ -12892,6 +12934,15 @@ function tryStartPendingNormalSmartHubLaunch() {
     return;
   }
 
+  // Startup and ordinary screen transitions are non-terminal: retain the
+  // payload briefly and retry until a complete Hosts, Apps or Settings view
+  // is actually visible.
+  if (!isNormalSmartHubLaunchReady() || !isNormalSmartHubInterfaceVisible()) {
+    schedulePendingNormalSmartHubLaunchCheck();
+    return;
+  }
+
+  clearPendingNormalSmartHubLaunchCheck();
   var actionData = pendingNormalSmartHubLaunch;
   pendingNormalSmartHubLaunch = null;
   if (pendingNormalSmartHubLaunchTimeout !== null) {
@@ -12952,11 +13003,13 @@ function handleDeepLink(event) {
         if (pendingNormalSmartHubLaunchTimeout !== null) {
           window.clearTimeout(pendingNormalSmartHubLaunchTimeout);
         }
+        clearPendingNormalSmartHubLaunchCheck();
         pendingNormalSmartHubLaunchTimeout = window.setTimeout(function() {
           pendingNormalSmartHubLaunchTimeout = null;
           if (!pendingNormalSmartHubLaunch) return;
           pendingNormalSmartHubLaunch = null;
-          console.error('%c[index.js, Smart Hub]', 'color: red;', 'Normal startup did not become ready before the queued Smart Hub request expired.');
+          clearPendingNormalSmartHubLaunchCheck();
+          console.error('%c[index.js, Smart Hub]', 'color: red;', 'The normal Moonlight interface did not become ready before the queued Smart Hub request expired.');
           snackbarLog(t('Moonlight could not initialize the streaming interface.'));
         }, SMART_HUB_NORMAL_STARTUP_WAIT_TIMEOUT);
         tryStartPendingNormalSmartHubLaunch();
