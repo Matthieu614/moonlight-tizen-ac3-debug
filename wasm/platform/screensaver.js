@@ -104,6 +104,9 @@
   }
   function setScreensaverEnabled(enabled) {
     screensaverEnabled = enabled === true;
+    // Apply the eligibility change immediately so disabling the screensaver
+    // also detaches all activity listeners without waiting for a layer mutation.
+    syncActivityListeners();
     if (!screensaverEnabled) { clearIdleTimeout(); hide(); return; }
     syncScreensaverTimer();
   }
