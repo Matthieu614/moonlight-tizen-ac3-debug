@@ -6470,8 +6470,9 @@ function quitAppDialog() {
   }
 }
 
-// Render the transition starfield directly on a canvas. No video decoder or
-// continuously running animation is kept alive while the transition is hidden.
+// Render the transition starfield with WebGL when available, retaining the
+// existing Canvas 2D renderer as the compatibility and context-loss fallback.
+// No renderer or animation remains active while the transition is hidden.
 var streamTransitionCanvas = null;
 var streamTransitionContext = null;
 var streamTransitionGl = null;
