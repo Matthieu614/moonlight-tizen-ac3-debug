@@ -134,7 +134,8 @@
     particle.size = 1 + Math.random() * 14;
     particle.duration = 4 + ((particle.size - 1) / 14) * 8;
     particle.x = -0.05 + Math.random() * 1.05;
-    particle.opacity = 0.2 + Math.random() * 0.5;
+    // Larger gamepads are more opaque; opacity scales linearly with size.
+    particle.opacity = 0.2 + ((particle.size - 1) / 14) * 0.5;
     particle.blur = Math.random() * 3;
     particle.rotation = Math.random() * 360;
     particle.direction = Math.random() < 0.5 ? -180 : 180;
