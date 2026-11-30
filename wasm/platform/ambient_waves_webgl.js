@@ -10,6 +10,7 @@
   var canvas = null, gl = null, program = null, vertexBuffer = null, vertexData = null;
   var animationFrame = 0, startedAt = 0, wrapper = null, lost = false;
   var positionLocation = -1, colorLocation = null, waveColor = null;
+  var renderOpacity = 1;
   var VERTEX_SHADER = '#version 300 es\nin vec2 a_position; void main(void) { gl_Position = vec4(a_position, 0.0, 1.0); }';
   var FRAGMENT_SHADER = '#version 300 es\nprecision mediump float; uniform vec4 u_color; out vec4 outColor; void main(void) { outColor = vec4(u_color.rgb * u_color.a, u_color.a); }';
 
@@ -114,7 +115,7 @@
     gl.enableVertexAttribArray(positionLocation);
     gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
     for (var wave = 0; wave < 4; wave++) {
-      gl.uniform4f(colorLocation, waveColor[0], waveColor[1], waveColor[2], WAVE_OPACITIES[wave]);
+      gl.uniform4f(colorLocation, waveColor[0], waveColor[1], waveColor[2], WAVE_OPACITIES[wave] * renderOpacity);
       gl.drawArrays(gl.TRIANGLE_STRIP, wave * VERTEX_COUNT, VERTEX_COUNT);
     }
     animationFrame = global.requestAnimationFrame(render);
@@ -138,6 +139,7 @@
     }
     if (wrapper) wrapper.classList.remove('ambient-wave-webgl-active');
     wrapper = null;
+    renderOpacity = 1;
   }
   function handleContextLost(event) {
     lost = true;
@@ -146,8 +148,12 @@
   function start(targetElement) {
     if (canvas || !global.WebGL2RenderingContext || document.hidden) return !!canvas;
     wrapper = targetElement || document.getElementById('ambient-trails');
+    // The About card uses a deliberately subdued preview. Apply this in the
+    // shader's alpha, not CSS opacity, so it affects the WebGL surface itself.
+    renderOpacity = targetElement ? 0.08 : 1;
     if (!wrapper || (!targetElement && !document.getElementById('ambient-wave-svg'))) {
       wrapper = null;
+      renderOpacity = 1;
       return false;
     }
     canvas = document.createElement('canvas');
