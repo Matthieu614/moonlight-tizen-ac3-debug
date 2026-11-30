@@ -2425,7 +2425,7 @@ body[data-color-theme="black-orange"] #background-layer {
     display: block;
     width: 100%;
     height: 100%;
-    opacity: 0.2;
+    opacity: 0.08;
     pointer-events: none;
 }
 #systemInfoBtn {
