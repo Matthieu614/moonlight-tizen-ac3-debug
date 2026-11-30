@@ -35,6 +35,12 @@ assert.ok(!avocInvestigation.includes('typedef int (*avoc_get_game_mode_fn)(int 
 assert.ok(engineApi.includes('ml_avoc_set_cloud_game_mode_with_retry(1, 3)') &&
   engineApi.includes('ml_avoc_set_cloud_game_mode_with_retry(0, 3)'),
   'WMP must enable Cloud Game Mode after connection start and disable it after player teardown');
+assert.ok(engineApi.indexOf('LiStartConnectionEx(&g_si') <
+  engineApi.indexOf('ml_avoc_set_cloud_game_mode_with_retry(1, 3)'),
+  'Cloud Game Mode must be enabled only after LiStartConnectionEx succeeds');
+assert.ok(engineApi.indexOf('LiStopConnection();') <
+  engineApi.indexOf('ml_avoc_set_cloud_game_mode_with_retry(0, 3)'),
+  'Cloud Game Mode must be disabled only after the ESPlus player is released');
 assert.ok(!engineApi.includes('ml_avoc_force_game_mode_off') &&
   !engineAvoc.includes('avoc_set_game_mode') &&
   !engineAvoc.includes('avoc_get_game_mode'),
