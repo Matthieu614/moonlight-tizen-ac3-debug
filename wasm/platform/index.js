@@ -13017,14 +13017,20 @@ function updatePreviewData(force) {
             } else {
               console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Late Smart Hub service reply (requestId=' + requestId + ', returnedRequestId=' + (returnedRequestId || 'missing') + '): ' + (status || 'empty response'));
             }
-            if (pendingSmartHubPreviewSignature === previewSignature) pendingSmartHubPreviewSignature = null;
+            if (pendingSmartHubPreviewRequestId === requestId) {
+              pendingSmartHubPreviewSignature = null;
+              pendingSmartHubPreviewRequestId = null;
+            }
             return;
           }
           finishReply();
           if (returnedRequestId !== requestId) {
             console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Smart Hub service reply correlation mismatch (expected=' + requestId + ', received=' + (returnedRequestId || 'missing') + ').');
           }
-          if (pendingSmartHubPreviewSignature === previewSignature) pendingSmartHubPreviewSignature = null;
+          if (pendingSmartHubPreviewRequestId === requestId) {
+              pendingSmartHubPreviewSignature = null;
+              pendingSmartHubPreviewRequestId = null;
+            }
           if (status === 'ok' && returnedRequestId === requestId) {
             lastPublishedSmartHubPreviewSignature = previewSignature;
             console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Smart Hub Preview published successfully (requestId=' + requestId + ').');
@@ -13034,7 +13040,10 @@ function updatePreviewData(force) {
         },
         onfailure: function(error) {
           if (!replyTimedOut) finishReply();
-          if (pendingSmartHubPreviewSignature === previewSignature) pendingSmartHubPreviewSignature = null;
+          if (pendingSmartHubPreviewRequestId === requestId) {
+              pendingSmartHubPreviewSignature = null;
+              pendingSmartHubPreviewRequestId = null;
+            }
           console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Smart Hub service returned an AppControl failure (requestId=' + requestId + '): ' + (error && error.message ? error.message : error || 'unknown error'));
         }
       }
@@ -13042,8 +13051,9 @@ function updatePreviewData(force) {
 
   } catch (e) {
     finishReply();
-    if (typeof previewSignature !== 'undefined' && pendingSmartHubPreviewSignature === previewSignature) {
+    if (typeof previewSignature !== 'undefined' && pendingSmartHubPreviewRequestId === requestId) {
       pendingSmartHubPreviewSignature = null;
+      pendingSmartHubPreviewRequestId = null;
     }
     console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Error while sending Smart Hub Preview data: ' + e.message);
   }
