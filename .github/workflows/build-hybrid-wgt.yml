@@ -291,8 +291,7 @@ jobs:
             -v "$GITHUB_WORKSPACE:/workspace" \
             -v "$RUNNER_TEMP:/runner-temp" \
             -w /workspace \
-            -e RUNNER_TEMP=/runner-temp \
-            -e NUGET_PACKAGES=/runner-temp/nuget/packages \
+            -e RUNNER_TEMP=/runner-temp -e NUGET_PACKAGES=/runner-temp/nuget/packages \
             -e GITHUB_SHA="$GITHUB_SHA" \
             -e BUILD_OUTPUT_NAME="$BUILD_OUTPUT_NAME" \
             -e BASE_WGT_NAME="$BASE_WGT_NAME" \
