@@ -6572,6 +6572,93 @@ var streamTransitionGlData = null;
 var streamTransitionRenderer = 'none';
 var streamTransitionStars = [];
 var streamTransitionAnimationFrame = null;
+
+// Debug-only frame-pacing telemetry for diagnosing transition stutter during
+// connection negotiation and media-track registration. Counters are scalar;
+// the animation loop does not allocate per-frame objects or arrays.
+var streamTransitionFrameMetrics = null;
+var streamTransitionLongTaskObserver = null;
+
+function startStreamTransitionFrameMetrics() {
+  if (!DEBUG_MODE || typeof performance === 'undefined' || typeof performance.now !== 'function') {
+    streamTransitionFrameMetrics = null;
+    return;
+  }
+
+  streamTransitionFrameMetrics = {
+    startedAt: performance.now(),
+    previousFrameAt: 0,
+    frameCount: 0,
+    totalFrameInterval: 0,
+    maxFrameInterval: 0,
+    framesOver25Ms: 0,
+    framesOver40Ms: 0,
+    longTaskCount: 0,
+    maxLongTaskDuration: 0
+  };
+
+  if (typeof PerformanceObserver === 'function') {
+    try {
+      streamTransitionLongTaskObserver = new PerformanceObserver(function(list) {
+        if (!streamTransitionFrameMetrics) return;
+        var entries = list.getEntries();
+        for (var i = 0; i < entries.length; i++) {
+          var duration = entries[i].duration;
+          streamTransitionFrameMetrics.longTaskCount++;
+          if (duration > streamTransitionFrameMetrics.maxLongTaskDuration) {
+            streamTransitionFrameMetrics.maxLongTaskDuration = duration;
+          }
+        }
+      });
+      streamTransitionLongTaskObserver.observe({ entryTypes: ['longtask'] });
+    } catch (error) {
+      streamTransitionLongTaskObserver = null;
+    }
+  }
+}
+
+function recordStreamTransitionFrame() {
+  var metrics = streamTransitionFrameMetrics;
+  if (!metrics) return;
+
+  var now = performance.now();
+  if (metrics.previousFrameAt > 0) {
+    var interval = now - metrics.previousFrameAt;
+    metrics.frameCount++;
+    metrics.totalFrameInterval += interval;
+    if (interval > metrics.maxFrameInterval) metrics.maxFrameInterval = interval;
+    if (interval > 25) metrics.framesOver25Ms++;
+    if (interval > 40) metrics.framesOver40Ms++;
+  }
+  metrics.previousFrameAt = now;
+}
+
+function stopStreamTransitionFrameMetrics() {
+  if (streamTransitionLongTaskObserver) {
+    streamTransitionLongTaskObserver.disconnect();
+    streamTransitionLongTaskObserver = null;
+  }
+
+  var metrics = streamTransitionFrameMetrics;
+  streamTransitionFrameMetrics = null;
+  if (!metrics) return;
+
+  var elapsed = Math.max(0, performance.now() - metrics.startedAt);
+  var averageFrameInterval = metrics.frameCount
+    ? metrics.totalFrameInterval / metrics.frameCount
+    : 0;
+  console.info('[stream-transition-pacing]', {
+    durationMs: Math.round(elapsed),
+    frames: metrics.frameCount,
+    averageFrameIntervalMs: Number(averageFrameInterval.toFixed(2)),
+    maxFrameIntervalMs: Number(metrics.maxFrameInterval.toFixed(2)),
+    framesOver25Ms: metrics.framesOver25Ms,
+    framesOver40Ms: metrics.framesOver40Ms,
+    longTasksOver50Ms: metrics.longTaskCount,
+    maxLongTaskDurationMs: Number(metrics.maxLongTaskDuration.toFixed(2))
+  });
+}
+
 var streamTransitionVisible = false;
 var streamTransitionBackgroundEnabled = true;
 const AMBIENT_BACKGROUND_PRESETS = {
@@ -6854,6 +6941,8 @@ function animateStreamTransitionBackground() {
     streamTransitionAnimationFrame = null;
     return;
   }
+
+  recordStreamTransitionFrame();
 
   var canvas = streamTransitionCanvas;
   var ctx = streamTransitionContext;
@@ -7210,6 +7299,7 @@ function showStreamTransitionBackground(onVisible, showStatusImmediately) {
   canvas.width = Math.max(1, window.innerWidth);
   canvas.height = Math.max(1, window.innerHeight);
   streamTransitionVisible = true;
+  startStreamTransitionFrameMetrics();
   var rendererReady = initializeStreamTransitionRenderer(canvas);
 
   // The opt-out keeps the transition layer but leaves its CSS background solid black.
@@ -7264,6 +7354,7 @@ function hideStreamTransitionBackground(afterHidden) {
       var hiddenTransitionLayer = document.getElementById('stream-transition-layer');
       if (hiddenTransitionLayer) hiddenTransitionLayer.classList.remove('stream-transition-compositing');
       streamTransitionVisible = false;
+      stopStreamTransitionFrameMetrics();
       if (streamTransitionAnimationFrame !== null) {
         window.cancelAnimationFrame(streamTransitionAnimationFrame);
         streamTransitionAnimationFrame = null;
