@@ -3,7 +3,8 @@
   'use strict';
 
   var SYMBOLS = ['joystick', 'missing_controller', 'connected_tv'];
-  var COUNT = 20;
+  // A 5x5 field adds five symbols while retaining the same horizontal density.
+  var COUNT = 25;
   var canvas = null;
   var targetElement = null;
   var gl = null;
@@ -169,7 +170,7 @@
         cell: cell,
         symbol: Math.floor(Math.random() * SYMBOLS.length),
         x: ((column + 0.5) * 20 + (-5 + Math.random() * 10)) / 100,
-        y: ((row + 0.5) * 25 + (-5 + Math.random() * 10)) / 100,
+        y: ((row + 0.5) * 20 + (-5 + Math.random() * 10)) / 100,
         size: (2.5 + Math.random() * 10.5) / 100,
         duration: duration,
         delay: -Math.random() * duration * 0.85
@@ -200,7 +201,7 @@
     var row = Math.floor(cell / 5);
     particle.symbol = Math.floor(Math.random() * SYMBOLS.length);
     particle.x = ((column + 0.5) * 20 + (-5 + Math.random() * 10)) / 100;
-    particle.y = ((row + 0.5) * 25 + (-5 + Math.random() * 10)) / 100;
+    particle.y = ((row + 0.5) * 20 + (-5 + Math.random() * 10)) / 100;
     particle.size = (2.5 + Math.random() * 10.5) / 100;
     particle.duration = 4 + Math.random() * 3;
     particle.delay = 0;
