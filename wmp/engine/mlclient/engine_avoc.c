@@ -149,7 +149,7 @@ int ml_avoc_set_game_mode_with_retry(int save_type, int on, int max_retries)
 
         if (s_get_game_mode) {
             int observed_mode = -1;
-            int get_rc = s_get_game_mode(1, &observed_mode);
+            int get_rc = s_get_game_mode(0, &observed_mode);
             MLT("AVOC debug: avoc_get_game_mode(&mode) -> ret=%d, mode=%d",
                 get_rc, observed_mode);
         } else {
