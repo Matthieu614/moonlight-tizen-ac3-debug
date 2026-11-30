@@ -701,5 +701,7 @@
     "Host-client latency:": "Host-Client-Latenz:",
     "Memory usage: %1$s": "Speicherverbrauch: %1$s",
     "The application has exceeded its maximum memory limit of %1$s.": "Die Anwendung hat ihr maximales Speicherlimit von %1$s überschritten.",
-    "WebGL 2.0 compatible:": "WebGL 2.0 kompatibel:"
+    "WebGL 2.0 compatible:": "WebGL 2.0 kompatibel:",
+    "A stream is already active or starting. Close it before launching another app.": "Es läuft bereits eine Übertragung oder sie wird gerade gestartet. Beende sie, bevor du eine andere App startest.",
+    "Close the current dialog before launching another app.": "Schließe den aktuellen Dialog, bevor du eine andere App startest."
 }
