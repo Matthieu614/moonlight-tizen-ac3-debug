@@ -4569,6 +4569,7 @@ function resetSettingsView() {
 
 // Return to the category overview without discarding the last visited category.
 function showSettingsOverview(category) {
+  updateAboutWebGLPreview(false);
   const targetCategory = category || lastSettingsCategory;
   resetSettingsView();
 
@@ -4584,6 +4585,19 @@ function showSettingsOverview(category) {
 }
 
 // Navigate to the provided settings view by pushing the target view and set the focus to the setting
+function updateAboutWebGLPreview(active) {
+  var preview = document.getElementById('systemInfoWebGLPreview');
+  if (!preview) return;
+  if (active && ambientBackgroundPreset === 'waves' &&
+      typeof window.startAmbientWavesWebGL === 'function') {
+    // The preview deliberately has no SVG/Canvas fallback: a visible animation
+    // here means the selected Waves renderer successfully initialized WebGL.
+    window.startAmbientWavesWebGL(preview);
+  } else if (typeof window.stopAmbientWavesWebGL === 'function') {
+    window.stopAmbientWavesWebGL();
+  }
+}
+
 function navigateSettingsView(view) {
   // Reset to the top of the view first, then select its first available control.
   if (view && view.view && typeof view.view.reset === 'function') {
@@ -4603,6 +4617,9 @@ function navigateSettingsView(view) {
 
   Navigation.pop();
   Navigation.push(view);
+  var isAboutView = view === Views.AboutSettings;
+  updateAboutWebGLPreview(isAboutView);
+  if (isAboutView) loadSystemInfo();
   setTimeout(() => Navigation.switch(), 250);
 }
 
@@ -11066,7 +11083,8 @@ function getWebGLCapabilitySummary() {
 function loadSystemInfo() {
   console.log('%c[index.js, loadSystemInfo]', 'color: green;', 'Loading system information...');
   const systemInfoPlaceholder = document.getElementById('systemInfoBtn');
-  if (!systemInfoPlaceholder) return;
+  const systemInfoText = document.getElementById('systemInfoText') || systemInfoPlaceholder;
+  if (!systemInfoPlaceholder || !systemInfoText) return;
 
   const buildVer = getBuildVersion(appInfo.version);
   var firmwareVersion = t('Unknown');
@@ -11146,10 +11164,10 @@ function loadSystemInfo() {
       systemInfoLines.push(t('Memory usage: %1$s', memoryUsageText));
     }
     systemInfoLines.push(getWebGLCapabilitySummary());
-    systemInfoPlaceholder.textContent = systemInfoLines.join('\n');
+    systemInfoText.textContent = systemInfoLines.join('\n');
 
-    if (!OFFICIAL_RELEASE && systemInfoPlaceholder.firstChild) {
-      const versionTextNode = systemInfoPlaceholder.firstChild;
+    if (!OFFICIAL_RELEASE && systemInfoText.firstChild) {
+      const versionTextNode = systemInfoText.firstChild;
       const badgeIndex = versionTextNode.nodeValue.indexOf('EXPERIMENTAL');
       if (badgeIndex !== -1) {
         const beforeBadge = versionTextNode.nodeValue.slice(0, badgeIndex);
@@ -11161,7 +11179,7 @@ function loadSystemInfo() {
         badgeFragment.appendChild(document.createTextNode(beforeBadge));
         badgeFragment.appendChild(badge);
         badgeFragment.appendChild(document.createTextNode(afterBadge));
-        systemInfoPlaceholder.replaceChild(badgeFragment, versionTextNode);
+        systemInfoText.replaceChild(badgeFragment, versionTextNode);
       }
     }
   }
