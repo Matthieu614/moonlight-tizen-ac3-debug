@@ -261,7 +261,7 @@
     var createdCanvas = document.createElement('canvas');
     createdCanvas.className = 'ambient-bubbles-webgl';
     createdCanvas.setAttribute('aria-hidden', 'true');
-    createdCanvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;';
+    createdCanvas.style.cssText = 'position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;display:block;pointer-events:none;';
     canvas = createdCanvas;
     try {
       gl = canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true });
