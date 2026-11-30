@@ -3191,6 +3191,36 @@ const Navigation = (function() {
     };
   })();
 
+// MDL can open a settings menu from a pointer/touch click without entering its
+// Navigation view. Synchronize the highlight as soon as the menu becomes visible.
+var selectedPopupMenuContainer = null;
+var popupMenuSelectionObserver = new MutationObserver(function() {
+  var visibleContainer = document.querySelector('.mdl-menu__container.is-visible');
+  if (!visibleContainer) {
+    selectedPopupMenuContainer = null;
+    return;
+  }
+  if (visibleContainer === selectedPopupMenuContainer) return;
+
+  selectedPopupMenuContainer = visibleContainer;
+  var activeMenuView = Object.keys(Views).map(function(key) {
+    return Views[key];
+  }).find(function(view) {
+    return view && typeof view.isActive === 'function' && view.isActive();
+  });
+  if (activeMenuView && typeof activeMenuView.enter === 'function') {
+    activeMenuView.enter();
+  }
+});
+
+if (document.body) {
+  popupMenuSelectionObserver.observe(document.body, {
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['class']
+  });
+}
+
   return {
     up: runOp('up'),
     down: runOp('down'),
