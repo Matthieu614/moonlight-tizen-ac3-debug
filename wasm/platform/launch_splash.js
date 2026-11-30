@@ -665,6 +665,31 @@
       waitForUiReveal();
     }
 
+    var splashFadeFallbackTimer = 0;
+
+    function completeSplashFade() {
+      if (splashFadeCompleted) return;
+      splashFadeCompleted = true;
+      if (splashFadeFallbackTimer) {
+        window.clearTimeout(splashFadeFallbackTimer);
+        splashFadeFallbackTimer = 0;
+      }
+      overlay.removeEventListener('transitionend', handleSplashFadeTransitionEnd, false);
+      overlay.classList.remove('is-active');
+      overlay.style.opacity = '';
+      overlay.style.transition = '';
+      window.removeEventListener('resize', resizeStage);
+
+      // Release WebGL only after the overlay has completed its opacity fade.
+      releaseSplashWebGL();
+      window._normalLaunchSplashActive = false;
+    }
+
+    function handleSplashFadeTransitionEnd(event) {
+      if (event.target !== overlay || event.propertyName !== 'opacity') return;
+      completeSplashFade();
+    }
+
     function beginSplashFade() {
       if (splashFadeStarted) return;
       splashFadeStarted = true;
@@ -672,17 +697,14 @@
       // Let the UI's own opacity transition begin before fading the splash away.
       requestFrame(function() {
         requestFrame(function() {
+          overlay.addEventListener('transitionend', handleSplashFadeTransitionEnd, false);
           overlay.style.transition = 'opacity 500ms ease-in-out';
           overlay.style.opacity = '0';
-          window.setTimeout(function() {
-            splashFadeCompleted = true;
-            overlay.classList.remove('is-active');
-            overlay.style.opacity = '';
-            overlay.style.transition = '';
-            window.removeEventListener('resize', resizeStage);
-            releaseSplashWebGL();
-            window._normalLaunchSplashActive = false;
-          }, 520);
+
+          // Safety net for engines that fail to dispatch transitionend (for
+          // example, if the transition is interrupted or reduced to zero).
+          // This is longer than the declared 500ms transition, never shorter.
+          splashFadeFallbackTimer = window.setTimeout(completeSplashFade, 650);
         });
       });
     }
