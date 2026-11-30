@@ -408,6 +408,8 @@ const PERFORMANCE_STATS_GRAPH_SECONDS = 60;
 const PERFORMANCE_STATS_GRAPH_HEIGHT = 160;
 const PERFORMANCE_STATS_CAPTURE_GRAPH_HEIGHT = 80;
 
+function comparePerformanceStatsNumbers(a, b) { return a - b; }
+
 const PERFORMANCE_STATS_HOST_GRAPH_SERIES = [
   { key: 'min', color: '#4fc3f7', label: 'Host latency minimum' },
   { key: 'max', color: '#ff7043', label: 'Host latency maximum' },
@@ -424,6 +426,8 @@ const PERFORMANCE_STATS_GRAPH_COLORS = {
 
 function resetPerformanceStatsGraph() {
   performanceStatsGraphSamples.length = 0;
+  performanceStatsRttSortValues.length = 0;
+  performanceStatsHostLatencySortValues.length = 0;
   performanceStatsHostLatencyLatest = null;
   performanceStatsCaptureTimingSupported = null;
   performanceStatsCaptureTimingLatest = null;
@@ -976,7 +980,7 @@ function drawPerformanceStatsGraph(elements, width) {
     var rttValue = performanceStatsGraphSamples[rttIndex].rtt;
     if (rttValue > 0) validRttValues.push(rttValue);
   }
-  validRttValues.sort(function(a, b) { return a - b; });
+  validRttValues.sort(comparePerformanceStatsNumbers);
   var percentileIndex = Math.max(0, Math.ceil(validRttValues.length * 0.95) - 1);
   var percentileRtt = validRttValues.length ? validRttValues[percentileIndex] : 0;
   var scaleMaximum = Math.max(20, Math.ceil((percentileRtt * 1.2) / 10) * 10);
@@ -1227,7 +1231,7 @@ function drawHostProcessingLatencyGraph(elements, width) {
       maxLatencyValues.push(hostLatency.max);
     }
   }
-  maxLatencyValues.sort(function(a, b) { return a - b; });
+  maxLatencyValues.sort(comparePerformanceStatsNumbers);
   var percentileIndex = Math.max(0, Math.ceil(maxLatencyValues.length * 0.95) - 1);
   var percentileLatency = maxLatencyValues.length ? maxLatencyValues[percentileIndex] : 0;
   var scaleMaximum = Math.max(5, Math.ceil((percentileLatency * 1.2) / 5) * 5);
