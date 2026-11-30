@@ -514,7 +514,7 @@ function streamStartupTimeoutFailure(stage, customMessage) {
 // Non-timeout host launch failures follow the same transition -> UI -> error-dialog
 // sequence, while retaining the host API status code and its original message.
 function streamStartupApiFailure(host, message, errorCode, apiMessage) {
-  normalSmartHubLaunchInProgress = false;
+  if (!_directSmartHubLaunch) normalSmartHubLaunchInProgress = false;
   if (streamStartupFailureHandled) return;
   // Direct Smart Hub failures must not enter the normal Apps/Hosts recovery UI.
   if (_directSmartHubLaunch) {
@@ -1698,7 +1698,7 @@ function startDirectSmartHubHttpInitialization() {
 
 function moduleDidLoad() {
   _wasmModuleDidLoad = true;
-  tryStartPendingNormalSmartHubLaunch();
+  if (!_directSmartHubLaunch) tryStartPendingNormalSmartHubLaunch();
   if (_directSmartHubLaunch) {
     // Direct EMSS begins its HTTP initialization only after the delayed WASM
     // runtime has loaded; its encryption polling also belongs after this point.
