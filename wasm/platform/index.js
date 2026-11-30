@@ -1100,6 +1100,15 @@ function stopDisabledSwitchAppearanceObserver() {
 // The direct Smart Hub route skips the full home-screen listener setup, but the
 // streaming menu still needs the shared gamepad polling and navigation input path.
 var gamepadNavigationInputInitialized = false;
+
+function navigateGamepadAccept() { Navigation.accept(); }
+function navigateGamepadBack() { Navigation.back(); }
+function navigateGamepadSwitch() { Navigation.switch(); }
+function navigateGamepadUp() { Navigation.up(); }
+function navigateGamepadDown() { Navigation.down(); }
+function navigateGamepadLeft() { Navigation.left(); }
+function navigateGamepadRight() { Navigation.right(); }
+
 function initializeGamepadNavigationInput() {
   if (gamepadNavigationInputInitialized) return;
   gamepadNavigationInputInitialized = true;
@@ -1110,57 +1119,55 @@ function initializeGamepadNavigationInput() {
     isGamepadActive = true;
     const gamepadIndex = e.detail.gamepadIndex;
     const changes = e.detail.changes;
-    // Iterate through each change in the gamepad input
-    changes.forEach((change) => {
-      const { type, index, pressed, value } = change;
-      if (type === 'button') {
-        // Handle button mapping
-        const buttonMapping = {
-          0: () => delayedNavigation(() => Navigation.accept(), gamepadIndex),
-          1: () => delayedNavigation(() => Navigation.back(), gamepadIndex),
-          8: () => delayedNavigation(() => Navigation.switch(), gamepadIndex),
-        };
-        // Handle D-Pad mapping
-        const dPadMapping = {
-          12: () => Navigation.up(),
-          13: () => Navigation.down(),
-          14: () => Navigation.left(),
-          15: () => Navigation.right(),
-        };
-        // Handle button press
-        if (pressed) {
-          if (buttonMapping[index]) {
-            buttonMapping[index]();
-            // Clear repeat action and timeout for non-navigation buttons
+    for (let i = 0; i < changes.length; i++) {
+      const change = changes[i];
+      if (change.type === 'button') {
+        if (!change.pressed) {
+          stopGamepadRepeat(gamepadIndex);
+          continue;
+        }
+
+        let action = null;
+        switch (change.index) {
+          case 0:
+            delayedNavigation(navigateGamepadAccept, gamepadIndex);
             stopGamepadRepeat(gamepadIndex);
-          } else if (dPadMapping[index]) {
-            dPadMapping[index]();
-            startGamepadRepeat(dPadMapping[index], gamepadIndex);
-          }
+            break;
+          case 1:
+            delayedNavigation(navigateGamepadBack, gamepadIndex);
+            stopGamepadRepeat(gamepadIndex);
+            break;
+          case 8:
+            delayedNavigation(navigateGamepadSwitch, gamepadIndex);
+            stopGamepadRepeat(gamepadIndex);
+            break;
+          case 12: action = navigateGamepadUp; break;
+          case 13: action = navigateGamepadDown; break;
+          case 14: action = navigateGamepadLeft; break;
+          case 15: action = navigateGamepadRight; break;
+        }
+        if (action) {
+          action();
+          startGamepadRepeat(action, gamepadIndex);
+        }
+      } else if (change.type === 'axis') {
+        let action = null;
+        if (change.index === 0) {
+          if (change.value < -ACTION_THRESHOLD) action = navigateGamepadLeft;
+          else if (change.value > ACTION_THRESHOLD) action = navigateGamepadRight;
+        } else if (change.index === 1) {
+          if (change.value < -ACTION_THRESHOLD) action = navigateGamepadUp;
+          else if (change.value > ACTION_THRESHOLD) action = navigateGamepadDown;
+        }
+
+        if (action) {
+          delayedNavigation(action, gamepadIndex);
+          startGamepadRepeat(action, gamepadIndex);
         } else {
-          // Clear repeat action and timeout if button is released
           stopGamepadRepeat(gamepadIndex);
         }
-      } else if (type === 'axis') {
-        // Handle axis mapping
-        const axisMapping = {
-          0: (value) => value < -ACTION_THRESHOLD ? (delayedNavigation(() => Navigation.left(), gamepadIndex), () => Navigation.left()) :
-            value > ACTION_THRESHOLD ? (delayedNavigation(() => Navigation.right(), gamepadIndex), () => Navigation.right()) : null,
-          1: (value) => value < -ACTION_THRESHOLD ? (delayedNavigation(() => Navigation.up(), gamepadIndex), () => Navigation.up()) :
-            value > ACTION_THRESHOLD ? (delayedNavigation(() => Navigation.down(), gamepadIndex), () => Navigation.down()) : null,
-        };
-        // Handle axis value
-        if (axisMapping[index]) {
-          const axisValue = axisMapping[index](value);
-          if (axisValue && Math.abs(value) > ACTION_THRESHOLD) {
-            startGamepadRepeat(axisValue, gamepadIndex);
-          } else {
-            // Clear this controller's repeat when its axis returns to neutral.
-            stopGamepadRepeat(gamepadIndex);
-          }
-        }
       }
-    });
+    }
   });
 
   // A disconnected controller must not leave a repeating navigation action queued.
