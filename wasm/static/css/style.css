@@ -2435,7 +2435,7 @@ body[data-color-theme="black-orange"] #background-layer {
     background-color: var(--theme-surface);
     width: 100%;
     height: 100%;
-    padding: 15px 50px 20px;
+    padding: 15px 50px 15px;
     border-radius: 8px;
     font-size: 1.45rem;
     letter-spacing: 0.5px;
