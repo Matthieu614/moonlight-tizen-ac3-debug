@@ -130,6 +130,9 @@ namespace MoonlightWmpHost
         internal delegate int RunningFn();
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        internal delegate int GetCloudGameModeStatusFn();
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate int VideoReadyFn();
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -256,6 +259,7 @@ namespace MoonlightWmpHost
         internal readonly AudioQualityFn GetHostReportedAudioQuality;
         internal readonly TakeOpusSoftwareDecodeAverageUsFn TakeOpusSoftwareDecodeAverageUs;
         internal readonly GetStatsFn GetStats;
+        internal readonly GetCloudGameModeStatusFn GetCloudGameModeStatus;
         internal readonly GetStreamInfoFn GetStreamInfo;
         internal readonly GetCaptureTimingInfoFn GetCaptureTimingInfo;
         internal readonly GetEncryptionStatusFn GetEncryptionStatus;
@@ -298,6 +302,8 @@ namespace MoonlightWmpHost
             _setLogCallback = Bind<SetLogCallbackFn>(resolve, "ml_engine_set_log_cb");
             _setDiagnosticCallback = Bind<SetLogCallbackFn>(resolve, "ml_engine_set_diag_cb");
             Running = Bind<RunningFn>(resolve, "ml_engine_running");
+            GetCloudGameModeStatus = Bind<GetCloudGameModeStatusFn>(
+                resolve, "ml_engine_get_cloud_game_mode_status");
             VideoReady = Bind<VideoReadyFn>(resolve, "ml_engine_video_ready");
             InputCapabilities = Bind<InputCapabilitiesFn>(resolve, "ml_engine_input_capabilities");
             Stop = Bind<StopFn>(resolve, "ml_engine_stop");
