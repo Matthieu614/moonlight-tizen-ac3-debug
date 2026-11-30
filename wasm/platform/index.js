@@ -11069,17 +11069,10 @@ function probeWebGLContext(contextName) {
 function getWebGLCapabilitySummary() {
   var ambientWebGLActive = typeof window.isAmbientWavesWebGLActive === 'function' &&
     window.isAmbientWavesWebGLActive();
-  // Waves now runs on WebGL 2.0. Its active context proves WebGL 2.0
-  // availability, but does not imply that the separate WebGL 1.0 API exists.
-  var webgl1Supported = probeWebGLContext('webgl') ||
-    probeWebGLContext('experimental-webgl');
+  // Either an active Waves WebGL 2.0 renderer or a successful probe confirms
+  // that this TV can create the WebGL 2.0 context required by the app.
   var webgl2Supported = ambientWebGLActive || probeWebGLContext('webgl2');
-  var yes = t('Yes');
-  var no = t('No');
-  return t('WebGL support: WebGL 1.0 %1$s, WebGL 2.0 %2$s, animated background using WebGL: %3$s',
-    webgl1Supported ? yes : no,
-    webgl2Supported ? yes : no,
-    ambientWebGLActive ? yes : no);
+  return t('WebGL 2.0 compatible:') + ' ' + (webgl2Supported ? t('Yes') : t('No'));
 }
 
 function loadSystemInfo() {
