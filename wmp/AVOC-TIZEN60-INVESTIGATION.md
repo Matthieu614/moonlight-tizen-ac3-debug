@@ -59,8 +59,8 @@ El orden de la respuesta de `GetCloudGameMode` es importante: primer entero, est
 
 En el `avocd` examinado:
 
-- `on_set_cloud_game_mode` escribe el valor recibido en el ajuste AVOC `0x13A), emite el evento `0x1B) y completa la llamada con resultado `0`.
-- `on_get_cloud_game_mode` lee el ajuste `0x13A) y devuelve `(onoff, 0)`.
+- `on_set_cloud_game_mode` escribe el valor recibido en el ajuste AVOC `0x13A`, emite el evento `0x1B) y completa la llamada con resultado `0`.
+- `on_get_cloud_game_mode` lee el ajuste `0x13A` y devuelve `(onoff, 0)`.
 - El helper interno `avocd_get_cloud_game_mode(AvocData*, int*)` escribe el valor leído a través del puntero y devuelve C `0`.
 
 El getter confirma el estado Cloud Game Mode registrado por AVOC. No es, por sí solo, una medición de latencia ni una lectura directa del resultado físico del procesamiento AVE/DRM.
