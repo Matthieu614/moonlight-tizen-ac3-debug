@@ -2431,9 +2431,7 @@ body[data-color-theme="black-orange"] #background-layer {
     pointer-events: none;
 }
 #systemInfoBtn {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
+    display: block;
     color: var(--theme-text-primary);
     background-color: var(--theme-surface);
     width: 100%;
