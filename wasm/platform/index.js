@@ -6110,68 +6110,51 @@ function showApps(host, options) {
 
         var settledPromises = boxArtPromises;
 
-        var appToSelect = (host.currentGame != 0) ? host.currentGame : localStorage.getItem('lastOpenedApp_' + host.serverUid);
-        if (appToSelect && window.Views && Views.Apps && Views.Apps.view) {
-          var children = Views.Apps.view.func();
-          for (var i = 0; i < children.length; i++) {
-            if (children[i].id === 'game-container-' + appToSelect) {
-              Views.Apps.view.index = i;
-              break;
-            }
-          }
-        }
+        // The Apps view is complete once the host list has been reconciled into
+        // the DOM. Card artwork and Smart Hub Preview generation continue in the
+        // background and must never turn a successful host response into a
+        // failed app-list operation.
+        finishSuccess(false);
 
-        // Navigate to the Apps view without starting diagnostic audio playback.
-        showAppsMode(ownsAppListLock || !!(options && options.keepInteractionLocked), undefined, false, true);
-
-        // Keep the delayed loading snackbar active until the artwork and Preview work
-        // has settled. Fast app-list operations still cancel it before the one-second
-        // courtesy delay expires.
-        var artworkCompletion = withOperationTimeout(
-          Promise.all(settledPromises).then(function() {
-            if (artworkAbandoned || isOperationCancelled()) return;
-            // Resume background polling now that all box art downloads are complete.
-            beginBackgroundPollingOfHost(host);
-
-            // Wait for all Smart Hub Preview JPEGs to finish encoding and saving to disk.
-            var previewsDone = window.previewPromises || [];
-            var previewPromiseCount = previewsDone.length;
-            return Promise.all(previewsDone).then(function(previewResults) {
-              if (window.previewPromises === previewsDone && previewsDone.length === previewPromiseCount) {
-                window.previewPromises = [];
-              }
-              if (artworkAbandoned || isOperationCancelled()) return;
-              // A failed Preview thumbnail is isolated to its app; it must not
-              // abort the main app grid or prevent other thumbnails from being saved.
-              savePreviewApps();
-              updatePreviewData();
-            });
-          }),
+        // Box-art downloads share the native HTTP worker with host polling, so
+        // resume polling after those requests settle. This timeout only bounds
+        // background work; it cannot change the already displayed Apps view.
+        var backgroundArtworkCompletion = withOperationTimeout(
+          Promise.all(settledPromises),
           120000,
-          'App artwork processing'
+          'Background app artwork processing'
         );
 
-        // Silent refreshes (notably stopGame) retain their original completion boundary:
-        // callers may impose a short timeout and do not own a loading snackbar.
-        if (suppressLoadingSnackbar && !(options && options.waitForArtworkCompletion)) {
-          finishSuccess(true);
-          artworkCompletion.catch(function(error) {
-            artworkAbandoned = true;
-            console.error('%c[index.js, showApps]', 'color: red;', 'Error while finishing background artwork processing:', error);
+        backgroundArtworkCompletion.then(function() {
+          beginBackgroundPollingOfHost(host);
+          return Promise.resolve();
+        }, function(error) {
+          console.error('%c[index.js, showApps]', 'color: red;', 'Background app artwork processing failed independently of the Apps view:', error);
+          beginBackgroundPollingOfHost(host);
+        }).then(function() {
+          // Smart Hub thumbnails are a separate pipeline. Their failures are
+          // logged here and never reject the app-list operation.
+          var previewsDone = window.previewPromises || [];
+          var previewPromiseCount = previewsDone.length;
+          var safePreviewPromises = previewsDone.map(function(previewPromise, index) {
+            return Promise.resolve(previewPromise).catch(function(error) {
+              console.error('%c[index.js, showApps]', 'color: red;', 'Smart Hub Preview thumbnail task ' + (index + 1) + ' failed independently of the Apps view:', error);
+              return false;
+            });
           });
-          return;
-        }
 
-        if (suppressLoadingSnackbar) {
-          // Differential reconciliation must finish creating/updating affected cards
-          // before its caller dismisses the confirmation snackbar and unlocks navigation.
-          return artworkCompletion.then(function() {
-            finishSuccess(true);
+          return Promise.all(safePreviewPromises).then(function() {
+            if (window.previewPromises === previewsDone && previewsDone.length === previewPromiseCount) {
+              window.previewPromises = [];
+            }
+
+            // Persist the latest host app metadata and publish whichever Preview
+            // thumbnails succeeded. Both functions handle their own failures.
+            savePreviewApps();
+            updatePreviewData();
           });
-        }
-
-        return artworkCompletion.then(function() {
-          finishSuccess(false);
+        }).catch(function(error) {
+          console.error('%c[index.js, showApps]', 'color: red;', 'Background Smart Hub Preview update failed independently of the Apps view:', error);
         });
         });
       }).catch(function(failedAppList) {
