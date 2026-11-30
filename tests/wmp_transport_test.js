@@ -565,13 +565,29 @@ vm.runInNewContext(source, {
   // assertion separate so the following sample-forwarding test measures only
   // the four events injected below.
   handledEvents.length = 0;
+  // GameModeStatus is a one-shot per-session state value, not a
+  // high-frequency performance sample. It is expected to retain normal
+  // transport diagnostics while being forwarded to the overlay.
+  const gameModeStatusEvent = 'GameModeStatus: 1';
+  messageListener([
+    {key: 'protocol', value: 'moonlight-wmp/1'},
+    {key: 'type', value: 'event'},
+    {key: 'event', value: gameModeStatusEvent}
+  ]);
+  assert.ok(handledEvents.includes(gameModeStatusEvent),
+    'the one-shot GameModeStatus event must reach the WebApp overlay handler');
+  assert.ok(debugEntries.some(function(entry) {
+    return entry[1] === 'native event received' &&
+      entry[2] && entry[2].event === gameModeStatusEvent;
+  }), 'the one-shot GameModeStatus event must retain normal transport diagnostics');
+
   const performanceSamples = [
-    'GameModeStatus: 1',
     'StatMsg: sample',
     'GraphMsg: sample',
     'HostLatencyMsg: sample',
     'ProgressMsg: sample'
   ];
+  handledEvents.length = 0;
   performanceSamples.forEach(function(event) {
     messageListener([
       {key: 'protocol', value: 'moonlight-wmp/1'},
