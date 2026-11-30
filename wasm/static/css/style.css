@@ -2397,10 +2397,11 @@ body[data-color-theme="black-orange"] #background-layer {
 #systemInfoWebGLPreview {
     position: absolute;
     z-index: 0;
-    inset: 0;
+    top: -15px;
+    right: -50px;
+    bottom: -20px;
+    left: -50px;
     display: block;
-    width: 100%;
-    height: 100%;
     margin: 0;
     overflow: hidden;
     border-radius: inherit;
