@@ -2471,7 +2471,8 @@ body[data-color-theme="black-orange"] #background-layer {
     text-align: left;
 }
 .mdl-menu__item.hovered, .mdl-menu__item:hover, .mdl-menu__item:focus {
-    background-color: var(--theme-surface-hover);
+    color: var(--theme-background-dark);
+    background-color: var(--theme-accent);
 }
 .videoResolutionMenu, .videoFramerateMenu, .videoBitrateMenu, .performanceStatsOpacityMenu,
 .languageMenu, .audioBackendMenu, .audioConfigMenu, .dolbyChannelLayoutMenu, .dolbyDecodingModeMenu, .audioJitterMenu,
