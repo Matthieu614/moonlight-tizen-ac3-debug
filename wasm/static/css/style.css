@@ -2383,13 +2383,21 @@ body[data-color-theme="black-orange"] #background-layer {
     box-sizing: border-box;
     cursor: pointer;
 }
+#systemInfoText {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0 50px;
+}
 #systemInfoWebGLPreview {
     display: block;
     position: relative;
     flex: 0 0 104px;
-    width: calc(100% + 100px);
+    align-self: stretch;
+    width: 100%;
     height: 104px;
-    margin: 14px 0 -20px -50px;
+    box-sizing: border-box;
+    margin: 14px 0 -20px;
     overflow: hidden;
     border-radius: 0 0 8px 8px;
     background: transparent;
@@ -2410,7 +2418,7 @@ body[data-color-theme="black-orange"] #background-layer {
     background-color: var(--theme-surface);
     width: 100%;
     height: 100%;
-    padding: 15px 50px 20px 50px;
+    padding: 15px 0 20px;
     border-radius: 8px;
     font-size: 1.45rem;
     letter-spacing: 0.5px;
