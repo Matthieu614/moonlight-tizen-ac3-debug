@@ -954,7 +954,7 @@ At entry `0x465a795c`, the wrapper copies incoming `r0` into `r6` (`mov r6, r0`)
 
 The generated proxy symbols `avoc_proxy_call_get_low_input_lag_status_sync`, `avoc_proxy_call_get_low_input_lag_status`, `avoc_proxy_call_get_low_input_lag_status_finish`, and `avoc_proxy_complete_get_low_input_lag_status` are present. The change-notification emitter `avoc_proxy_emit_low_input_lag_status_changed` is also exported.
 
-**Important limitation:** this pass establishes the native getter ABI and the existence of its proxy/signal support. It does not establish the numeric status enum, whether the status means requested, configured, or physically applied low-latency state, or whether the getter is available in every firmware. No exported native `avoc_set_low_input_lag_status` symbol was found in this library's dynamic symbol table. Do not invent a setter or infer one from the getter.
+**First-pass limitation (partly resolved below):** this section initially established only the getter ABI. The second-pass control-flow analysis below identifies the daemon's raw return values and their structural conditions. Their user-facing semantic labels and relationship to physical low-latency application remain unproven. No exported native `avoc_set_low_input_lag_status` symbol was found in this library's dynamic symbol table. Do not invent a setter or infer one from the getter.
 
 ### Ordinary Game Mode and motion-processing symbols in this library
 
@@ -987,7 +987,7 @@ Combining this client-library evidence with the previously documented `avocd` an
 5. The client library exports `avoc_get_low_input_lag_status(int *status)`, but the daemon implementation shows that this is an AVE game-information state, not a direct readback of the Cloud Game Mode DB setting or a proven hardware low-latency flag. Its raw values and decision conditions are documented in the second-pass analysis below. Log it independently, but do not label it as input-lag enabled/disabled.
 6. Neither the client getter nor the daemon's stored Cloud Game Mode setting alone proves that AVE/DRM successfully applied the hardware path or that end-to-end input latency improved. Hardware-level confirmation still requires the daemon's AVE/DRM logs or further tracing, and performance claims require measurement.
 
-Because the provenance of the uploaded `libavoc.so` and `avocd` is unknown, compatibility between these two exact binaries is not established. Before deployment, verify that both came from the same target TV/firmware or repeat the symbol/ABI checks on the matching pair.
+Because the provenance of the uploaded `libavoc.so` and `avocd` is unknown, same-device/same-firmware pairing is not established. Their relevant Cloud Game Mode and Low Input Lag proxy/service method names and tuple contracts do align, which is protocol-level evidence but not a substitute for confirming the matching firmware pair.
 
 ### Moonlight integration implications
 
@@ -1012,7 +1012,7 @@ Recommended integration and diagnostics:
 
 **Confirmed by this `libavoc.so`:** exported Cloud Game Mode setter/getter; their one-argument C interfaces; exported Low Input Lag status getter and its output-pointer interface; associated generated proxy helpers and change emitters; ordinary Game Mode and Auto Motion Plus symbol availability.
 
-**Still unresolved:** device/firmware provenance; return-code meanings; accepted Cloud Game Mode values; Low Input Lag status enum and semantic meaning; exact AVE/DRM application result for this library's matching daemon; exact Auto Motion Plus side effects; runtime permission requirements; and measured latency improvement.
+**Still unresolved after the second pass:** device/firmware provenance; native return-code meanings; accepted Cloud Game Mode values; semantic labels for the AVE game-information fields; source-level DRM helper prototype/enum names; the complete Cloud Game Mode event-to-pipeline transition; model-specific Auto Motion Plus outcomes; runtime permission requirements; and measured latency improvement.
 
 ## Second-pass control-flow analysis — Cloud Game Mode, Low Input Lag, DRM and Auto Motion Plus
 
