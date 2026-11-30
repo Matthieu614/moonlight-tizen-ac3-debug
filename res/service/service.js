@@ -59,6 +59,9 @@ function finish(req, status, shouldExit, requestId) {
   }
   if (shouldExit !== false) {
     setTimeout(function() {
+      // A malformed/irrelevant request must not terminate the service while
+      // a valid publication is active or waiting in the queue.
+      if (previewPublicationInProgress || pendingPreviewPublication) return;
       try { tizen.application.getCurrentApplication().exit(); } catch (e) {}
     }, 500);
   }
