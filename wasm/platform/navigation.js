@@ -971,20 +971,44 @@ function scrollHostCardIntoView(target) {
   const element = resolveElement(target);
   if (!grid || !clip || !viewport || !element || !element.closest || !element.closest('#host-grid')) return;
 
-  const layout = getHostsCarouselLayout(grid);
-  const index = layout.cards.indexOf(element);
-  if (index < 0 || !layout.step) return;
+  // Count and locate the target directly in the live child collection. This
+  // path runs on remote-control navigation, so avoid Array.from/filter and
+  // the temporary layout object created by getHostsCarouselLayout().
+  const children = grid.children;
+  let firstCard = null;
+  let cardCount = 0;
+  let index = -1;
+  for (let i = 0; i < children.length; i++) {
+    const card = children[i];
+    if (card.id !== 'addHostContainer' && !card.classList.contains('host-container')) continue;
+    if (!firstCard) firstCard = card;
+    if (card === element) index = cardCount;
+    cardCount++;
+  }
+  if (index < 0 || !firstCard || cardCount === 0) return;
 
-  const maxStart = Math.max(0, layout.cards.length - layout.visibleCount);
-  const start = layout.cards.length > layout.visibleCount
-    ? Math.min(maxStart, Math.max(0, index - Math.floor(layout.visibleCount / 2)))
+  const firstCardStyle = window.getComputedStyle(firstCard);
+  const marginLeft = parseFloat(firstCardStyle.marginLeft) || 0;
+  const marginRight = parseFloat(firstCardStyle.marginRight) || 0;
+  const step = firstCard.offsetWidth + marginLeft + marginRight;
+  if (!step) return;
+
+  const viewportStyle = window.getComputedStyle(viewport);
+  const horizontalPadding =
+    (parseFloat(viewportStyle.paddingLeft) || 0) +
+    (parseFloat(viewportStyle.paddingRight) || 0);
+  const usableWidth = Math.max(0, viewport.clientWidth - horizontalPadding);
+  const visibleCount = Math.min(4, Math.max(1, Math.floor(usableWidth / step)));
+  const pageWidth = Math.min(cardCount, visibleCount) * step;
+  const maxStart = Math.max(0, cardCount - visibleCount);
+  const start = cardCount > visibleCount
+    ? Math.min(maxStart, Math.max(0, index - Math.floor(visibleCount / 2)))
     : 0;
 
   grid.dataset.carouselStart = String(start);
-  clip.style.width = (layout.pageWidth + 8) + 'px';
-  grid.style.width = (layout.cards.length * layout.step) + 'px';
-  grid.style.transform = 'translate3d(' + (4 - start * layout.step) + 'px, 0, 0)';
-
+  clip.style.width = (pageWidth + 8) + 'px';
+  grid.style.width = (cardCount * step) + 'px';
+  grid.style.transform = 'translate3d(' + (4 - start * step) + 'px, 0, 0)';
   viewport.classList.toggle('host-grid-overflow-left', start > 0);
   viewport.classList.toggle('host-grid-overflow-right', start < maxStart);
 }
