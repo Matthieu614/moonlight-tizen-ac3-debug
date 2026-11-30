@@ -46,6 +46,10 @@ assert.ok(engineApi.includes('ml_avoc_set_cloud_game_mode_with_retry(1, 3)') &&
 assert.ok(engineApi.indexOf('LiStartConnectionEx(&g_si') <
   engineApi.indexOf('ml_avoc_set_cloud_game_mode_with_retry(1, 3)'),
   'Cloud Game Mode must be enabled only after LiStartConnectionEx succeeds');
+assert.ok(/if \(cloud_game_mode_rc == 0\) \{[\s\S]*?g_avoc_cloud_game_mode_request_sent, 1/.test(engineApi) &&
+  engineApi.indexOf('ml_avoc_set_cloud_game_mode_with_retry(1, 3)') <
+    engineApi.indexOf('g_avoc_cloud_game_mode_request_sent, 1'),
+  'the stream-stop OFF request must be scheduled only after the ON setter succeeds');
 assert.ok(engineApi.indexOf('LiStopConnection();') <
   engineApi.indexOf('ml_avoc_set_cloud_game_mode_with_retry(0, 3)'),
   'Cloud Game Mode must be disabled only after the ESPlus player is released');
