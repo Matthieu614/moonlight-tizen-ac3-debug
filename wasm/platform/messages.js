@@ -578,16 +578,22 @@ function schedulePerformanceStatsFirstRevealTimeout() {
     if (!performanceStatsPendingFirstReveal || performanceStatsFirstRevealCompleted ||
         performanceStatsStreamTerminated) return;
 
-    // Do not let a slow initial negotiation expose a partially populated panel.
-    // The deadline only resolves optional session indicators; the normal
-    // snapshot handler still requires statistics text, a graph sample and
-    // session metadata before it can render or reveal the overlay.
+    // Missing snapshot markers, negotiated status messages, HQ confirmation,
+    // or platform network information must not suppress the diagnostics panel.
     performanceStatsFirstRevealForced = true;
     performanceStatsSnapshotComplete = true;
     performanceStatsGameModeStatusReady = true;
     performanceStatsSlowOpusStatusReady = true;
     performanceStatsNetworkStatusReady = true;
-    handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
+    if (!performanceStatsPendingSnapshot) performanceStatsPendingSnapshot = {};
+    handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1', true);
+
+    // Last-resort fallback may bypass missing data, but it must go through
+    // the same transition-layer guard as the normal reveal path.
+    if (!performanceStatsFirstRevealCompleted) {
+      performanceStatsInitialSnapshotReady = true;
+      revealPerformanceStatsOverlayWhenReady();
+    }
   }, 3000);
 }
 
@@ -697,8 +703,7 @@ function createPerformanceStatsTextRow(textElement) {
   label.appendChild(labelText);
   var value = document.createElement('span');
   value.className = 'performance-stats-value';
-  var prefixText = document.createTextNode('');
-  var hq = document.createElement('sup');
+  var prefixText = document.createTextNode('');  var hq = document.createElement('sup');
   hq.className = 'performance-stats-audio-hq';
   hq.style.display = 'none';
   hq.textContent = 'HQ';
@@ -1397,8 +1402,7 @@ function drawCaptureTimingLatencyGraph(elements, width) {
 function updatePerformanceStatsCaptureTimingRow(textElement) {
   var elements = performanceStatsOverlayElements;
   if (!elements || (textElement && elements.text !== textElement)) return;
-  if (!performanceStatsCaptureTimingRowVisible &&
-      performanceStatsCaptureTimingSupported === true &&
+  if (!performanceStatsCaptureTimingRowVisible &&      performanceStatsCaptureTimingSupported === true &&
       Number.isFinite(performanceStatsCaptureTimingLatest)) {
     setPerformanceStatsElementDisplay(elements.captureTimingRow, '');
     performanceStatsCaptureTimingRowVisible = true;
@@ -2097,8 +2101,7 @@ function handleMessage(msg) {
       (errorCode === -100
         ? t('The connection was interrupted because no video packets were received from the host during startup.')
         : (errorCode === -101
-          ? t('The connection was interrupted because a keyframe was lost during reception. Video packets had arrived, but the client could not assemble a complete keyframe (IDR frame).')
-          : transitionStatusMessage));
+          ? t('The connection was interrupted because a keyframe was lost during reception. Video packets had arrived, but the client could not assemble a complete keyframe (IDR frame).')          : transitionStatusMessage));
     var streamErrorApiMessage = streamMediaPipelineApiMessage ||
       streamApiMessage || streamVideoTrackCloseApiMessage || null;
     // Keep the ESPlusPlayer engine and failing startup stage identifiable in the dialog,
