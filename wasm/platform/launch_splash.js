@@ -305,6 +305,8 @@
           if (trailBuffer) gl.deleteBuffer(trailBuffer);
           gl.deleteProgram(program);
           gl.deleteProgram(trailProgram);
+          var failedExtension = gl.getExtension('WEBGL_lose_context');
+          if (failedExtension) failedExtension.loseContext();
           return false;
         }
         var starPosition = gl.getAttribLocation(program, 'a_position');
@@ -321,6 +323,8 @@
           gl.deleteBuffer(trailBuffer);
           gl.deleteProgram(program);
           gl.deleteProgram(trailProgram);
+          var failedExtension = gl.getExtension('WEBGL_lose_context');
+          if (failedExtension) failedExtension.loseContext();
           return false;
         }
         gl.bindBuffer(gl.ARRAY_BUFFER, starBuffer);
@@ -450,6 +454,8 @@
           if (starBuffer) gl.deleteBuffer(starBuffer);
           if (trailBuffer) gl.deleteBuffer(trailBuffer);
           if (program) gl.deleteProgram(program);
+          var failedExtension = gl.getExtension('WEBGL_lose_context');
+          if (failedExtension) failedExtension.loseContext();
         }
         if (glCanvas.parentNode) glCanvas.parentNode.removeChild(glCanvas);
         return false;
