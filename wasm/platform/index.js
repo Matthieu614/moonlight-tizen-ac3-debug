@@ -12876,12 +12876,14 @@ function isNormalSmartHubInterfaceVisible() {
   var mainUiLayer = document.getElementById('main-ui-layer');
   if (!mainUiLayer || getComputedStyle(mainUiLayer).display === 'none' ||
       (parseFloat(getComputedStyle(mainUiLayer).opacity) || 0) < 0.999 ||
-      uiLayerFadeTimers['main-ui-layer']) {
+      uiLayerFadeTimers['main-ui-layer'] || $('#wasmSpinner').is(':visible')) {
     return false;
   }
 
   // Accept only the three stable top-level destinations. During navigation
   // transitions their panels are hidden/swapped, so no destination qualifies.
+  // The Apps grid's fade-in is also part of entering that destination.
+  if ($('#game-grid').is(':animated')) return false;
   var visibleScreens = [
     $('#host-grid').is(':visible'),
     $('#game-grid').is(':visible'),
