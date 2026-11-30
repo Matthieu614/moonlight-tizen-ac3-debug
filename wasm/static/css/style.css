@@ -2398,6 +2398,9 @@ body[data-color-theme="black-orange"] #background-layer {
     padding: 0;
     line-height: 1.45;
     box-sizing: border-box;
+#systemInfoText > span {
+    display: block;
+}
 }
 #systemInfoWebGLPreview {
     position: absolute;
