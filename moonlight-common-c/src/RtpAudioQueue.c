@@ -152,6 +152,8 @@ static void freeFecBlockHead(PRTP_AUDIO_QUEUE queue) {
     PRTPA_FEC_BLOCK blockHead = queue->blockHead;
 
     queue->blockHead = queue->blockHead->next;
+    LC_ASSERT(queue->blockCount > 0);
+    queue->blockCount--;
     if (queue->blockHead != NULL) {
         queue->blockHead->prev = NULL;
     }
@@ -187,6 +189,7 @@ void RtpaCleanupQueue(PRTP_AUDIO_QUEUE queue) {
     }
 
     queue->blockTail = NULL;
+    queue->blockCount = 0;
 
     while (queue->freeBlockHead != NULL) {
         PRTPA_FEC_BLOCK block = queue->freeBlockHead;
@@ -340,6 +343,12 @@ static PRTPA_FEC_BLOCK getFecBlockForRtpPacket(PRTP_AUDIO_QUEUE queue, PRTP_PACK
         existingBlock = existingBlock->next;
     }
 
+    // Bound the number of retained FEC blocks if the audio consumer falls behind.
+    // Existing blocks are still returned above; only new allocations are rejected.
+    if (queue->blockCount >= RTPA_MAX_PENDING_FEC_BLOCKS) {
+        return NULL;
+    }
+
     // We didn't find an existing FEC block, so we'll have to allocate one
     uint16_t dataPacketSize = blockSize + sizeof(RTP_PACKET);
     PRTPA_FEC_BLOCK block = allocateFecBlock(queue, blockSize);
@@ -400,6 +409,7 @@ static PRTPA_FEC_BLOCK getFecBlockForRtpPacket(PRTP_AUDIO_QUEUE queue, PRTP_PACK
         }
     }
 
+    queue->blockCount++;
     validateFecBlockState(queue);
 
     return block;
