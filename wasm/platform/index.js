@@ -675,16 +675,18 @@ function isAmbientContentViewVisible() {
 
 function resumeBackgroundUiResources() {
   if (document.hidden || !isMainUiLayerActive()) return;
+  var transition = document.getElementById('stream-transition-layer');
+  if (transition && getComputedStyle(transition).display !== 'none') {
+    if (typeof syncScreensaverTimer === 'function') syncScreensaverTimer();
+    return;
+  }
   restoreAppGridArtwork();
   if (isAmbientContentViewVisible() && typeof updateAmbientBackgroundActivation === 'function') {
     updateAmbientBackgroundActivation(true);
   }
   if (resumeHostPollingAfterVisibility && !isInGame) {
-    var transition = document.getElementById('stream-transition-layer');
-    if (transition && getComputedStyle(transition).display === 'none') {
-      resumeHostPollingAfterVisibility = false;
-      startPollingHosts();
-    }
+    resumeHostPollingAfterVisibility = false;
+    startPollingHosts();
   }
   if (typeof syncScreensaverTimer === 'function') syncScreensaverTimer();
 }
@@ -6908,6 +6910,9 @@ function hideStreamTransitionBackground(afterHidden) {
       var hiddenTransitionLayer = document.getElementById('stream-transition-layer');
       if (hiddenTransitionLayer) hiddenTransitionLayer.classList.remove('stream-transition-compositing');
       streamTransitionVisible = false;
+      // The main UI may have been revealed underneath this transition while
+      // isInGame was still true. Restore its artwork only after the overlay is gone.
+      resumeBackgroundUiResources();
       if (streamTransitionAnimationFrame !== null) {
         window.cancelAnimationFrame(streamTransitionAnimationFrame);
         streamTransitionAnimationFrame = null;
