@@ -21,9 +21,18 @@ fi
 command -v node >/dev/null
 command -v npm >/dev/null
 
+# The Emscripten environment prepends its bundled Node 12 to PATH. Run npm
+# with the build image's Node 24 explicitly first, while keeping the bundled
+# Node available for the compatibility syntax checks below.
+if [[ -x /usr/bin/node && -x /usr/bin/npm ]]; then
+  NPM_CMD=(env "PATH=/usr/bin:/bin:$PATH" /usr/bin/npm)
+else
+  NPM_CMD=(npm)
+fi
+
 # Pin the minifier version so CI and local builds use the same transformation.
 TERSER_VERSION="5.39.0"
-resolved_version="$(npm exec --yes --package="terser@${TERSER_VERSION}" -- terser --version)"
+resolved_version="$("${NPM_CMD[@]}" exec --yes --package="terser@${TERSER_VERSION}" -- terser --version)"
 if [[ "$resolved_version" != "$TERSER_VERSION" ]]; then
   echo "Unexpected Terser version: $resolved_version (expected $TERSER_VERSION)." >&2
   exit 1
