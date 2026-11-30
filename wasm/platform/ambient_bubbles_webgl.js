@@ -138,13 +138,26 @@
       sizes[j] = sizes[swap];
       sizes[swap] = temp;
     }
+    // Randomize one position within each horizontal slice. This keeps
+    // particles spread across the full width without fixed columns or a
+    // predictable left-to-right size/order pattern.
+    var positionSlots = [];
+    for (var p = 0; p < 12; p++) positionSlots.push(p);
+    for (var q = positionSlots.length - 1; q > 0; q--) {
+      var positionSwap = Math.floor(Math.random() * (q + 1));
+      var positionTemp = positionSlots[q];
+      positionSlots[q] = positionSlots[positionSwap];
+      positionSlots[positionSwap] = positionTemp;
+    }
     for (var k = 0; k < 12; k++) {
       var size = sizes[k];
       var duration = 4 + ((size - 1) / 14) * 8;
+      var slot = positionSlots[k];
+      var x = -0.05 + ((slot + Math.random()) / 12) * 1.05;
       particles.push({
         size: size,
         duration: duration,
-        x: (-5 + Math.random() * 105) / 100,
+        x: x,
         delay: Math.random() * duration,
         opacity: 0.2 + Math.random() * 0.5,
         blur: Math.random() * 3,
