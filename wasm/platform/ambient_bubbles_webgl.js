@@ -2,6 +2,7 @@
 (function(global) {
   'use strict';
 
+  var PARTICLE_COUNT = 18;
   var canvas = null;
   var targetElement = null;
   var gl = null;
@@ -10,7 +11,7 @@
   var texture = null;
   var frameHandle = 0;
   var particles = [];
-  var vertexData = new Float32Array(12 * 6 * 6);
+  var vertexData = new Float32Array(PARTICLE_COUNT * 6 * 6);
   var active = false;
   var pendingStart = false;
   var startRequestId = 0;
@@ -141,7 +142,7 @@
 
   function createParticles() {
     particles.length = 0;
-    for (var i = 0; i < 12; i++) {
+    for (var i = 0; i < PARTICLE_COUNT; i++) {
       var particle = {};
       randomizeParticle(particle);
       // Stagger the initial particles along their paths. On subsequent
@@ -214,9 +215,11 @@
       var y = startY + (endY - startY) * progress;
       var rotation = particle.rotation + particle.direction * progress;
       var alpha = particle.opacity * (1 - progress);
-      // Increase the blur radius as the particle rises and fades. The initial
-      // per-particle blur remains 0-3px; the fade adds up to 7px more.
-      var blur = particle.blur + progress * 7;
+      // Keep the glyph crisp for the first 70% of its travel. Blur is
+      // introduced only during the final 30%, alongside its fade-out.
+      var blur = progress > 0.7
+        ? particle.blur + ((progress - 0.7) / 0.3) * 7
+        : 0;
       writeQuad(count * 36, x, y, cssSize, rotation, alpha, blur, width, height);
       count++;
     }
