@@ -2392,6 +2392,9 @@ body[data-color-theme="black-orange"] #background-layer {
     z-index: 1;
     display: block;
     width: 100%;
+    margin: 0;
+    padding: 0;
+    line-height: 1.45;
     box-sizing: border-box;
 }
 #systemInfoWebGLPreview {
