@@ -201,16 +201,8 @@ function initializeStartupDeviceInfo() {
   window._pmsMemoryApiSupported = pmsMemoryApiSupported;
   window._pmsMemoryCallbackApiSupported = pmsMemoryCallbackApiSupported;
 
-  try {
-    var productInfo = typeof webapis !== 'undefined' ? webapis.productinfo : null;
-    if (productInfo) {
-      if (typeof productInfo.getModel === 'function') modelSeries = productInfo.getModel();
-      if (typeof productInfo.getRealModel === 'function') modelName = productInfo.getRealModel();
-      if (typeof productInfo.getModelCode === 'function') modelGroup = productInfo.getModelCode();
-    }
-  } catch (error) {
-    console.warn('%c[index.js, startup]', 'color: gray;', 'Could not read TV model information:', error);
-  }
+  // TV model identity is not needed by the main UI or streaming path.
+  // It is queried lazily by loadSystemInfo() when the About view is opened.
 }
 var is4kPanel = false;
 var is8kPanel = false;
@@ -1232,13 +1224,8 @@ function attachListeners() {
   }
   changeUiModeForWasmLoad();
 
-  // Ambilight preferences are loaded at startup; its settings UI and
-  // compatibility check are initialized only when the user opens Settings.
-  if (window.i18n && typeof window.i18n.onRefresh === 'function') {
-    window.i18n.onRefresh(loadSystemInfo);
-  } else {
-    loadSystemInfo();
-  }
+  // System diagnostics are not part of application startup. loadSystemInfo()
+  // is called only when the user opens the About view.
 
   const i18nInitPromise = (window.i18n && typeof window.i18n.init === 'function')
     ? window.i18n.init().catch((error) => {
@@ -11442,6 +11429,20 @@ function loadSystemInfo() {
   const systemInfoPlaceholder = document.getElementById('systemInfoBtn');
   const systemInfoText = document.getElementById('systemInfoText') || systemInfoPlaceholder;
   if (!systemInfoPlaceholder || !systemInfoText) return;
+
+  // These synchronous product-info queries are exclusively for the About view.
+  // Keep them out of startup and stream initialization; this function is entered
+  // from navigateSettingsView() only when Views.AboutSettings is selected.
+  try {
+    var productInfo = typeof webapis !== 'undefined' ? webapis.productinfo : null;
+    if (productInfo) {
+      modelSeries = typeof productInfo.getModel === 'function' ? productInfo.getModel() : null;
+      modelName = typeof productInfo.getRealModel === 'function' ? productInfo.getRealModel() : null;
+      modelGroup = typeof productInfo.getModelCode === 'function' ? productInfo.getModelCode() : null;
+    }
+  } catch (error) {
+    console.warn('%c[index.js, loadSystemInfo]', 'color: gray;', 'Could not read TV model information:', error);
+  }
 
   const buildVer = getBuildVersion(appInfo && appInfo.version ? appInfo.version : '0');
   var firmwareVersion = t('Unknown');
