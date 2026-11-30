@@ -7155,7 +7155,16 @@ function showStreamTransitionBackground(onVisible, showStatusImmediately) {
     if (transitionLayer) transitionLayer.classList.add('stream-transition-compositing');
 
     // Keep the normal Web UI behind the transition while its background fades in.
-    showUiLayer('stream-transition-layer');
+    // Once the transition is fully opaque, stop the now-obscured ambient renderer.
+    // This preserves the visual hand-off while limiting the time both WebGL
+    // renderers are animating simultaneously. Closing/direct-launch paths do not
+    // use this startup-only optimization.
+    showUiLayer('stream-transition-layer', function() {
+      if (!showStatusImmediately && !window._directSmartHubLaunch &&
+          typeof updateAmbientBackgroundActivation === 'function') {
+        updateAmbientBackgroundActivation(false);
+      }
+    });
 
     // Closing transitions already have a meaningful status before the layer
     // appears, so reveal it with the background instead of leaving a blank interval.
@@ -7372,9 +7381,8 @@ function showStreamMode(streamWidth, streamHeight, startupGeneration) {
         return;
       }
       if (!isDirectLaunch) {
-        // Normal launches also stop the ambient backgrounds and UI animations.
-        // The ambient WebGL context is released before the transition renderer is
-        // initialized, avoiding two active renderers competing for TV GPU resources.
+        // Normal launches stop remaining UI animations after the transition has
+        // covered the main screen; its ambient renderer was stopped at that point.
         $('#main-ui-layer').find('*').stop(true, false);
         $('#main-content').addClass('fullscreen');
         handleOnScreenOverlays();
@@ -7410,11 +7418,6 @@ function showStreamMode(streamWidth, streamHeight, startupGeneration) {
       showUiLayer('stream-diagnostics-layer');
       resolve();
     };
-
-    // Release the main-screen ambient renderer before creating the transition
-    // renderer. Keep this in the same task so there is no intermediate painted
-    // frame with the background missing.
-    if (!isDirectLaunch) updateAmbientBackgroundActivation(false);
 
     // Both entry paths use the same transition layer, progress messages and encryption indicator.
     window._normalStreamVideoReady = false;
