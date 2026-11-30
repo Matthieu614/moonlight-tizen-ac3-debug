@@ -11026,6 +11026,43 @@ function snackbarLogMemoryLimitExceeded(message) {
   });
 }
 
+function probeWebGLContext(contextName) {
+  var probeCanvas = document.createElement('canvas');
+  var probeContext = null;
+  try {
+    probeContext = probeCanvas.getContext(contextName);
+    return !!(probeContext && probeContext.getError() === probeContext.NO_ERROR);
+  } catch (error) {
+    return false;
+  } finally {
+    if (probeContext) {
+      try {
+        var loseContext = probeContext.getExtension('WEBGL_lose_context');
+        if (loseContext) loseContext.loseContext();
+      } catch (error) {}
+    }
+    probeCanvas.width = 0;
+    probeCanvas.height = 0;
+    probeCanvas = null;
+  }
+}
+
+function getWebGLCapabilitySummary() {
+  var ambientWebGLActive = typeof window.isAmbientWavesWebGLActive === 'function' &&
+    window.isAmbientWavesWebGLActive();
+  // An active Waves renderer proves WebGL 1.0 is available; avoid allocating
+  // a second WebGL 1 context while the ambient renderer is already running.
+  var webgl1Supported = ambientWebGLActive || probeWebGLContext('webgl') ||
+    probeWebGLContext('experimental-webgl');
+  var webgl2Supported = probeWebGLContext('webgl2');
+  var yes = t('Yes');
+  var no = t('No');
+  return t('WebGL support: WebGL 1.0 %1$s, WebGL 2.0 %2$s, animated background using WebGL: %3$s',
+    webgl1Supported ? yes : no,
+    webgl2Supported ? yes : no,
+    ambientWebGLActive ? yes : no);
+}
+
 function loadSystemInfo() {
   console.log('%c[index.js, loadSystemInfo]', 'color: green;', 'Loading system information...');
   const systemInfoPlaceholder = document.getElementById('systemInfoBtn');
@@ -11108,6 +11145,7 @@ function loadSystemInfo() {
     if (window._pmsMemoryApiSupported === true && memoryUsageText !== null) {
       systemInfoLines.push(t('Memory usage: %1$s', memoryUsageText));
     }
+    systemInfoLines.push(getWebGLCapabilitySummary());
     systemInfoPlaceholder.textContent = systemInfoLines.join('\n');
 
     if (!OFFICIAL_RELEASE && systemInfoPlaceholder.firstChild) {
