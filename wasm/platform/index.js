@@ -1036,7 +1036,12 @@ function initializeGamepadNavigationInput() {
 }
 
 // Called by the common.js module
+var mainUiListenersAttached = false;
 function attachListeners() {
+  // common.js may expose/reinvoke this initializer; bind page-level UI handlers only once.
+  if (mainUiListenersAttached) return;
+  mainUiListenersAttached = true;
+
   if (!window._streamTransitionResizeListenerAttached) {
     window.addEventListener('resize', resizeStreamTransitionBackground);
     window._streamTransitionResizeListenerAttached = true;
