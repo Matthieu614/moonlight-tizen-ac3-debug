@@ -2224,7 +2224,7 @@ function handleMessage(msg) {
           forceRefreshAppList: true,
           showLoadingSnackbarImmediately: true,
           operationToken: appListOperation
-        }), 130000, 'Application list recovery', function() {
+        }), 30000, 'Application list recovery', function() {
           appListOperation.cancel();
         }).then(function() {
           Navigation.switch();
