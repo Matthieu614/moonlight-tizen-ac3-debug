@@ -100,7 +100,8 @@
     texture = gl.createTexture();
     if (!texture) return false;
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    // Keep the canvas' top-to-bottom row order. The quad already maps its
+    // top edge to v=0; flipping the upload here turns every glyph upside down.
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -110,6 +111,43 @@
     glyphCanvas.width = 0;
     glyphCanvas.height = 0;
     return gl.getError() === gl.NO_ERROR;
+  }
+
+  function hasLoadedLigatures() {
+    var probe = document.createElement('canvas');
+    var context = probe.getContext('2d');
+    if (!context) return false;
+    context.font = 'normal 400 190px "Material Symbols Outlined"';
+    if ('textRendering' in context) context.textRendering = 'optimizeLegibility';
+    for (var i = 0; i < SYMBOLS.length; i++) {
+      // A real Material Symbol is a single glyph. If the font/ligature is
+      // unavailable, the literal identifier is much wider than this bound.
+      if (context.measureText(SYMBOLS[i]).width > 380) {
+        probe.width = 0;
+        probe.height = 0;
+        return false;
+      }
+    }
+    probe.width = 0;
+    probe.height = 0;
+    return true;
+  }
+
+  function easeIn(progress) {
+    // CSS ease-in: cubic-bezier(0.42, 0, 1, 1). Invert x with a
+    // bounded binary search, then evaluate the matching y coordinate.
+    var low = 0;
+    var high = 1;
+    var t = progress;
+    for (var i = 0; i < 12; i++) {
+      t = (low + high) * 0.5;
+      var inverse = 1 - t;
+      var x = 3 * inverse * inverse * t * 0.42 +
+              3 * inverse * t * t + t * t * t;
+      if (x < progress) low = t;
+      else high = t;
+    }
+    return 3 * (1 - t) * t * t + t * t * t;
   }
 
   function createParticles() {
@@ -209,9 +247,9 @@
     var count = 0;
     for (var i = 0; i < particles.length; i++) {
       var particle = particles[i];
-      var particleElapsed = elapsed + (particle.restartedAt === undefined
-        ? -particle.delay
-        : (now - particle.restartedAt) / 1000);
+      var particleElapsed = particle.restartedAt === undefined
+        ? elapsed - particle.delay
+        : (now - particle.restartedAt) / 1000;
       var progress = particleElapsed / particle.duration;
       if (progress >= 1) {
         recycleParticle(particle, now);
@@ -221,12 +259,12 @@
       var opacity;
       if (progress <= 0.9) {
         var phase = progress / 0.9;
-        var eased = phase * phase;
+        var eased = easeIn(phase);
         scale = 0.12 + (1.05 - 0.12) * eased;
-        opacity = 0.12 * phase;
+        opacity = 0.12 * eased;
       } else {
         var endPhase = (progress - 0.9) / 0.1;
-        var endEased = endPhase * endPhase;
+        var endEased = easeIn(endPhase);
         scale = 1.05 + (1.4 - 1.05) * endEased;
         opacity = 0.12 * (1 - endPhase);
       }
@@ -354,12 +392,14 @@
     // Rasterize the Material Symbols ligatures only after the font is ready.
     document.fonts.load('normal 400 190px "Material Symbols Outlined"',
       'joystick missing_controller connected_tv').then(function(loadedFaces) {
+        return document.fonts.ready.then(function() { return loadedFaces; });
+      }).then(function(loadedFaces) {
         if (requestId !== startRequestId || !pendingStart) return;
         pendingStart = false;
 
         if (!loadedFaces || loadedFaces.length === 0 ||
             !document.fonts.check('normal 400 190px "Material Symbols Outlined"',
-              'joystick missing_controller connected_tv')) {
+              'joystick missing_controller connected_tv') || !hasLoadedLigatures()) {
           targetElement = null;
           fallbackCallback = null;
           return;
