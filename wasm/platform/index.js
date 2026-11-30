@@ -4639,7 +4639,7 @@ function updateAboutWebGLPreview(active) {
   }
 }
 
-function navigateSettingsView(view) {
+function navigateSettingsView(view, allowAboutDiagnostics) {
   // Reset to the top of the view first, then select its first available control.
   if (view && view.view && typeof view.view.reset === 'function') {
     view.view.reset();
@@ -4660,12 +4660,18 @@ function navigateSettingsView(view) {
   Navigation.push(view);
   var isAboutView = view === Views.AboutSettings;
   updateAboutWebGLPreview(isAboutView);
-  if (isAboutView) loadSystemInfo();
+  // Diagnostics must be initiated by an actual user action on the About category.
+  // Merely restoring or switching navigation state must never query TV metadata.
+  if (isAboutView && allowAboutDiagnostics === true) loadSystemInfo();
   setTimeout(() => Navigation.switch(), 250);
 }
 
 // Handle category selection, display appropriate options, and navigate to the provided settings pane
-function handleSettingsView(category) {
+function handleSettingsView(category, sourceEvent) {
+  // Ignore synthetic startup/navigation events for the About diagnostics view.
+  // A trusted click (including a remote-control activation) is required.
+  var allowAboutDiagnostics = category !== 'aboutSettings' ||
+    !!(sourceEvent && sourceEvent.isTrusted === true);
   // Remember the selected category and restore full opacity for option navigation.
   lastSettingsCategory = category;
   const settingsPane = document.getElementById('settings-right-pane');
@@ -4723,7 +4729,7 @@ function handleSettingsView(category) {
       navigateSettingsView(Views.AdvancedSettings);
       break;
     case 'aboutSettings': // Navigate to the AboutSettings view
-      navigateSettingsView(Views.AboutSettings);
+      navigateSettingsView(Views.AboutSettings, allowAboutDiagnostics);
       break;
     default:
       break;
