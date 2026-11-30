@@ -5935,7 +5935,7 @@ function showApps(host, options) {
         // Reset preview promises for this showApps invocation
         window.previewPromises = [];
 
-        sortedAppList.forEach(function(app) {
+        return runAppGridInBatches(sortedAppList, 3, function(app) {
           // Keep healthy cards untouched. A card showing the error artwork is retried
           // on the next differential refresh after its cached source was invalidated.
           var existingCard = document.getElementById('game-container-' + app.id);
