@@ -276,13 +276,17 @@ static int start_connection(int game_mode) {
   g_started = 1;
   /* Apply Cloud Game Mode only after LiStartConnectionEx has succeeded. */
   if (game_mode && __atomic_load_n(&g_running, __ATOMIC_ACQUIRE)) {
-    __atomic_store_n(&g_avoc_cloud_game_mode_request_sent, 1, __ATOMIC_RELEASE);
-
     MLT("TV AVOC: activating Cloud Game Mode after LiStartConnectionEx");
     int cloud_game_mode_rc = ml_avoc_set_cloud_game_mode_with_retry(1, 3);
-    (void)cloud_game_mode_rc;
     MLT("TV AVOC: Cloud Game Mode activation completed with raw ret=%d",
         cloud_game_mode_rc);
+
+    /* Only schedule the matching OFF request when firmware accepted ON. */
+    if (cloud_game_mode_rc == 0) {
+      __atomic_store_n(&g_avoc_cloud_game_mode_request_sent, 1, __ATOMIC_RELEASE);
+    } else {
+      MLT("TV AVOC: activation failed; Cloud Game Mode will not be disabled at stream stop");
+    }
   }
 
   int in = input_init();
