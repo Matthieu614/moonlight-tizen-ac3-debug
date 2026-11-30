@@ -2317,6 +2317,10 @@ function handleMessage(msg) {
     };
 
     var showAppsUiBeforeTransitionCloses = function() {
+      // The previous engine remains authoritative throughout shutdown. Once all
+      // closing operations have completed and Apps recovery begins, no engine
+      // is active; clear both the session state and legacy diagnostics fields.
+      resetStreamingEngineState(null);
       logStreamTerminationRecovery('restoring Apps UI');
       // showAppsMode completes the normal UI fade before invoking its callback.
       // Starting the transition fade there leaves only a brief overlap between layers.
