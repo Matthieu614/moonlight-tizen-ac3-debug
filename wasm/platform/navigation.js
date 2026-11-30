@@ -339,7 +339,7 @@ function focusDialogTextOrClose(textAreaId, closeButtonId) {
 function resolveElement(target) {
   // If no target is provided, return null
   if (!target) {
-    console.error('%c[navigation.js, resolveElement]', 'color: gray;', 'No target element is provided!', target);
+    console.error('%c[navigation.js, resolveElement]', 'color: gray;', 'No target element is provided!', target, 'Call stack:', new Error().stack);
     return null;
   }
   // If the target is already an HTML element, return it directly
