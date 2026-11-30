@@ -745,3 +745,130 @@ For `avoc_check_game_mode`, the prior UE50AU7172 analysis found a no-argument wr
 - If the getter returns a nonzero error, treat the output `mode` as invalid/unknown unless the wrapper and handler establish otherwise. Do not interpret a default-initialized output variable as a confirmed TV state.
 - Record the exact instruction addresses and relevant disassembly excerpts supporting each ABI conclusion, together with the library hash and device/firmware provenance.
 - Keep hypotheses and unresolved behavior explicitly labelled. Do not promote findings from one TV/firmware to a universal Samsung AVOC contract.
+
+## Cloud Game Mode — supplied `avocd` daemon binary
+
+### Binary identity and scope
+
+The uploaded file named `avocd` was examined directly. Its ELF metadata is:
+
+| Property | Observed value |
+|---|---|
+| File | `avocd` |
+| Format | ELF32, little-endian |
+| Architecture | ARM, EABI5 |
+| ABI | soft-float |
+| Type | Executable (`ET_EXEC`) |
+| Dynamic linking | Yes; interpreter `/lib/ld-linux.so.3` |
+| Build ID | `13e5b9adcf5c89d8ed832942d02ad0058f31cc1b` |
+| SHA-256 | `cf83f9da421be7a0cdd24f5f364856111a657d5cf1ae50dbde958bec5abc9a9a` |
+| Size | 1,792,104 bytes |
+
+The upload did not include TV model, firmware/build number, extraction date, or extraction method. Those provenance fields remain unknown. Findings below are therefore specific to this exact daemon binary and must not be generalized to every Samsung firmware.
+
+The binary is stripped, but its dynamic symbol table retains the relevant implementation and generated D-Bus proxy symbols. The focused disassembly was produced with:
+
+```sh
+llvm-objdump -d --triple=thumbv7-linux-gnueabi --disassemble-symbols=<symbol> avocd
+```
+
+### D-Bus methods and tuple contracts
+
+The daemon contains the interface name `org.tizen.tv.avoc.AvOutputControl` and the method names `SetCloudGameMode` and `GetCloudGameMode`. It also contains generated service/proxy helpers for both methods.
+
+The server-side handlers establish the method input shapes:
+
+| D-Bus method | Handler | Inputs observed | Completion outputs |
+|---|---|---|---|
+| `SetCloudGameMode` | `on_set_cloud_game_mode(..., int, AvocData*)` | One integer (`i`) | One integer result (`i`) |
+| `GetCloudGameMode` | `on_get_cloud_game_mode(..., AvocData*)` | No input arguments (`()`) | Two integers (`ii`): cloud-mode state, then result |
+
+The generated synchronous proxy helper symbols are:
+- `avoc_service_call_set_cloud_game_mode_sync`
+- `avoc_service_call_get_cloud_game_mode_sync`
+
+The corresponding asynchronous helpers and completion functions are also present:
+- `avoc_service_call_set_cloud_game_mode`
+- `avoc_service_call_get_cloud_game_mode`
+- `avoc_service_complete_set_cloud_game_mode`
+- `avoc_service_complete_get_cloud_game_mode`
+
+The set handler's one integer is passed in its fourth C++ argument register (`r3)); the get handler has no integer input. The get handler calls `avoc_service_complete_get_cloud_game_mode(service, invocation, value, 0)`, which establishes the two integer reply fields and their order. The set handler completes with a single zero result. This agrees with the method tuple shapes `(i) -> (i)` and `() -> (ii)`.
+
+### Server-side state storage
+
+The two handlers are particularly informative:
+
+- `on_set_cloud_game_mode` at `0x000fb408` writes its integer input to DB setting `0x13A` using `avocd_data_set_db_setting_value(data, 0x13A, value, 1)`. It emits event identifier `0x1B` and completes the D-Bus method with result `0`.
+- `on_get_cloud_game_mode` at `0x000fb4b4` reads DB setting `0x13A` using `avocd_data_get_db_setting_value(data, 0x13A, 1)`, then returns that value as the first output and `0` as the second output.
+- The internal helper `avocd_get_cloud_game_mode(AvocData*, int*)` at `0x000fb3f0` performs the same DB read, writes the value through its output pointer, and returns C status `0`.
+
+Consequently, the getter is not merely reporting the result of the last setter call: it reads the persisted/current AVOC DB setting. However, the examined getter path does not independently verify that the AVE or DRM hardware operation completed successfully. Treat it as confirmation of the Cloud Game Mode setting recorded by AVOC, not proof by itself of measured input latency or successful hardware application.
+
+The set handler shown in this binary does not directly call the AVE or DRM functions. It stores the requested value and emits an event; the actual video-pipeline application is handled elsewhere in the daemon.
+
+### Video-pipeline and low-input-lag implementation
+
+The daemon contains these implementation symbols:
+
+| Symbol | Address | Size | Finding |
+|---|---:|---:|---|
+| `avocd_ave_set_cloud_game_info(int, int)` | `0x00093ca0` | 876 bytes | AVE cloud-game information path |
+| `avocd_secvideo_set_cloud_game_inputlag_mode(avoc_cloud_game_inputlag_e)` | `0x0009a9f4` | 220 bytes | DRM/video input-lag mode path |
+| `avocd_set_low_input_lag_mode(AvocData*, tztv_source_e, int)` | `0x000e14a4` | 994 bytes | Source-aware low-input-lag orchestration |
+| `avocd_get_low_input_lag_mode(AvocData*, tztv_source_e, avoc_game_mode_e)` | `0x000e10d4` | 974 bytes | Low-input-lag state lookup |
+
+The daemon imports `ave_api_set_cloud_game_info` and `secvideo_drm_set_input_lag_mode`. The latter import is versioned from `libsec-video-drm-helper.so.0`.
+
+A debug format string in the AVE path explicitly documents the second argument as:
+`mode(%d)(0:inpulag / 1:picture quality)`.
+The same path logs `cloud_game_onoff` and `mode`. This establishes the meaning of the AVE helper's mode selector:
+- `0`: input-lag mode
+- `1`: picture-quality mode
+
+The DRM helper logs both successful setting and failure of `secvideo_drm_set_input_lag_mode`. Its enum has values/branches that are not fully reconstructed here; do not assume its numeric values are identical to the AVE mode selector.
+
+The source-aware low-input-lag helper checks system capability and source identity, and reads source-related AVOC state before applying changes. This is consistent with the daemon having a dedicated internal low-latency path rather than treating Cloud Game Mode as the ordinary HDMI Game Mode setter.
+
+### Relationship to ordinary Game Mode and UNIPLAYER
+
+The same daemon contains the ordinary Game Mode implementation and explicit UNIPLAYER handling:
+
+- `_avocd_reset_game_mode_for_uniplayer` is present.
+- A debug string explicitly logs `IS_SOURCE_UNIPLAYER(source)` together with `cloud_game_mode`.
+- Other debug strings state that Cloud Game Mode can force a mode to be disabled and that, when Cloud Game Mode is enabled, the Game Mode getter's result is changed to `AVOC_GAME_MODE_ON_PIPELINE`.
+- The daemon contains the source enum names `TZTV_SOURCE_UNIPLAYER`, `TZTV_SOURCE_UNIPLAYER_MAIN`, `TZTV_SOURCE_UNIPLAYER_SUB`, `TZTV_SOURCE_UNIPLAYER_SW`, and `TZTV_SOURCE_UNIPLAYER_UD`.
+
+These strings and symbols establish that Cloud Game Mode is integrated with the UNIPLAYER/video-pipeline logic and affects the ordinary Game Mode result. They support using the Cloud Game Mode interface for an internal-player streaming scenario rather than assuming the HDMI-oriented `SetGameMode` route is appropriate.
+
+The binary also contains the string `Cloud Game mode, force set disable` and a separate message indicating that the ordinary Game Mode return value is changed to `AVOC_GAME_MODE_ON_PIPELINE` when Cloud Game Mode is enabled. The exact branch conditions and all associated state transitions should be treated as implementation details still requiring focused control-flow tracing; the strings alone do not prove every runtime condition.
+
+### Auto Motion Plus and reset behavior
+
+The daemon contains Auto Motion Plus control helpers and a Cloud Game Mode reset log string (`reset cloud game mode`). The binary therefore has code paths for coordinating motion processing and Cloud Game Mode state. The evidence collected in this pass does not yet establish the exact Auto Motion Plus state transition or prove that every Cloud Game Mode activation unconditionally disables Auto Motion Plus. That stronger behavioral claim remains to be verified by tracing the relevant call sites and branches.
+
+### Native client API status
+
+This daemon binary is the server process, not `libavoc.so`. It confirms the D-Bus methods, server handlers, state storage, and pipeline implementation, but it does **not** by itself prove that the following client-side exported symbols exist in the target TV's `libavoc.so`:
+
+```c
+int avoc_set_cloud_game_mode(int onoff);
+int avoc_get_cloud_game_mode(int *onoff);
+```
+
+These are the proposed client API declarations to verify independently against the matching `libavoc.so` symbol table and wrapper disassembly before adding them to `engine_avoc.c`. In particular, the D-Bus getter returns two integers (`onoff`, `return_value`), while a native C wrapper may expose the state through an output pointer and the method result through its C return value. The precise native wrapper ABI must be confirmed from `libavoc.so`, not inferred solely from the daemon's D-Bus signature.
+
+### Implementation implications for Moonlight
+
+1. Prefer the Cloud Game Mode client API for the internal Tizen player path; do not route this experiment through the existing ordinary Game Mode setter/getter.
+2. Before coding, verify both proposed native symbols and their C prototypes in the exact `libavoc.so` shipped on the target TV.
+3. On stream start, request Cloud Game Mode only after the player connection has successfully started, matching the existing post-`LiStartConnectionEx` AVOC integration point.
+4. Query the Cloud Game Mode getter and log the state output separately from the native function's return code. Do not treat a successful setter return alone as proof that the state changed.
+5. On normal stream teardown, request Cloud Game Mode off after releasing the video player, then query/log the resulting state if the getter remains available.
+6. The independent WMP supervisor's crash/watchdog cleanup must eventually use the Cloud Game Mode off operation too; otherwise it may leave the new setting enabled after the worker process exits.
+7. Do not interpret the getter's stored state as proof that the AVE and DRM low-latency operations succeeded. If hardware-level confirmation is needed, collect the daemon logs or trace the internal AVE/DRM result paths.
+
+**Confirmed from this daemon:** the D-Bus interface shape, DB setting identifier `0x13A`, setter/getter handler behavior, AVE mode selector values, relevant AVE/DRM implementation symbols, and the integration with UNIPLAYER/Game Mode logic.
+
+**Not yet confirmed from this daemon alone:** the client-side `libavoc.so` C ABI, exact DRM enum values, all Auto Motion Plus side effects, runtime permissions for third-party WMP processes, and measured input-latency improvement.
+
