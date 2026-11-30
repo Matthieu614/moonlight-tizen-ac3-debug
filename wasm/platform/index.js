@@ -10724,8 +10724,13 @@ function registerMemoryUsageCallback() {
     var pms = window._pmsMemoryCallbackApiSupported === true && typeof webapis !== 'undefined' ? webapis.pms : null;
     if (!pms || typeof pms.setMemoryUsageCallback !== 'function') return;
     pms.setMemoryUsageCallback(function(memoryInfo) {
-      if (!memoryInfo || !Number.isFinite(memoryInfo.allowedRss) || memoryInfo.allowedRss <= 0) return;
-      var limitText = formatMemoryLimitFromKb(memoryInfo.allowedRss);
+      if (!memoryInfo) return;
+      // Samsung's current PMS reference names this field allowedPss. Retain
+      // allowedRss as a compatibility fallback for older API implementations.
+      var allowedMemoryKb = Number.isFinite(memoryInfo.allowedPss)
+        ? memoryInfo.allowedPss : memoryInfo.allowedRss;
+      if (!Number.isFinite(allowedMemoryKb) || allowedMemoryKb <= 0) return;
+      var limitText = formatMemoryLimitFromKb(allowedMemoryKb);
       if (!limitText) return;
       snackbarLogMemoryLimitExceeded(t('The application has exceeded its maximum memory limit of %1$s.', limitText));
     });
