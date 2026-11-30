@@ -104,19 +104,19 @@ void MoonlightInstance::OpenUrl_private(int callbackId, std::string url, std::st
   }
 
   const std::string requestPath = GetHttpPathForLog(url);
-  ClLogMessage("[http] Worker started callback=%d path=%s\\n", callbackId, requestPath.c_str());
+  ClLogMessage("[http] Worker started callback=%d path=%s\n", callbackId, requestPath.c_str());
   PHTTP_DATA data = http_create_data();
   int err;
 
   if (data == NULL) {
-    ClLogMessage("[http] Buffer allocation failed callback=%d path=%s\\n", callbackId, requestPath.c_str());
+    ClLogMessage("[http] Buffer allocation failed callback=%d path=%s\n", callbackId, requestPath.c_str());
     PostPromiseMessage(callbackId, "reject", "Error when creating data buffer.");
     return;
   }
 
-  ClLogMessage("[http] Request started callback=%d path=%s\\n", callbackId, requestPath.c_str());
+  ClLogMessage("[http] Request started callback=%d path=%s\n", callbackId, requestPath.c_str());
   err = http_request(url.c_str(), ppk.empty() ? NULL : ppk.c_str(), data);
-  ClLogMessage("[http] Request finished callback=%d path=%s result=%d responseBytes=%zu\\n",
+  ClLogMessage("[http] Request finished callback=%d path=%s result=%d responseBytes=%zu\n",
                callbackId, requestPath.c_str(), err, data->size);
   if (err) {
     http_free_data(data);
@@ -139,9 +139,9 @@ void MoonlightInstance::OpenUrl_private(int callbackId, std::string url, std::st
 
 void MoonlightInstance::OpenUrl(int callbackId, std::string url, std::string ppk, bool binaryResponse) {
   const std::string requestPath = GetHttpPathForLog(url);
-  ClLogMessage("[http] Request queued callback=%d path=%s\\n", callbackId, requestPath.c_str());
+  ClLogMessage("[http] Request queued callback=%d path=%s\n", callbackId, requestPath.c_str());
   if (!m_Dispatcher.post_job(std::bind(&MoonlightInstance::OpenUrl_private, this, callbackId, url, ppk, binaryResponse), false)) {
-    ClLogMessage("[http] Worker queue rejected callback=%d path=%s\\n", callbackId, requestPath.c_str());
+    ClLogMessage("[http] Worker queue rejected callback=%d path=%s\n", callbackId, requestPath.c_str());
     PostPromiseMessage(callbackId, "reject", "HTTP worker queue is full");
   }
 }
