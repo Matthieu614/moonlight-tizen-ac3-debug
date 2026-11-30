@@ -11577,24 +11577,28 @@ function loadSystemInfo() {
       systemInfoLines.push(t('Memory usage: %1$s', memoryUsageText));
     }
     systemInfoLines.push(getWebGLCapabilitySummary());
-    systemInfoText.textContent = systemInfoLines.join('\n');
+    systemInfoText.textContent = '';
+    systemInfoLines.forEach(function(line, index) {
+      var lineElement = document.createElement('span');
+      lineElement.textContent = line;
 
-    if (!OFFICIAL_RELEASE && systemInfoText.firstChild) {
-      const versionTextNode = systemInfoText.firstChild;
-      const badgeIndex = versionTextNode.nodeValue.indexOf('EXPERIMENTAL');
-      if (badgeIndex !== -1) {
-        const beforeBadge = versionTextNode.nodeValue.slice(0, badgeIndex);
-        const afterBadge = versionTextNode.nodeValue.slice(badgeIndex + 'EXPERIMENTAL'.length);
-        const badge = document.createElement('span');
-        badge.className = 'badge badge-experimental';
-        badge.textContent = 'EXPERIMENTAL';
-        const badgeFragment = document.createDocumentFragment();
-        badgeFragment.appendChild(document.createTextNode(beforeBadge));
-        badgeFragment.appendChild(badge);
-        badgeFragment.appendChild(document.createTextNode(afterBadge));
-        systemInfoText.replaceChild(badgeFragment, versionTextNode);
+      if (index === 0 && !OFFICIAL_RELEASE) {
+        var badgeIndex = line.indexOf('EXPERIMENTAL');
+        if (badgeIndex !== -1) {
+          var beforeBadge = line.slice(0, badgeIndex);
+          var afterBadge = line.slice(badgeIndex + 'EXPERIMENTAL'.length);
+          var badge = document.createElement('span');
+          badge.className = 'badge badge-experimental';
+          badge.textContent = 'EXPERIMENTAL';
+          lineElement.textContent = '';
+          lineElement.appendChild(document.createTextNode(beforeBadge));
+          lineElement.appendChild(badge);
+          lineElement.appendChild(document.createTextNode(afterBadge));
+        }
       }
-    }
+
+      systemInfoText.appendChild(lineElement);
+    });
   }
 
   var initialNetworkDetails = {
