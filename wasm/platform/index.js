@@ -147,44 +147,71 @@ var LOG_SHOW_PRIVATE_DATA = false;
   };
 })();
 
-// Initialize global variables and constants
-var appInfo = tizen.application.getAppInfo(); // Retrieve the application information
-var platformVer = tizen.systeminfo.getCapability("http://tizen.org/feature/platform.version"); // Retrieve the device platform version
-
-// Detect PMS once during application startup. Keep the read-only memory
-// getters independent from the optional over-limit notification callback.
+// Keep platform metadata uninitialized until the launch presentation has finished.
+// These synchronous Tizen API calls used to run while index.js was evaluated,
+// competing with the splash animation on the WebView's main thread.
+var appInfo = null;
+var platformVer = null;
 var pmsApiVersion = null;
 var pmsMemoryApiSupported = false;
 var pmsMemoryCallbackApiSupported = false;
-try {
-  var startupPms = typeof webapis !== 'undefined' ? webapis.pms : null;
-  if (startupPms && typeof startupPms.getVersion === 'function') {
-    var detectedPmsVersion = startupPms.getVersion();
-    if (typeof detectedPmsVersion === 'string' && detectedPmsVersion.trim()) {
-      pmsApiVersion = detectedPmsVersion.trim();
-      pmsMemoryApiSupported =
-        typeof startupPms.getWebAppMemoryUsage === 'function' &&
-        typeof startupPms.getWebAppMemoryLimit === 'function';
-      pmsMemoryCallbackApiSupported =
-        typeof startupPms.setMemoryUsageCallback === 'function' &&
-        typeof startupPms.unsetMemoryUsageCallback === 'function';
-    }
-  }
-} catch (error) {
-  pmsApiVersion = null;
-  pmsMemoryApiSupported = false;
-  pmsMemoryCallbackApiSupported = false;
-  console.warn('%c[index.js, PMS]', 'color: gray;', 'PMS API version detection failed; memory APIs will remain disabled:', error);
-}
-// Publish startup capability decisions. Every PMS operation is gated by the
-// API version and the specific methods it requires.
-window._pmsApiVersion = pmsApiVersion;
-window._pmsMemoryApiSupported = pmsMemoryApiSupported;
-window._pmsMemoryCallbackApiSupported = pmsMemoryCallbackApiSupported;
+var modelSeries = null;
+var modelName = null;
+var modelGroup = null;
+var startupDeviceInfoInitialized = false;
 
-var modelSeries = webapis.productinfo.getModel(); // Retrieve the device model series
-var modelName = webapis.productinfo.getRealModel(); // Retrieve the device model name
-var modelGroup = webapis.productinfo.getModelCode(); // Retrieve the device model group
+function initializeStartupDeviceInfo() {
+  if (startupDeviceInfoInitialized) return;
+  startupDeviceInfoInitialized = true;
+
+  try {
+    appInfo = tizen.application.getAppInfo();
+  } catch (error) {
+    console.warn('%c[index.js, startup]', 'color: gray;', 'Could not read application information:', error);
+  }
+  try {
+    platformVer = tizen.systeminfo.getCapability("http://tizen.org/feature/platform.version");
+  } catch (error) {
+    console.warn('%c[index.js, startup]', 'color: gray;', 'Could not read Tizen platform version:', error);
+  }
+
+  // Detect PMS only after the splash. Keep the read-only memory getters
+  // independent from the optional over-limit notification callback.
+  try {
+    var startupPms = typeof webapis !== 'undefined' ? webapis.pms : null;
+    if (startupPms && typeof startupPms.getVersion === 'function') {
+      var detectedPmsVersion = startupPms.getVersion();
+      if (typeof detectedPmsVersion === 'string' && detectedPmsVersion.trim()) {
+        pmsApiVersion = detectedPmsVersion.trim();
+        pmsMemoryApiSupported =
+          typeof startupPms.getWebAppMemoryUsage === 'function' &&
+          typeof startupPms.getWebAppMemoryLimit === 'function';
+        pmsMemoryCallbackApiSupported =
+          typeof startupPms.setMemoryUsageCallback === 'function' &&
+          typeof startupPms.unsetMemoryUsageCallback === 'function';
+      }
+    }
+  } catch (error) {
+    pmsApiVersion = null;
+    pmsMemoryApiSupported = false;
+    pmsMemoryCallbackApiSupported = false;
+    console.warn('%c[index.js, PMS]', 'color: gray;', 'PMS API version detection failed; memory APIs will remain disabled:', error);
+  }
+  window._pmsApiVersion = pmsApiVersion;
+  window._pmsMemoryApiSupported = pmsMemoryApiSupported;
+  window._pmsMemoryCallbackApiSupported = pmsMemoryCallbackApiSupported;
+
+  try {
+    var productInfo = typeof webapis !== 'undefined' ? webapis.productinfo : null;
+    if (productInfo) {
+      if (typeof productInfo.getModel === 'function') modelSeries = productInfo.getModel();
+      if (typeof productInfo.getRealModel === 'function') modelName = productInfo.getRealModel();
+      if (typeof productInfo.getModelCode === 'function') modelGroup = productInfo.getModelCode();
+    }
+  } catch (error) {
+    console.warn('%c[index.js, startup]', 'color: gray;', 'Could not read TV model information:', error);
+  }
+}
 var is4kPanel = false;
 var is8kPanel = false;
 var panelCapabilitiesChecked = false;
@@ -11416,7 +11443,7 @@ function loadSystemInfo() {
   const systemInfoText = document.getElementById('systemInfoText') || systemInfoPlaceholder;
   if (!systemInfoPlaceholder || !systemInfoText) return;
 
-  const buildVer = getBuildVersion(appInfo.version);
+  const buildVer = getBuildVersion(appInfo && appInfo.version ? appInfo.version : '0');
   var firmwareVersion = t('Unknown');
   var tvIpAddress = t('Unknown');
   try {
@@ -11479,7 +11506,7 @@ function loadSystemInfo() {
       'Internet access: ' + networkDetails.internet);
 
     var systemInfoLines = [
-      t('App Version: %1$s v%2$s', appInfo.name, buildVer),
+      t('App Version: %1$s v%2$s', appInfo && appInfo.name ? appInfo.name : 'Moonlight', buildVer),
       t('Platform Version: Tizen %1$s', platformVer ? platformVer : t('Unknown')),
       t('Firmware Version: %1$s', firmwareVersion),
       t('TV Model Series: %1$s', modelSeries ? modelSeries : t('Unknown')),
@@ -13444,10 +13471,12 @@ function onWindowLoad() {
     return;
   }
 
+  // Run synchronous Tizen metadata queries only after the launch splash has completed.
+  initializeStartupDeviceInfo();
   registerMemoryUsageCallback();
 
-  var buildVer = getBuildVersion(appInfo.version);
-  console.log('%c[index.js, onWindowLoad]', 'color: green;', 'App Version: ' + appInfo.name + ' v' + buildVer);
+  var buildVer = getBuildVersion(appInfo && appInfo.version ? appInfo.version : '0');
+  console.log('%c[index.js, onWindowLoad]', 'color: green;', 'App Version: ' + (appInfo && appInfo.name ? appInfo.name : 'Moonlight') + ' v' + buildVer);
   if (!_directSmartHubLaunch) {
     initSamsungKeys();
     initSpecialKeys();
