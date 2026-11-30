@@ -274,7 +274,7 @@ static int start_connection(int game_mode) {
   }
   MLT("LiStartConnection -> 0");
   g_started = 1;
-  /* Apply Game Mode only after LiStartConnectionEx has succeeded. */
+  /* Apply Cloud Game Mode only after LiStartConnectionEx has succeeded. */
   if (game_mode && __atomic_load_n(&g_running, __ATOMIC_ACQUIRE)) {
     __atomic_store_n(&g_avoc_cloud_game_mode_request_sent, 1, __ATOMIC_RELEASE);
 
