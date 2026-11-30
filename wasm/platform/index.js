@@ -4584,10 +4584,33 @@ function showSettingsOverview(category) {
   }
 }
 
+// Keep the Waves preview constrained to the lower quarter of the actual
+// information button. Its parent chain has auto height, so CSS percentage
+// heights are not reliably resolvable on the TV's Chromium engine.
+let aboutPreviewResizeObserver = null;
+
+function syncAboutWavesPreviewHeight() {
+  var button = document.getElementById('systemInfoBtn');
+  var preview = document.getElementById('systemInfoWebGLPreview');
+  if (!button || !preview || preview.getAttribute('data-preview-preset') !== 'waves') return;
+
+  var buttonHeight = button.getBoundingClientRect().height;
+  if (buttonHeight > 0) {
+    var previewHeight = Math.max(1, Math.round(buttonHeight * 0.25));
+    preview.style.height = previewHeight + 'px';
+  }
+}
+
 // Navigate to the provided settings view by pushing the target view and set the focus to the setting
 function updateAboutWebGLPreview(active) {
   var preview = document.getElementById('systemInfoWebGLPreview');
   if (!preview) return;
+
+  if (aboutPreviewResizeObserver) {
+    aboutPreviewResizeObserver.disconnect();
+    aboutPreviewResizeObserver = null;
+  }
+  preview.style.height = '';
 
   // Preview rendering is independent of the full-screen ambient background.
   // Stop every renderer first so changing presets cannot leave stale canvases
@@ -4606,6 +4629,12 @@ function updateAboutWebGLPreview(active) {
 
   preview.setAttribute('data-preview-preset', ambientBackgroundPreset);
   if (ambientBackgroundPreset === 'waves') {
+    var systemInfoButton = document.getElementById('systemInfoBtn');
+    if (systemInfoButton && typeof ResizeObserver === 'function') {
+      aboutPreviewResizeObserver = new ResizeObserver(syncAboutWavesPreviewHeight);
+      aboutPreviewResizeObserver.observe(systemInfoButton);
+    }
+    syncAboutWavesPreviewHeight();
     if (typeof window.startAmbientWavesWebGL === 'function') {
       window.startAmbientWavesWebGL(preview);
     }
