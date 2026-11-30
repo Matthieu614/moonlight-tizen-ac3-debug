@@ -29,7 +29,7 @@ NotifyAccess=all
 
 This establishes the following facts about the target system:
 
-- The service description expands AVOC to **AvoutputControl**.
+- The service description identifies the component as **AvoutputControl**. In this project, AVOC is expanded as **Audio Video Output Control**. These are complementary forms: `AvoutputControl` is the spelling used in the systemd unit description, while **Audio Video Output Control** is the full expansion of the acronym.
 - The launcher starts the daemon executable at `/usr/bin/avocd`.
 - The service is configured as `Type=simple`.
 - The daemon process is configured to be restarted whenever it exits, with a two-second delay before restart (`Restart=always`, `RestartSec=2`).
@@ -97,8 +97,7 @@ It calls the function with `save_type=1` and `mode=1` to enable or `mode=0` to d
 The exported `avoc_set_game_mode` entry point was disassembled from three ARM libraries:
 
 - `libavoc.so` from the Tizen 5.0 emulator used with the WMP Moonlight Tizen 5.0 reference.
-- `libavoc.so` from the Tizen 6.0 emulator.
-- `libavoc.so` extracted directly from the Samsung UE50AU7172 TV.
+- `libavoc.so` from the Tizen 6.0 emulator.- `libavoc.so` extracted directly from the Samsung UE50AU7172 TV.
 
 The three implementations exhibit the same two-argument public C interface. The caller supplies `save_type` and `mode`; these are the only two arguments in the exported function signature and are forwarded to `avoc_proxy_call_set_game_mode_sync`, which constructs the two-integer `SetGameMode(ii)` request. During disassembly, a third, final value/stack argument is visible deeper in the wrapper's internal call path. That value belongs to the internal proxy/D-Bus call sequence, not to the exported C entry point. It must not be added to the caller's function-pointer declaration or passed by Moonlight.
 
@@ -197,8 +196,7 @@ int avocd_set_game_mode(
     avoc_game_mode_e requested_mode,
     avocd_game_mode_type_e game_mode_type,
     avoc_save_type_e save_type
-);
-```
+);```
 
 The function coordinates AVE Game Mode state with picture, sound, and other TV settings. Its normal observed epilogue returns `0`; this is distinct from the AVE operation and from any D-Bus method result.
 
@@ -297,7 +295,6 @@ avocd_audio_set_sound_mode(service, data, sound_mode, 1);
 The `value` passed to `avocd_set_filmmaker_mode()` and the `sound_mode` passed to the audio setter are prepared earlier in the function. The audio setter uses `save_type=1). If the requested mode differs from the previously tracked mode, the path emits event `0x0D) through `avocd_dbus_send_event()`; otherwise it returns through the normal epilogue. This path does not pass through the common Picture Mode/surround application sequence shown above.
 
 #### Low-frequency dimming (LFD) Game Mode path and HDR-dependent picture selection
-
 The configuration-7 branch delegates to:
 
 ```cpp
@@ -398,7 +395,6 @@ The D-Bus `on_set_game_mode()` handler validates its first integer method argume
 The D-Bus `on_get_game_mode()` handler accepts save-type values `0` and `1`; values greater than `1` are rejected with `-2`. It calls `avocd_get_game_mode()`. An unchanged output sentinel is treated as an error and converted to result `-1). If a subsequent getter returns mode `2`, the handler overrides its main result with `2). The handler's own return value is separate from the method result.
 
 ### Related proxy and signal names
-
 - `avoc_proxy_call_set_game_mode`
 - `avoc_proxy_call_set_game_mode_sync`
 - `avoc_proxy_call_set_game_mode_finish`
@@ -497,7 +493,6 @@ WHERE picture_mode NOT IN (0x10003, 0x10004, 0x60002, 0x60003)
 This operation copies `default_value` into `current_value` for rows whose `picture_mode` is not protected, whose `default_value` is not `-1`, and whose `setting_id` is not one of the ten protected identifiers.
 
 ### Execution and return behavior
-
 - The delete operation runs first.
 - A nonzero result from the delete operation is logged, but execution continues to the update operation.
 - The update operation is then executed regardless of whether the delete operation succeeded.
@@ -597,7 +592,6 @@ The names and argument labels in this table are **debug-format references**, not
 | Game surround sound | `avoc_get_game_surround_sound` |
 
 For `avoc_get_wide_gaming`, the debug-format reference mentions `source` and `mode`. For `avoc_set_wide_gaming`, it mentions `source` and `mode`. For `avoc_set_use_force_FMM`, it mentions `val`, `source`, and `scaler_mode`. For `avoc_get_game_surround_sound`, it mentions `save_type` and a value. These are debug-format clues only.
-
 ## Proxy API naming pattern
 
 The inventory contains proxy functions in these forms:
@@ -698,7 +692,6 @@ llvm-objdump -d --triple=thumbv7-linux-gnueabi libavoc.so > libavoc.thumbv7.disa
 Do not silently substitute the host's default `objdump` architecture or omit the target triple. The explicit triple ensures that the instruction stream is decoded for the intended Thumb ARM target.
 
 For a focused symbol listing, if the installed LLVM version supports the option:
-
 ```sh
 llvm-objdump -d --triple=thumbv7-linux-gnueabi \
   --disassemble-symbols=avoc_get_game_mode libavoc.so
@@ -752,4 +745,3 @@ For `avoc_check_game_mode`, the prior UE50AU7172 analysis found a no-argument wr
 - If the getter returns a nonzero error, treat the output `mode` as invalid/unknown unless the wrapper and handler establish otherwise. Do not interpret a default-initialized output variable as a confirmed TV state.
 - Record the exact instruction addresses and relevant disassembly excerpts supporting each ABI conclusion, together with the library hash and device/firmware provenance.
 - Keep hypotheses and unresolved behavior explicitly labelled. Do not promote findings from one TV/firmware to a universal Samsung AVOC contract.
-
