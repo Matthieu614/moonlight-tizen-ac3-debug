@@ -128,42 +128,26 @@
     return gl.getError() === gl.NO_ERROR;
   }
 
+  function randomizeParticle(particle) {
+    // Every new appearance gets an independent size and horizontal position.
+    particle.size = 1 + Math.random() * 14;
+    particle.duration = 4 + ((particle.size - 1) / 14) * 8;
+    particle.x = -0.05 + Math.random() * 1.05;
+    particle.opacity = 0.2 + Math.random() * 0.5;
+    particle.blur = Math.random() * 3;
+    particle.rotation = Math.random() * 360;
+    particle.direction = Math.random() < 0.5 ? -180 : 180;
+  }
+
   function createParticles() {
     particles.length = 0;
-    var sizes = [];
-    for (var i = 0; i < 12; i++) sizes.push(1 + (i / 11) * 14);
-    for (var j = sizes.length - 1; j > 0; j--) {
-      var swap = Math.floor(Math.random() * (j + 1));
-      var temp = sizes[j];
-      sizes[j] = sizes[swap];
-      sizes[swap] = temp;
-    }
-    // Randomize one position within each horizontal slice. This keeps
-    // particles spread across the full width without fixed columns or a
-    // predictable left-to-right size/order pattern.
-    var positionSlots = [];
-    for (var p = 0; p < 12; p++) positionSlots.push(p);
-    for (var q = positionSlots.length - 1; q > 0; q--) {
-      var positionSwap = Math.floor(Math.random() * (q + 1));
-      var positionTemp = positionSlots[q];
-      positionSlots[q] = positionSlots[positionSwap];
-      positionSlots[positionSwap] = positionTemp;
-    }
-    for (var k = 0; k < 12; k++) {
-      var size = sizes[k];
-      var duration = 4 + ((size - 1) / 14) * 8;
-      var slot = positionSlots[k];
-      var x = -0.05 + ((slot + Math.random()) / 12) * 1.05;
-      particles.push({
-        size: size,
-        duration: duration,
-        x: x,
-        delay: Math.random() * duration,
-        opacity: 0.2 + Math.random() * 0.5,
-        blur: Math.random() * 3,
-        rotation: Math.random() * 360,
-        direction: Math.random() < 0.5 ? -180 : 180
-      });
+    for (var i = 0; i < 12; i++) {
+      var particle = {};
+      randomizeParticle(particle);
+      // Stagger the initial particles along their paths. On subsequent
+      // appearances, each particle is randomized again at the bottom.
+      particle.cycleStart = -Math.random() * particle.duration;
+      particles.push(particle);
     }
   }
 
@@ -215,8 +199,11 @@
     var count = 0;
     for (var i = 0; i < particles.length; i++) {
       var particle = particles[i];
-      var cycle = (elapsed + particle.delay) % particle.duration;
-      var progress = cycle / particle.duration;
+      if (elapsed >= particle.cycleStart + particle.duration) {
+        randomizeParticle(particle);
+        particle.cycleStart = elapsed;
+      }
+      var progress = Math.max(0, Math.min(1, (elapsed - particle.cycleStart) / particle.duration));
       var cssSize = particle.size * width / 100;
       var x = particle.x * width + cssSize * 0.5;
       var startY = height + cssSize * 0.5;
