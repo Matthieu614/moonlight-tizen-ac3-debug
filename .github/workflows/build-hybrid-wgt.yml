@@ -188,7 +188,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/moonlight-home/.emscripten_cache
-          key: emscripten-${{ runner.os }}-emsdk-6.1-v5-${{ matrix.variant }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: emscripten-${{ runner.os }}-emsdk-6.1-v5-${{ matrix.variant }}
           restore-keys: |
             emscripten-${{ runner.os }}-emsdk-6.1-v5-${{ matrix.variant }}-
             emscripten-${{ runner.os }}-emsdk-6.1-v5-
@@ -219,7 +219,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ${{ runner.temp }}/moonlight-home/.emscripten_cache
-          key: emscripten-${{ runner.os }}-emsdk-6.1-v5-${{ matrix.variant }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: emscripten-${{ runner.os }}-emsdk-6.1-v5-${{ matrix.variant }}
       - name: Save FFmpeg WebAssembly build cache
         if: success() && steps.restore-ffmpeg-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
