@@ -5800,7 +5800,13 @@ function showApps(host, options) {
       Promise.resolve(dismissal).catch(function(error) {
         console.warn('%c[index.js, showApps]', 'color: gray;', 'Could not dismiss the loading snackbar after a successful app-list operation:', error);
       }).then(function() {
-        if (ownsAppListLock) unlockAppListInteraction();
+        if (ownsAppListLock) {
+          unlockAppListInteraction();
+          // showAppsMode() defers Navigation.switch() while this operation owns
+          // the interaction lock. Restore the Apps navigation only after the
+          // successful list render has released that lock.
+          Navigation.switch();
+        }
         resolve();
       });
     };
