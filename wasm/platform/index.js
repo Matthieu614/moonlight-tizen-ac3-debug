@@ -714,6 +714,10 @@ function handleAppVisibilityChange() {
     // app is off-screen. The transition state itself remains intact for resume.
     if (streamTransitionCanvas) {
       streamTransitionStars = [];
+      // Detach the WebGL-backed element so its context can be reclaimed while hidden.
+      if (streamTransitionRenderer === 'webgl') {
+        replaceStreamTransitionCanvas(streamTransitionCanvas);
+      }
       releaseStreamTransitionWebGL();
       streamTransitionRenderer = 'none';
       streamTransitionCanvas.width = 1;
@@ -7161,6 +7165,10 @@ function hideStreamTransitionBackground(afterHidden) {
       }
       streamTransitionFirstFrameCallback = null;
       streamTransitionStars = [];
+      // A fresh canvas avoids retaining an idle WebGL context between streams.
+      if (streamTransitionRenderer === 'webgl') {
+        replaceStreamTransitionCanvas(streamTransitionCanvas);
+      }
       releaseStreamTransitionWebGL();
       streamTransitionRenderer = 'none';
       streamTransitionContext = null;
