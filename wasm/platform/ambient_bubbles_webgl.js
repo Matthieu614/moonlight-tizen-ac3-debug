@@ -186,7 +186,7 @@
       var progress = cycle / particle.duration;
       var cssSize = particle.size * width / 100;
       var x = particle.x * width + cssSize * 0.5;
-      var startY = height + cssSize;
+      var startY = height + cssSize * 0.5;
       // Match the original CSS keyframe: the element starts at translateY(100%)
       // and ends at translateY(-30vh), relative to its bottom:0 anchor.
       // It therefore travels only about 30% of the viewport, not the full screen.
