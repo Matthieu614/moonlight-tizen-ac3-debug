@@ -18,7 +18,8 @@ const avocInvestigation = fs.readFileSync(path.join(__dirname, '../wmp/AVOC-TIZE
 assert.ok(/typedef int \(\*avoc_set_game_mode_fn\)\(int save_type, int on\)/.test(engineAvoc) && engineAvoc.includes('s_set_game_mode(save_type, on)'),
   'AVOC setter must use the confirmed two-argument C ABI');
 assert.ok(/typedef int \(\*avoc_get_game_mode_fn\)\(int save_type, int \*mode\)/.test(engineAvoc) &&
-  engineAvoc.includes('s_get_game_mode(1, &observed_mode)'),
+  engineAvoc.includes('s_get_game_mode(0, &observed_mode)') &&
+  engineAvoc.includes('Modo Juego actual: %d (0=Off, 1=On, 2=Auto)'),
   'trace-only AVOC getter must use the confirmed two-argument C ABI');
 assert.ok(avocInvestigation.includes('typedef int (*avoc_set_game_mode_fn)(int save_type, int mode);'),
   'AVOC investigation must document the setter as a two-argument C ABI');
