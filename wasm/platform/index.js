@@ -12856,6 +12856,7 @@ var smartHubPreviewRequestSequence = 0;
 var lastSmartHubPreviewSignature = null;
 var lastPublishedSmartHubPreviewSignature = null;
 var pendingSmartHubPreviewSignature = null;
+var pendingSmartHubPreviewRequestId = null;
 var lastSmartHubPreviewAttemptAt = 0;
 var SMART_HUB_PREVIEW_RETRY_DELAY = 60000;
 
@@ -12960,6 +12961,10 @@ function updatePreviewData(force) {
       if (replyReceived) return;
       replyTimedOut = true;
       replyTimeout = null;
+      if (pendingSmartHubPreviewRequestId === requestId) {
+        pendingSmartHubPreviewSignature = null;
+        pendingSmartHubPreviewRequestId = null;
+      }
       console.error('%c[index.js, updatePreviewData]', 'color: red;', 'No reply from Smart Hub Preview service within 20000 ms (requestId=' + requestId + ', serviceId=' + serviceId + ').');
     }, 20000);
 
@@ -12968,6 +12973,7 @@ function updatePreviewData(force) {
     lastSmartHubPreviewSignature = previewSignature;
     lastSmartHubPreviewAttemptAt = now;
     pendingSmartHubPreviewSignature = previewSignature;
+    pendingSmartHubPreviewRequestId = requestId;
     tizen.application.launchAppControl(
       new tizen.ApplicationControl(
         'http://tizen.org/appcontrol/operation/pick',
@@ -12985,7 +12991,10 @@ function updatePreviewData(force) {
       },
       function(err) {
         finishReply();
-        if (pendingSmartHubPreviewSignature === previewSignature) pendingSmartHubPreviewSignature = null;
+        if (pendingSmartHubPreviewRequestId === requestId) {
+          pendingSmartHubPreviewSignature = null;
+          pendingSmartHubPreviewRequestId = null;
+        }
         console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Failed to launch Smart Hub service (requestId=' + requestId + '): ' + (err && err.message ? err.message : err));
       },
       {
