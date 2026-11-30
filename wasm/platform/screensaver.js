@@ -9,6 +9,10 @@
   var logoMoveInterval = null;
   var logoMoveTimeout = null;
   var layerObserver = null;
+  var activityListenersAttached = false;
+  var activityEvents = ['keydown','keyup','keypress','mousedown','mouseup','mousemove','click','wheel',
+    'pointerdown','pointerup','pointermove','touchstart','touchmove','touchend','touchcancel',
+    'gamepadinputchanged'];
 
   function elements() {
     return { overlay: document.getElementById('screensaver-overlay'),
@@ -71,8 +75,21 @@
     e.content.classList.add('is-visible');
     logoMoveInterval = window.setInterval(relocateLogo, LOGO_MOVE_INTERVAL_MS);
   }
+  function syncActivityListeners() {
+    // Activity monitoring is needed only while the normal UI is idle and eligible
+    // for the screensaver. Do not retain input listeners during transitions or streams.
+    var shouldAttach = eligible();
+    if (shouldAttach === activityListenersAttached) return;
+    activityEvents.forEach(function(name) {
+      if (shouldAttach) window.addEventListener(name, handleActivity, true);
+      else window.removeEventListener(name, handleActivity, true);
+    });
+    activityListenersAttached = shouldAttach;
+  }
+
   function syncScreensaverTimer() {
-    if (!screensaverInitialized || !screensaverEnabled || global._directSmartHubLaunch || !eligible()) {
+    syncActivityListeners();
+    if (!eligible()) {
       clearIdleTimeout(); hide(); return;
     }
     if (screensaverVisible || idleTimeout !== null) return;
@@ -97,11 +114,6 @@
     var transition = document.getElementById('stream-transition-layer');
     if (!e.overlay || !e.content || !mainUi || !transition) return;
     screensaverInitialized = true;
-    ['keydown','keyup','keypress','mousedown','mouseup','mousemove','click','wheel',
-     'pointerdown','pointerup','pointermove','touchstart','touchmove','touchend','touchcancel',
-     'gamepadinputchanged'].forEach(function(name) {
-      window.addEventListener(name, handleActivity, true);
-    });
     if (typeof MutationObserver === 'function') {
       layerObserver = new MutationObserver(syncScreensaverTimer);
       layerObserver.observe(mainUi, { attributes:true, attributeFilter:['class','style'] });
