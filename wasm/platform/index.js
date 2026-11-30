@@ -9154,14 +9154,22 @@ function stopAmbientBubbleAnimation() {
   if (ambientBubbleContainer) ambientBubbleContainer.classList.remove('ambient-gamepads-active');
 }
 
-function randomAmbientSymbolCell(excludedCells) {
-  var available = [];
-  for (var i = 0; i < AMBIENT_SYMBOL_COUNT; i++) {
-    if (excludedCells.indexOf(i) === -1) available.push(i);
+function randomAmbientSymbolCell(excludedElement) {
+  // Select a free cell without allocating temporary filter/map/available arrays.
+  var start = Math.floor(Math.random() * AMBIENT_SYMBOL_COUNT);
+  for (var offset = 0; offset < AMBIENT_SYMBOL_COUNT; offset++) {
+    var candidate = (start + offset) % AMBIENT_SYMBOL_COUNT;
+    var occupied = false;
+    for (var i = 0; i < ambientSymbolElements.length; i++) {
+      var other = ambientSymbolElements[i];
+      if (other !== excludedElement && Number(other.dataset.cell) === candidate) {
+        occupied = true;
+        break;
+      }
+    }
+    if (!occupied) return candidate;
   }
-  return available.length
-    ? available[Math.floor(Math.random() * available.length)]
-    : Math.floor(Math.random() * AMBIENT_SYMBOL_COUNT);
+  return start;
 }
 
 function configureAmbientSymbol(element, cell, stagger) {
@@ -9183,10 +9191,7 @@ function configureAmbientSymbol(element, cell, stagger) {
 function recycleAmbientSymbol(element) {
   if (!ambientSymbolsContainer || !ambientSymbolsContainer.classList.contains('ambient-symbols-active')) return;
 
-  var occupiedCells = ambientSymbolElements
-    .filter(function(other) { return other !== element; })
-    .map(function(other) { return parseInt(other.dataset.cell, 10); });
-  configureAmbientSymbol(element, randomAmbientSymbolCell(occupiedCells), false);
+  configureAmbientSymbol(element, randomAmbientSymbolCell(element), false);
   element.classList.remove('ambient-symbol-animating');
   void element.offsetWidth;
   element.classList.add('ambient-symbol-animating');
