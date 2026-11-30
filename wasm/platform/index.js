@@ -12869,6 +12869,15 @@ function updatePreviewData() {
     var previewJson = JSON.stringify({ sections: sections });
     console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Sending Preview data to service (' + previewJson.length + ' bytes, ' + totalTiles + ' tiles, requestId=' + requestId + ').');
 
+    // A service crash or a missing reply must also be visible in the main
+    // application's log. This watchdog never affects the Apps view or stream.
+    replyTimeout = setTimeout(function() {
+      if (replyReceived) return;
+      replyTimedOut = true;
+      replyTimeout = null;
+      console.error('%c[index.js, updatePreviewData]', 'color: red;', 'No reply from Smart Hub Preview service within 20000 ms (requestId=' + requestId + ', serviceId=' + serviceId + ').');
+    }, 20000);
+
     tizen.application.launchAppControl(
       new tizen.ApplicationControl(
         'http://tizen.org/appcontrol/operation/pick',
@@ -12919,14 +12928,6 @@ function updatePreviewData() {
       }
     );
 
-    // A service crash or a missing reply must also be visible in the main
-    // application's log. This watchdog never affects the Apps view or stream.
-    replyTimeout = setTimeout(function() {
-      if (replyReceived) return;
-      replyTimedOut = true;
-      replyTimeout = null;
-      console.error('%c[index.js, updatePreviewData]', 'color: red;', 'No reply from Smart Hub Preview service within 20000 ms (requestId=' + requestId + ', serviceId=' + serviceId + ').');
-    }, 20000);
   } catch (e) {
     finishReply();
     console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Error while sending Smart Hub Preview data (requestId=' + requestId + '): ' + e.message);
