@@ -97,6 +97,10 @@ static int resolve_avoc(void)
  */
 static void log_avoc_state(const char *phase)
 {
+    /* Give the TV firmware time to apply the requested state before readback. */
+    MLT("AVOC debug: phase=%s waiting 1000 ms before state readback", phase);
+    usleep(1000 * 1000);
+
     if (s_get_cloud_game_mode) {
         int observed_onoff = -1;
         int get_rc = s_get_cloud_game_mode(&observed_onoff);
