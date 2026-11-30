@@ -157,8 +157,8 @@
     var half = size * 0.5;
     var x0 = cx - half, y0 = cy - half;
     var x1 = cx + half, y1 = cy + half;
-    var u0 = particle.symbol / 3;
-    var u1 = (particle.symbol + 1) / 3;
+    var u0 = particle.symbol / 3 + 1 / 768;
+    var u1 = (particle.symbol + 1) / 3 - 1 / 768;
     var values = [
       x0,y0,u0,0,alpha, x1,y0,u1,0,alpha, x1,y1,u1,1,alpha,
       x0,y0,u0,0,alpha, x1,y1,u1,1,alpha, x0,y1,u0,1,alpha
