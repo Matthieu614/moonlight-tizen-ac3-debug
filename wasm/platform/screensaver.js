@@ -22,7 +22,7 @@
     if (idleTimeout !== null) { window.clearTimeout(idleTimeout); idleTimeout = null; }
   }
   function eligible() {
-    if (!screensaverInitialized || !screensaverEnabled || global._directSmartHubLaunch ||
+    if (!screensaverInitialized || !screensaverEnabled || document.hidden || global._directSmartHubLaunch ||
         global.isInGame === true || typeof global.isMainUiLayerActive !== 'function' ||
         !global.isMainUiLayerActive()) return false;
     var transition = document.getElementById('stream-transition-layer');
@@ -117,6 +117,7 @@
     var transition = document.getElementById('stream-transition-layer');
     if (!e.overlay || !e.content || !mainUi || !transition) return;
     screensaverInitialized = true;
+    document.addEventListener('visibilitychange', syncScreensaverTimer);
     if (typeof MutationObserver === 'function') {
       layerObserver = new MutationObserver(syncScreensaverTimer);
       layerObserver.observe(mainUi, { attributes:true, attributeFilter:['class','style'] });
