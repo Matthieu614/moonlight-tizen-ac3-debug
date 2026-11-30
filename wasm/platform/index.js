@@ -4225,10 +4225,16 @@ function deleteHostDialog(host) {
     delete hosts[host.serverUid];
     // Save the updated hosts
     saveHosts();
-    // Remove the host from the cached preview app list. Publishing is only
-    // triggered by a successful host app-list query.
-    delete _previewApps[host.serverUid];
-    savePreviewApps();
+    // Remove the host from the cached preview app list, then publish the
+    // resulting Smart Hub state after the cache has been restored and saved.
+    ensurePreviewAppsLoaded().then(function() {
+      delete _previewApps[host.serverUid];
+      return savePreviewApps();
+    }).then(function() {
+      updatePreviewData();
+    }).catch(function(error) {
+      console.error('%c[index.js, deleteHostDialog]', 'color: red;', 'Could not update Smart Hub Preview after host deletion:', error);
+    });
     // If host removed, show snackbar message
     snackbarLog('%1$s has been deleted successfully.', host.hostname);
     fadeOutUiElement(deleteHostOverlay);
@@ -4296,10 +4302,16 @@ function deleteAllHostsDialog() {
       storeData('discoverNewHostsAtStartup', true, null);
       // If all hosts removed, show snackbar message
       snackbarLog('All hosts have been deleted successfully.');
-      // Clear the cached preview app list. Do not publish as a side effect
-      // of host deletion; publishing is triggered only by successful app-list queries.
-      _previewApps = {};
-      savePreviewApps();
+      // Clear the cached preview app list and publish the empty Smart Hub
+      // state after the cache has been restored and saved.
+      ensurePreviewAppsLoaded().then(function() {
+        _previewApps = {};
+        return savePreviewApps();
+      }).then(function() {
+        updatePreviewData();
+      }).catch(function(error) {
+        console.error('%c[index.js, deleteAllHostsDialog]', 'color: red;', 'Could not clear Smart Hub Preview after deleting all hosts:', error);
+      });
       fadeOutUiElement(deleteHostOverlay);
       closeUiDialog(deleteHostDialog);
       isDialogOpen = false;
