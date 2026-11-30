@@ -1583,6 +1583,10 @@ function startDeferredNormalStartup() {
     restoreUiAfterWasmLoad();
   }
 
+  // Start memory-pressure monitoring only after the normal interface is visible.
+  // Direct Smart Hub launches never enter this normal-UI startup path.
+  registerMemoryUsageCallback();
+
   var runStartupWork = function() {
     if (window.componentHandler && typeof window.componentHandler.upgradeDom === 'function') {
       window.componentHandler.upgradeDom();
@@ -13481,7 +13485,6 @@ function onWindowLoad() {
     // These APIs support normal UI features only. Keep them out of the direct
     // Smart Hub path, which proceeds straight to the requested stream.
     initializeStartupDeviceInfo();
-    registerMemoryUsageCallback();
 
     var buildVer = getBuildVersion(appInfo && appInfo.version ? appInfo.version : '0');
     console.log('%c[index.js, onWindowLoad]', 'color: green;', 'App Version: ' + (appInfo && appInfo.name ? appInfo.name : 'Moonlight') + ' v' + buildVer);
