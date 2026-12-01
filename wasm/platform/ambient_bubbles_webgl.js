@@ -2,6 +2,8 @@
 (function(global) {
   'use strict';
 
+  function createInstance() {
+
   var PARTICLE_COUNT = 18;
   var canvas = null;
   var targetElement = null;
@@ -394,9 +396,13 @@
     fallbackCallback = null;
   }
 
-  global.AmbientBubblesWebGL = {
-    start: start,
-    stop: stop,
-    isActive: function() { return active && !!gl && !contextLost; }
-  };
+    return {
+      start: start,
+      stop: stop,
+      isActive: function() { return active && !!gl && !contextLost; }
+    };
+  }
+
+  global.AmbientBubblesWebGL = createInstance();
+  global.AmbientBubblesWebGLFactory = { createInstance: createInstance };
 })(window);
