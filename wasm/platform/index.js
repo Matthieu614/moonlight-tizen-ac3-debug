@@ -11662,21 +11662,42 @@ function loadSystemInfo() {
     systemInfoText.textContent = '';
     systemInfoLines.forEach(function(line, index) {
       var lineElement = document.createElement('span');
-      lineElement.textContent = line;
+      lineElement.className = 'system-info-line';
 
-      if (index === 0 && !OFFICIAL_RELEASE) {
-        var badgeIndex = line.indexOf('EXPERIMENTAL');
-        if (badgeIndex !== -1) {
-          var beforeBadge = line.slice(0, badgeIndex);
-          var afterBadge = line.slice(badgeIndex + 'EXPERIMENTAL'.length);
-          var badge = document.createElement('span');
-          badge.className = 'badge badge-experimental';
-          badge.textContent = 'EXPERIMENTAL';
-          lineElement.textContent = '';
-          lineElement.appendChild(document.createTextNode(beforeBadge));
-          lineElement.appendChild(badge);
-          lineElement.appendChild(document.createTextNode(afterBadge));
+      // Split each localized "label: value" line at its first colon so the
+      // label can be subdued independently without changing the value.
+      var separatorIndex = line.indexOf(':');
+      if (separatorIndex === -1) {
+        lineElement.textContent = line;
+      } else {
+        var labelElement = document.createElement('span');
+        labelElement.className = 'system-info-label';
+        labelElement.textContent = line.slice(0, separatorIndex + 1);
+
+        var valueElement = document.createElement('span');
+        valueElement.className = 'system-info-value';
+        var valueText = line.slice(separatorIndex + 1);
+
+        if (index === 0 && !OFFICIAL_RELEASE) {
+          var badgeIndex = valueText.indexOf('EXPERIMENTAL');
+          if (badgeIndex !== -1) {
+            var badge = document.createElement('span');
+            badge.className = 'badge badge-experimental';
+            badge.textContent = 'EXPERIMENTAL';
+            valueElement.appendChild(document.createTextNode(valueText.slice(0, badgeIndex)));
+            valueElement.appendChild(badge);
+            valueElement.appendChild(document.createTextNode(
+              valueText.slice(badgeIndex + 'EXPERIMENTAL'.length)
+            ));
+          } else {
+            valueElement.textContent = valueText;
+          }
+        } else {
+          valueElement.textContent = valueText;
         }
+
+        lineElement.appendChild(labelElement);
+        lineElement.appendChild(valueElement);
       }
 
       systemInfoText.appendChild(lineElement);
