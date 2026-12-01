@@ -20,13 +20,13 @@
   var positionLocation = -1;
   var colorLocation = null;
   var resolutionLocation = null;
-  var vertexData = new Float32Array((PIPE_COUNT + 1) * 6 * 6);
+  var vertexData = new Float32Array((PIPE_COUNT * 6 + 3) * 8);
   var accent = [0.0, 0.64, 0.78];
   var background = [0.10, 0.11, 0.14];
   var themeObserver = null;
 
-  var vertexSource = '#version 300 es\nin vec2 a_position; in vec4 a_color; uniform vec2 u_resolution; out vec4 v_color; void main(){ vec2 p=a_position/u_resolution*2.0-1.0; gl_Position=vec4(p.x,-p.y,0.0,1.0); v_color=a_color; }';
-  var fragmentSource = '#version 300 es\nprecision mediump float; in vec4 v_color; out vec4 outColor; void main(){ outColor=v_color; }';
+  var vertexSource = '#version 300 es\nin vec2 a_position; in vec2 a_local; in vec4 a_color; uniform vec2 u_resolution; out vec2 v_local; out vec4 v_color; void main(){ vec2 p=a_position/u_resolution*2.0-1.0; gl_Position=vec4(p.x,-p.y,0.0,1.0); v_local=a_local; v_color=a_color; }';
+  var fragmentSource = '#version 300 es\nprecision highp float; in vec2 v_local; in vec4 v_color; out vec4 outColor; void main(){ float r=abs(v_local.x); float edge=1.0-smoothstep(0.82,1.0,r); float core=1.0-smoothstep(0.0,0.88,r); float highlight=0.72+0.28*core; vec3 rgb=mix(v_color.rgb*0.58,v_color.rgb*1.12,core); rgb=mix(rgb,vec3(1.0),0.16*core); outColor=vec4(rgb*highlight,v_color.a*edge); }';
 
   function compile(type, source) {
     var shader = gl.createShader(type);
@@ -144,13 +144,15 @@
     }
   }
 
-  function appendVertex(offset, x, y, color) {
+  function appendVertex(offset, x, y, localX, localY, color) {
     vertexData[offset] = x;
     vertexData[offset + 1] = y;
-    vertexData[offset + 2] = color[0];
-    vertexData[offset + 3] = color[1];
-    vertexData[offset + 4] = color[2];
-    vertexData[offset + 5] = color[3];
+    vertexData[offset + 2] = localX;
+    vertexData[offset + 3] = localY;
+    vertexData[offset + 4] = color[0];
+    vertexData[offset + 5] = color[1];
+    vertexData[offset + 6] = color[2];
+    vertexData[offset + 7] = color[3];
   }
 
   function writeSegment(index, pipe, offset) {
@@ -160,17 +162,19 @@
     var half = pipe.radius * 0.5;
     var nx = -dy / length * half;
     var ny = dx / length * half;
-    var color = colorForPipe(pipe.colorIndex, 0.9);
+    var color = colorForPipe(pipe.colorIndex, 0.94);
     var x0 = pipe.previousX + nx, y0 = pipe.previousY + ny;
     var x1 = pipe.x + nx, y1 = pipe.y + ny;
     var x2 = pipe.x - nx, y2 = pipe.y - ny;
     var x3 = pipe.previousX - nx, y3 = pipe.previousY - ny;
-    appendVertex(offset, x0, y0, color);
-    appendVertex(offset + 6, x1, y1, color);
-    appendVertex(offset + 12, x2, y2, color);
-    appendVertex(offset + 18, x0, y0, color);
-    appendVertex(offset + 24, x2, y2, color);
-    appendVertex(offset + 30, x3, y3, color);
+    // Local X describes the circular cross-section. The fragment shader
+    // creates a soft radial edge and a subtle longitudinal highlight.
+    appendVertex(offset, x0, y0, 1, 0, color);
+    appendVertex(offset + 8, x1, y1, 1, 1, color);
+    appendVertex(offset + 16, x2, y2, -1, 1, color);
+    appendVertex(offset + 24, x0, y0, 1, 0, color);
+    appendVertex(offset + 32, x2, y2, -1, 1, color);
+    appendVertex(offset + 40, x3, y3, -1, 0, color);
   }
 
   function updatePipe(pipe) {
@@ -205,7 +209,7 @@
     for (var i = 0; i < pipes.length; i++) {
       var pipe = pipes[i];
       updatePipe(pipe);
-      writeSegment(i, pipe, (count + 1) * 36);
+      writeSegment(i, pipe, (count * 6 + 3) * 8);
       count++;
     }
 
@@ -214,25 +218,25 @@
     gl.useProgram(program);
     gl.uniform2f(resolutionLocation, width, height);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    // Fade the previous drawing-buffer contents instead of clearing them.
-    // preserveDrawingBuffer keeps the accumulated trails between animation frames.
+
+    // Fade accumulated trails with one oversized triangle. A two-triangle
+    // fullscreen quad can expose a diagonal blend seam on some TV GPUs.
     var fadeColor = [background[0] * 0.18, background[1] * 0.18, background[2] * 0.18, 0.035];
-    appendVertex(0, 0, 0, fadeColor);
-    appendVertex(6, width, 0, fadeColor);
-    appendVertex(12, width, height, fadeColor);
-    appendVertex(18, 0, 0, fadeColor);
-    appendVertex(24, width, height, fadeColor);
-    appendVertex(30, 0, height, fadeColor);
+    appendVertex(0, 0, 0, 0, 0, fadeColor);
+    appendVertex(8, width * 2, 0, 0, 0, fadeColor);
+    appendVertex(16, 0, height * 2, 0, 0, fadeColor);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertexData);
     gl.enableVertexAttribArray(positionLocation);
-    gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 24, 0);
+    gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 32, 0);
+    gl.enableVertexAttribArray(gl.getAttribLocation(program, 'a_local'));
+    gl.vertexAttribPointer(gl.getAttribLocation(program, 'a_local'), 2, gl.FLOAT, false, 32, 8);
     gl.enableVertexAttribArray(colorLocation);
-    gl.vertexAttribPointer(colorLocation, 4, gl.FLOAT, false, 24, 8);
+    gl.vertexAttribPointer(colorLocation, 4, gl.FLOAT, false, 32, 16);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-    gl.drawArrays(gl.TRIANGLES, 6, count * 6);
+    gl.drawArrays(gl.TRIANGLES, 3, count * 6);
     frame = requestAnimationFrame(render);
   }
 
@@ -284,7 +288,8 @@
       positionLocation = gl.getAttribLocation(program, 'a_position');
       colorLocation = gl.getAttribLocation(program, 'a_color');
       resolutionLocation = gl.getUniformLocation(program, 'u_resolution');
-      if (positionLocation < 0 || colorLocation < 0 || !resolutionLocation) { release(true); return false; }
+      var localLocation = gl.getAttribLocation(program, 'a_local');
+      if (positionLocation < 0 || localLocation < 0 || colorLocation < 0 || !resolutionLocation) { release(true); return false; }
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ARRAY_BUFFER, vertexData.byteLength, gl.DYNAMIC_DRAW);
       gl.disable(gl.DEPTH_TEST);
