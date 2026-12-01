@@ -4646,34 +4646,46 @@ function updateAboutWebGLPreview(active) {
   var preview = document.getElementById('systemInfoWebGLPreview');
   if (!preview) return;
 
-  // Preview rendering is independent of the full-screen ambient background.
-  // Stop every renderer first so changing presets cannot leave stale canvases
-  // or multiple animation loops attached to the About panel.
+  // Ambient renderers expose a common start/stop API as
+  // window.Ambient<Name>WebGL. Discover them dynamically so adding a new
+  // WebGL preset does not require another About-preview branch.
+  Object.keys(window).forEach(function(key) {
+    var renderer = window[key];
+    if (/^Ambient.+WebGL$/.test(key) && renderer &&
+        typeof renderer.stop === 'function') {
+      renderer.stop();
+    }
+  });
+  // Waves predates the object-based renderer API.
   if (typeof window.stopAmbientWavesWebGL === 'function') {
     window.stopAmbientWavesWebGL();
   }
-  if (window.AmbientBubblesWebGL) window.AmbientBubblesWebGL.stop();
-  if (window.AmbientSymbolsWebGL) window.AmbientSymbolsWebGL.stop();
+
   while (preview.firstChild) preview.removeChild(preview.firstChild);
   preview.removeAttribute('data-preview-preset');
 
-  if (!active || !ambientBackgroundPreferenceLoaded || ambientBackgroundPreset === 'none') {
+  if (!active || !ambientBackgroundPreferenceLoaded ||
+      ambientBackgroundPreset === 'none') {
     return;
   }
 
   preview.setAttribute('data-preview-preset', ambientBackgroundPreset);
+
+  // Resolve the renderer from the preset name. New WebGL backgrounds are
+  // picked up automatically when they follow the Ambient<Name>WebGL API.
   if (ambientBackgroundPreset === 'waves') {
     if (typeof window.startAmbientWavesWebGL === 'function') {
       window.startAmbientWavesWebGL(preview);
     }
-  } else if (ambientBackgroundPreset === 'bubbles') {
-    if (window.AmbientBubblesWebGL) {
-      window.AmbientBubblesWebGL.start(preview);
-    }
-  } else if (ambientBackgroundPreset === 'symbols') {
-    if (window.AmbientSymbolsWebGL) {
-      window.AmbientSymbolsWebGL.start(preview);
-    }
+    return;
+  }
+
+  var rendererName = 'Ambient' +
+    ambientBackgroundPreset.charAt(0).toUpperCase() +
+    ambientBackgroundPreset.slice(1) + 'WebGL';
+  var renderer = window[rendererName];
+  if (renderer && typeof renderer.start === 'function') {
+    renderer.start(preview);
   }
 }
 
