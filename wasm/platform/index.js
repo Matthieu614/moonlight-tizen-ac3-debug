@@ -10024,8 +10024,16 @@ function restoreAmbientWaveBackground() {
 }
 
 function updateAmbientBackgroundActivation(activate) {
+  // Stop renderers even if the main UI layer is temporarily unavailable.
+  if (!activate) stopAllAmbientBackgroundRenderers();
+
   var mainUi = document.getElementById('main-ui-layer');
-  if (!mainUi) return;
+  if (!mainUi) {
+    if (!activate && ambientBackgroundPreferenceLoaded) {
+      destroyAmbientBackground(ambientBackgroundPreset);
+    }
+    return;
+  }
 
   // Hide ambient backgrounds immediately while entering Settings; restore them on content views.
   mainUi.classList.toggle('ambient-background-hidden', !activate);
@@ -10050,15 +10058,10 @@ function updateAmbientBackgroundActivation(activate) {
     } else if (ambientBackgroundPreset === 'pipelines') {
       if (window.AmbientPipelinesWebGL) window.AmbientPipelinesWebGL.start(document.getElementById('ambient-pipelines'));
     }
-  } else if (!activate) {
-    // A view transition must release every WebGL context, animation loop and
-    // renderer allocation, including renderers left active by a preview.
-    stopAllAmbientBackgroundRenderers();
-
+  } else if (!activate && ambientBackgroundPreferenceLoaded) {
     // Also tear down the selected preset's non-WebGL fallback DOM and state.
-    if (ambientBackgroundPreferenceLoaded) {
-      destroyAmbientBackground(ambientBackgroundPreset);
-    }
+    // WebGL renderers have already been stopped globally above.
+    destroyAmbientBackground(ambientBackgroundPreset);
   }
 }
 
