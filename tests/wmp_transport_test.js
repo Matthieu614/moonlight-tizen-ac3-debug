@@ -13,6 +13,7 @@ const manifest = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/tizen-
 const hostProtocol = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/HostProtocol.cs'), 'utf8');
 const engineAvoc = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/engine_avoc.c'), 'utf8');
 const engineApi = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/engine_api.c'), 'utf8');
+const messagesJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/messages.js'), 'utf8');
 const supervisor = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/WmpSupervisor.cs'), 'utf8');
 const avocInvestigation = fs.readFileSync(path.join(__dirname, '../wmp/AVOC-TIZEN60-INVESTIGATION.md'), 'utf8');
 assert.ok(/typedef int \(\*avoc_set_cloud_game_mode_fn\)\(int onoff\)/.test(engineAvoc) &&
@@ -30,51 +31,51 @@ assert.ok(/typedef int \(\*avoc_get_low_input_lag_status_fn\)\(int \*status\)/.t
   engineAvoc.includes('Ultra-low latency (FAST)'),
   'trace-only AVE Low Input Lag getter must log its return code and three documented states');
 assert.ok(engineAvoc.includes('log_avoc_state(phase)') &&
-  engineAvoc.includes('Read back the firmware state even when the setter reports failure') &&
-  engineAvoc.includes('attempt %d/%d returned rc=%d'),
-  'AVOC traces must record retries and read back both states after every start/stop setter request');
-const avocReadbackFunction = engineAvoc.slice(
-  engineAvoc.indexOf('static void log_avoc_state(const char *phase)'),
-  engineAvoc.indexOf('\n}\n#endif', engineAvoc.indexOf('static void log_avoc_state(const char *phase)')));
-assert.ok(avocReadbackFunction.includes('usleep(1000 * 1000)') &&
-  avocReadbackFunction.indexOf('usleep(1000 * 1000)') <
-    avocReadbackFunction.indexOf('s_get_cloud_game_mode(&observed_onoff)') &&
-  avocReadbackFunction.indexOf('usleep(1000 * 1000)') <
-    avocReadbackFunction.indexOf('s_get_low_input_lag_status(&observed_status)'),
-  'Debug AVOC getters must wait one second after the setter before reading either state');
+  engineAvoc.includes('attempt %d/%d returned rc=%d') &&
+  engineAvoc.includes('avoc_set_cloud_game_mode_locked(1, CGM_SET_MAX_RETRIES)'),
+  'AVOC traces must retain setter retries and the deferred worker must use the shared locked setter');
+assert.ok(engineAvoc.includes('sleep(1)') &&
+  engineAvoc.indexOf('sleep(1)') < engineAvoc.indexOf('log_avoc_state("START/ENABLE")'),
+  'deferred AVOC diagnostics must retain the one-second post-setter delay');
+assert.ok(engineAvoc.includes('s_cgm_gen') &&
+  engineAvoc.includes('need_rollback') &&
+  engineAvoc.includes('avoc_set_cloud_game_mode_locked(0, CGM_SET_MAX_RETRIES)') &&
+  engineAvoc.includes('pthread_detach'),
+  'generation-checked activation and rollback must run in a detached worker serialized by s_lock');
 assert.ok(!avocInvestigation.includes('typedef int (*avoc_get_game_mode_fn)(int reserved, int save_type, int *mode);') &&
   !avocInvestigation.includes('typedef int (*avoc_set_game_mode_fn)(int save_type, int mode, int'),
   'AVOC investigation must not describe obsolete or three-argument prototypes');
-assert.ok(engineApi.includes('ml_avoc_set_cloud_game_mode_with_retry(1, 3)') &&
-  engineApi.includes('ml_avoc_set_cloud_game_mode_with_retry(0, 3)'),
-  'WMP must enable Cloud Game Mode after connection start and disable it after player teardown');
-assert.ok(engineApi.includes('int ml_engine_get_cloud_game_mode_status(void)') &&
-  engineApi.includes('return __atomic_load_n(&g_avoc_cloud_game_mode_request_sent, __ATOMIC_ACQUIRE);'),
-  'the host-visible Cloud Game Mode status must reflect only a successful ON setter');
+assert.ok(engineApi.includes('ml_avoc_cloud_game_mode_session_begin(game_mode)') &&
+  engineApi.includes('ml_avoc_cloud_game_mode_session_end()'),
+  'WMP must initialize and end AVOC session state around the native connection lifecycle');
+assert.ok(engineApi.includes('return ml_avoc_cloud_game_mode_status();'),
+  'the host-visible Cloud Game Mode status must reflect the deferred session worker result');
 assert.ok(hostProtocol.includes('_engine.GetCloudGameModeStatus()') &&
   hostProtocol.includes('"GameModeStatus: "') &&
-  hostProtocol.indexOf('"GameModeStatus: "') > hostProtocol.indexOf('if (!videoReady && _engine.VideoReady() != 0)') &&
-  hostProtocol.indexOf('"GameModeStatus: "') < hostProtocol.indexOf('"displayVideo"'),
-  'WMP must publish the setter-confirmed Game Mode state after video readiness and before revealing the overlay');
+  hostProtocol.includes('cloudGameModeStatus >= 0') &&
+  hostProtocol.indexOf('"displayVideo"') < hostProtocol.indexOf('"GameModeStatus: "') &&
+  hostProtocol.includes('int nativeVideoReady = _engine.VideoReady();'),
+  'WMP must keep polling after VideoReady and publish confirmed Game Mode status asynchronously without delaying video reveal');
 const videoReadyFunction = engineApi.slice(
   engineApi.indexOf('int ml_engine_video_ready(void)'),
   engineApi.indexOf('int ml_engine_get_encryption_status(void)')
 );
 assert.ok(videoReadyFunction.includes('esplus_video_ready()') &&
-  videoReadyFunction.includes('ml_avoc_set_cloud_game_mode_with_retry(1, 3)') &&
-  videoReadyFunction.indexOf('esplus_video_ready()') <
-    videoReadyFunction.indexOf('ml_avoc_set_cloud_game_mode_with_retry(1, 3)') &&
-  videoReadyFunction.includes('g_avoc_cloud_game_mode_requested'),
-  'Cloud Game Mode must be activated once, only after ESPlus reports video readiness');
-assert.ok(!engineApi.includes('activating Cloud Game Mode after LiStartConnectionEx'),
-  'Cloud Game Mode must no longer be activated immediately after LiStartConnectionEx');
-assert.ok(/if \(cloud_game_mode_rc == 0\) \{[\s\S]*?g_avoc_cloud_game_mode_request_sent, 1/.test(engineApi) &&
-  engineApi.indexOf('ml_avoc_set_cloud_game_mode_with_retry(1, 3)') <
-    engineApi.indexOf('g_avoc_cloud_game_mode_request_sent, 1'),
-  'the stream-stop OFF request must be scheduled only after the ON setter succeeds');
-assert.ok(engineApi.indexOf('LiStopConnection();') <
-  engineApi.indexOf('ml_avoc_set_cloud_game_mode_with_retry(0, 3)'),
-  'Cloud Game Mode must be disabled only after the ESPlus player is released');
+  videoReadyFunction.includes('ml_avoc_cloud_game_mode_on_video_ready_tick()') &&
+  videoReadyFunction.includes('g_video_ready_latched') &&
+  !videoReadyFunction.includes('ml_avoc_set_cloud_game_mode_with_retry'),
+  'VideoReady polling must schedule deferred activation without performing AVOC I/O or repeatedly querying ESPlus');
+assert.ok(engineApi.indexOf('ml_avoc_cloud_game_mode_session_begin(game_mode)') <
+  engineApi.indexOf('LiStartConnectionEx') &&
+  engineApi.indexOf('LiStopConnection();') <
+    engineApi.indexOf('ml_avoc_cloud_game_mode_session_end()'),
+  'AVOC session state must bracket native connection startup and player teardown');
+assert.ok(!engineApi.includes('g_avoc_cloud_game_mode_request_sent') &&
+  !engineApi.includes('g_avoc_cloud_game_mode_requested'),
+  'the old one-shot AVOC request flags must be removed');
+assert.ok(messagesJs.includes("if (performanceStatsPresentationInitialized) {") &&
+  messagesJs.includes("setPerformanceStatsPill('game', window._confirmedGameMode);"),
+  'the Game Mode overlay indicator must accept the delayed setter-confirmed status after video reveal');
 assert.ok(!engineApi.includes('ml_avoc_force_game_mode_off') &&
   !engineAvoc.includes('avoc_set_game_mode') &&
   !engineAvoc.includes('avoc_get_game_mode'),
