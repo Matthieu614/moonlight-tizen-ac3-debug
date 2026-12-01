@@ -70,8 +70,8 @@ assert.strictEqual(calls.created, 1);
 assert.strictEqual(lastOptions.mouseControls, false);
 assert.strictEqual(lastOptions.touchControls, false);
 assert.strictEqual(lastOptions.gyroControls, false);
-assert.strictEqual(lastOptions.color, 0x207956,
-  'the Ground base color must be 40% less bright than the theme accent');
+assert.strictEqual(lastOptions.color, 0x103C2B,
+  'the Ground base color must be 70% less bright than the theme accent');
 assert.strictEqual(lastOptions.backgroundAlpha, 0);
 assert.strictEqual(lastOptions.shininess, 30);
 assert.strictEqual(calls.lastEffect.plane.material.shininess, 30);
@@ -84,8 +84,8 @@ assert.strictEqual(first.firstChild.style.opacity, '0.7',
 
 themeAccent = '#FF8C00';
 window.AmbientGroundVanta.updateThemeColor();
-assert.strictEqual(lastOptions.updated.color, 0x995400,
-  'the active effect must follow the theme accent at 60% brightness');
+assert.strictEqual(lastOptions.updated.color, 0x4D2A00,
+  'the active effect must follow the theme accent at 30% brightness');
 
 assert.strictEqual(window.AmbientGroundVanta.start(first), true);
 assert.strictEqual(calls.created, 1, 'starting the active container must not create a second renderer');
