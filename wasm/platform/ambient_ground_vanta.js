@@ -4,6 +4,7 @@
 
   var effect = null;
   var activeContainer = null;
+  var ACCENT_BRIGHTNESS_FACTOR = 0.6;
 
   function readAccentColor() {
     var value = global.getComputedStyle(document.body)
@@ -19,6 +20,14 @@
       return (Number(match[1]) << 16) | (Number(match[2]) << 8) | Number(match[3]);
     }
     return 0x00a3c6;
+  }
+
+  function readGroundColor() {
+    var accent = readAccentColor();
+    var red = Math.round(((accent >> 16) & 0xff) * ACCENT_BRIGHTNESS_FACTOR);
+    var green = Math.round(((accent >> 8) & 0xff) * ACCENT_BRIGHTNESS_FACTOR);
+    var blue = Math.round((accent & 0xff) * ACCENT_BRIGHTNESS_FACTOR);
+    return (red << 16) | (green << 8) | blue;
   }
 
   function stop() {
@@ -63,19 +72,9 @@
     }
   }
 
-  function softenLighting(instance) {
-    if (!instance || !instance.scene || !instance.scene.children) return;
-
-    // Reduce the scene-wide illumination without changing the theme color,
-    // Phong material response, or Vanta's original point-light contribution.
-    instance.scene.children.forEach(function(light) {
-      if (light.isAmbientLight) light.intensity = 0.12;
-    });
-  }
-
   function updateThemeColor() {
     if (effect && typeof effect.setOptions === 'function') {
-      effect.setOptions({ color: readAccentColor() });
+      effect.setOptions({ color: readGroundColor() });
     }
   }
 
@@ -100,7 +99,7 @@
         minWidth: 200,
         scale: 1,
         scaleMobile: 1,
-        color: readAccentColor(),
+        color: readGroundColor(),
         backgroundColor: 0x000000,
         backgroundAlpha: 0,
         shininess: 30,
@@ -112,10 +111,12 @@
         stop();
         return false;
       }
-      softenLighting(effect);
       activeContainer = container;
       var canvas = container.querySelector('canvas');
-      if (canvas) canvas.className = 'ambient-ground-vanta';
+      if (canvas) {
+        canvas.className = 'ambient-ground-vanta';
+        canvas.style.opacity = '0.7';
+      }
       return true;
     } catch (error) {
       console.warn('[Ground] Vanta initialization failed:', error);
