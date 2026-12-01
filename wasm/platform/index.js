@@ -2338,7 +2338,9 @@ function unlockHostListInteraction() {
 function finishInitialHostDiscovery() {
   runWhenMainUiActive(function() {
     unlockHostListInteraction();
-    // Start the ambient background only after startup host discovery and network scanning finish.
+    // This is reached only after background services, saved-host restoration,
+    // initial host status checks and the optional subnet scan have completed.
+    ambientBackgroundStartupReady = true;
     $('#main-ui-layer').addClass('ambient-trails-ready');
     updateAmbientBackgroundActivation(true);
     // Reveal the summary strip only at the same final startup stage as the ambient background.
@@ -6904,6 +6906,9 @@ const AMBIENT_BACKGROUND_PRESETS = {
 };
 var ambientBackgroundPreset = 'waves';
 var ambientBackgroundPreferenceLoaded = false;
+// Keep animated backgrounds stopped until background services, saved hosts and
+// their initial status checks (plus optional network discovery) have completed.
+var ambientBackgroundStartupReady = false;
 var ambientWebGL2Supported = false;
 var streamTransitionHiding = false;
 var streamTransitionAfterHiddenCallbacks = [];
@@ -10180,6 +10185,9 @@ function activateAmbientBackground(target) {
 }
 
 function updateAmbientBackgroundActivation(activate) {
+  // Preference restoration and early UI restoration can happen before host
+  // recovery. Never start an ambient renderer until startup explicitly releases it.
+  activate = activate === true && ambientBackgroundStartupReady;
   var mainUi = document.getElementById('main-ui-layer');
   if (!mainUi) {
     if (!activate) deactivateAmbientBackground();
