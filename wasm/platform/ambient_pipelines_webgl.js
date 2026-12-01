@@ -43,7 +43,7 @@
   var vertexSource = '#version 300 es\nin vec2 a_position; in vec2 a_local; in vec4 a_color; uniform vec2 u_resolution; out vec2 v_local; out vec4 v_color; void main(){ vec2 p=a_position/u_resolution*2.0-1.0; gl_Position=vec4(p.x,-p.y,0.0,1.0); v_local=a_local; v_color=a_color; }';
   // A soft outer halo and a brighter, narrow circular ridge reproduce the
   // blurred-plus-sharp composition of the original two-canvas renderer.
-  var fragmentSource = '#version 300 es\nprecision highp float; uniform float u_render_mode; uniform sampler2D u_trail_texture; uniform float u_decay; in vec2 v_local; in vec4 v_color; out vec4 outColor; void main(){ if(u_render_mode<0.5){ outColor=v_color; return; } if(u_render_mode>1.5){ vec4 trail=texture(u_trail_texture,v_local)*u_decay; float peak=max(max(trail.r,trail.g),max(trail.b,trail.a)); if(peak<0.00784313725) trail=vec4(0.0); if(trail.a>0.0001) trail.rgb/=trail.a; else trail=vec4(0.0); outColor=trail; return; } float d=length(v_local); if(d>1.0) discard; float q=d-0.79; float halo=exp(-q*q*34.0); float ridge=exp(-q*q*420.0); float inner=1.0-smoothstep(0.55,0.80,d); vec3 shaded=mix(v_color.rgb*0.52,v_color.rgb*1.22,inner); shaded=mix(shaded,vec3(1.0),0.20*ridge); float a=v_color.a*(0.30*halo+0.70*ridge); outColor=vec4(shaded,a); }';
+  var fragmentSource = '#version 300 es\nprecision highp float; uniform float u_render_mode; uniform sampler2D u_trail_texture; uniform float u_decay; in vec2 v_local; in vec4 v_color; out vec4 outColor; void main(){ if(u_render_mode<0.5){ outColor=v_color; return; } if(u_render_mode>1.5){ vec4 trail=texture(u_trail_texture,v_local)*u_decay; float peak=max(max(trail.r,trail.g),max(trail.b,trail.a)); if(peak<0.00784313725) trail=vec4(0.0); if(u_render_mode>2.5){ if(trail.a>0.0001) trail.rgb/=trail.a; else trail=vec4(0.0); } outColor=trail; return; } float d=length(v_local); if(d>1.0) discard; float q=d-0.79; float halo=exp(-q*q*34.0); float ridge=exp(-q*q*420.0); float inner=1.0-smoothstep(0.55,0.80,d); vec3 shaded=mix(v_color.rgb*0.52,v_color.rgb*1.22,inner); shaded=mix(shaded,vec3(1.0),0.20*ridge); float a=v_color.a*(0.30*halo+0.70*ridge); outColor=vec4(shaded,a); }';
 
   function compile(type, source) {
     var shader = gl.createShader(type);
@@ -286,7 +286,7 @@
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.disable(gl.BLEND);
-    gl.uniform1f(renderModeLocation, 2.0);
+    gl.uniform1f(renderModeLocation, 3.0);
     gl.uniform1f(decayLocation, 1.0);
     gl.bindTexture(gl.TEXTURE_2D, trailTextures[trailReadIndex]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
