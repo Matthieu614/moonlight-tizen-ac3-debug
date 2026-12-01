@@ -85,7 +85,7 @@ Although Tizen is primarily associated with Samsung TVs, Samsung also licenses i
 
 ![Moonlight Tizen installer](res/moonlight_installer.png)
 
-The best option—since it’s the simplest—is to install Moonlight using the installation wizard on your desktop computer; you can [download it here](https://github.com/fidoboy/moonlight-tizen-ac3/releases/latest). You can also do this very easily from the Apps2Samsung app catalog by selecting the `[fidoboy · Enhanced · Dolby]` version from the available options. This way, you’ll always have the latest version.
+The best option—since it’s the simplest—is to install Moonlight using the installation wizard on your desktop computer; you can [download it here](https://github.com/fidoboy/moonlight-tizen-ac3/releases/latest). You can also do this very easily from the [Apps2Samsung](https://apps2samsung.com/#download) app catalog by selecting the `[fidoboy · Enhanced · Dolby]` version from the available options. This way, you’ll always have the latest version.
 
 You can also download `Moonlight.wgt` (or `Moonlight-ForceGM.wgt` if your TV model requires it to enable game mode) from the [latest stable release](https://github.com/fidoboy/moonlight-tizen-ac3/releases/latest) and install it via [Apps2Samsung](https://apps2samsung.com/#download), using the “Browse” button to select a custom WGT file, or through Tizen Studio. All of these methods require enabling developer mode on your TV. See the [Installation Guide](https://fidoboy.github.io/moonlight-tizen-ac3/Installation-Guide.html) for step-by-step instructions.
 
