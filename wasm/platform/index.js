@@ -892,6 +892,19 @@ function fadeInUiElement(elementOrId, displayValue, callback) {
   }, UI_FADE_DURATION_MS));
 }
 
+// Cancel a pending fade without changing visibility; callers can then safely
+// prepare an element for a new presentation request.
+function cancelUiElementFade(elementOrId) {
+  var element = resolveUiElement(elementOrId);
+  if (!element) return;
+  var existingTimer = uiElementFadeTimers.get(element);
+  if (existingTimer) window.clearTimeout(existingTimer);
+  uiElementFadeTimers.delete(element);
+  element._uiFadeToken = (element._uiFadeToken || 0) + 1;
+  element._uiFadeTarget = null;
+  element.style.transition = 'none';
+}
+
 function fadeOutUiElement(elementOrId, callback) {
   var element = resolveUiElement(elementOrId);
   if (!element || getComputedStyle(element).display === 'none') {
