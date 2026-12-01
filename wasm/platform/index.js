@@ -10352,7 +10352,7 @@ function updateFramePacingAvailability(engine) {
   // Frame pacing is implemented by EMSS only. Keep the setting visible as a
   // child of the engine selector, but disable it for ESPlusPlayer.
   var enabled = engine === 'EMSS';
-  var option = $('#videoFramePacingOption');
+  var option = $('#videoFramePacingSubOptions');
   option.toggleClass('is-disabled', !enabled);
 
   var label = $('#framePacingBtn')[0];
