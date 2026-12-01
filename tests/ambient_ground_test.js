@@ -39,7 +39,16 @@ const window = {
     WAVES(options) {
       calls.created++;
       lastOptions = options;
-      return {
+      const material = {
+        shininess: options.shininess,
+        specular: {setRGB(r, g, b) { this.rgb = [r, g, b]; }}
+      };
+      const instance = {
+        plane: {material},
+        scene: {children: [
+          {isAmbientLight: true, intensity: 0.9},
+          {isPointLight: true, intensity: 0.9}
+        ]},
         renderer: {
           dispose() { calls.disposed++; },
           forceContextLoss() { calls.contextsLost++; }
@@ -47,6 +56,8 @@ const window = {
         setOptions(options) { lastOptions.updated = options; },
         destroy() { calls.destroyed++; }
       };
+      calls.lastEffect = instance;
+      return instance;
     }
   }
 };
@@ -61,6 +72,10 @@ assert.strictEqual(lastOptions.touchControls, false);
 assert.strictEqual(lastOptions.gyroControls, false);
 assert.strictEqual(lastOptions.color, 0x36C98F);
 assert.strictEqual(lastOptions.backgroundAlpha, 0);
+assert.strictEqual(lastOptions.shininess, 30);
+assert.strictEqual(calls.lastEffect.plane.material.shininess, 30);
+assert.strictEqual(calls.lastEffect.scene.children[0].intensity, 0.12);
+assert.strictEqual(calls.lastEffect.scene.children[1].intensity, 0.9, 'the original point-light intensity must remain unchanged');
 
 themeAccent = '#FF8C00';
 window.AmbientGroundVanta.updateThemeColor();

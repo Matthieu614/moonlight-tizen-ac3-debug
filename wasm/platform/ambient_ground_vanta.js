@@ -63,6 +63,16 @@
     }
   }
 
+  function softenLighting(instance) {
+    if (!instance || !instance.scene || !instance.scene.children) return;
+
+    // Reduce the scene-wide illumination without changing the theme color,
+    // Phong material response, or Vanta's original point-light contribution.
+    instance.scene.children.forEach(function(light) {
+      if (light.isAmbientLight) light.intensity = 0.12;
+    });
+  }
+
   function updateThemeColor() {
     if (effect && typeof effect.setOptions === 'function') {
       effect.setOptions({ color: readAccentColor() });
@@ -102,6 +112,7 @@
         stop();
         return false;
       }
+      softenLighting(effect);
       activeContainer = container;
       var canvas = container.querySelector('canvas');
       if (canvas) canvas.className = 'ambient-ground-vanta';
