@@ -375,6 +375,8 @@ var performanceStatsSessionInfoText = null;
 var performanceStatsFirstRevealAt = 0;
 var performanceStatsRevealTimer = null;
 var performanceStatsFirstRevealTimeout = null;
+var performanceStatsFirstRevealRequestTimer = null;
+var performanceStatsFirstRevealRequestReady = false;
 var performanceStatsFirstRevealForced = false;
 var performanceStatsOverlayElements = null;
 var performanceStatsOverlayCanvasWidth = null;
@@ -441,6 +443,11 @@ function resetPerformanceStatsGraph() {
   performanceStatsSessionInfoText = null;
   performanceStatsFirstRevealAt = 0;
   performanceStatsFirstRevealForced = false;
+  performanceStatsFirstRevealRequestReady = false;
+  if (performanceStatsFirstRevealRequestTimer !== null) {
+    window.clearTimeout(performanceStatsFirstRevealRequestTimer);
+    performanceStatsFirstRevealRequestTimer = null;
+  }
   if (performanceStatsFirstRevealTimeout !== null) {
     window.clearTimeout(performanceStatsFirstRevealTimeout);
     performanceStatsFirstRevealTimeout = null;
@@ -482,11 +489,6 @@ function hidePerformanceStatsForStreamTermination() {
 function revealPerformanceStatsOverlayWhenReady() {
   if (!performanceStatsPendingFirstReveal || performanceStatsStreamTerminated ||
       !performanceStatsInitialSnapshotReady) return;
-
-  // WMP must not reveal the first overlay until the deferred AVOC setter has
-  // completed and its authoritative GameModeStatus event has arrived.
-  if (window._activeStreamingEngine === 'ESPLUSPLAYER' &&
-      !performanceStatsGameModeStatusReady) return;
 
   // A new stream explicitly marks its transition as pending before startup.
   // Do not infer completion from CSS display: the authoritative flag is set only
@@ -549,6 +551,22 @@ function schedulePerformanceStatsFirstRevealTimeout() {
   if (performanceStatsFirstRevealTimeout !== null || performanceStatsFirstRevealCompleted ||
       performanceStatsStreamTerminated) return;
 
+  // Give stream startup and deferred platform setup a short head start before
+  // requesting the first diagnostics overlay presentation.
+  if (!performanceStatsFirstRevealRequestReady) {
+    if (performanceStatsFirstRevealRequestTimer === null) {
+      performanceStatsFirstRevealRequestTimer = window.setTimeout(function() {
+        performanceStatsFirstRevealRequestTimer = null;
+        performanceStatsFirstRevealRequestReady = true;
+        schedulePerformanceStatsFirstRevealTimeout();
+        if (performanceStatsSnapshotComplete && performanceStatsPendingFirstReveal) {
+          handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
+        }
+      }, 1500);
+    }
+    return;
+  }
+
   // Resolve session indicators in parallel with the first statistics window.
   // Game Mode is determined by the request captured at stream startup; do not
   // let an early snapshot marker freeze the reset/default (inactive) value.
@@ -609,6 +627,11 @@ function cancelPendingPerformanceStatsFirstReveal() {
     window.clearTimeout(performanceStatsFirstRevealTimeout);
     performanceStatsFirstRevealTimeout = null;
   }
+  if (performanceStatsFirstRevealRequestTimer !== null) {
+    window.clearTimeout(performanceStatsFirstRevealRequestTimer);
+    performanceStatsFirstRevealRequestTimer = null;
+  }
+  performanceStatsFirstRevealRequestReady = false;
   performanceStatsFirstRevealForced = false;
   performanceStatsPendingFirstReveal = false;
   performanceStatsPendingSnapshot = null;
@@ -1120,12 +1143,8 @@ function handlePerformanceStatsSnapshotComplete(message, forceReveal) {
   // The native marker may arrive before the first StatMsg. Latch completion
   // and wait for the first payload instead of discarding the initial snapshot.
   performanceStatsSnapshotComplete = true;
-  if (!performanceStatsPendingFirstReveal || performanceStatsFirstRevealCompleted) return;
-
-  // The initial WMP snapshot may arrive before the deferred AVOC setter.
-  // Keep it pending until the native status event confirms the setter result.
-  if (window._activeStreamingEngine === 'ESPLUSPLAYER' &&
-      !performanceStatsGameModeStatusReady) return;
+  if (!performanceStatsPendingFirstReveal || performanceStatsFirstRevealCompleted ||
+      !performanceStatsFirstRevealRequestReady) return;
 
   var snapshot = performanceStatsPendingSnapshot;
   if (!snapshot && forceReveal) snapshot = {};
@@ -2662,12 +2681,11 @@ function handleMessage(msg) {
     if (performanceStatsGameModeStatusReady) return;
     window._confirmedGameMode = msg.replace('GameModeStatus: ', '').trim() === '1';
     performanceStatsGameModeStatusReady = true;
-    // The first WMP reveal is held until this event, so the pill can be
-    // initialized from the confirmed setter result before the layout is frozen.
-    setPerformanceStatsPill('game', window._confirmedGameMode);
+    if (performanceStatsPresentationInitialized) {
+      setPerformanceStatsPill('game', window._confirmedGameMode);
+    }
     if (performanceStatsSnapshotComplete && performanceStatsPendingFirstReveal) {
-      handlePerformanceStatsSnapshotComplete(
-        'StatsSnapshotMsg: 1', performanceStatsFirstRevealForced);
+      handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
     }
   } else if (msg.indexOf('SlowOpusDecoderStatus: ') === 0) {
     if (performanceStatsSlowOpusStatusReady) return;
