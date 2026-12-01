@@ -33,6 +33,7 @@ extern uint32_t AudEsplus_TakeOpusSoftwareDecodeAverageUs(void);
 static int g_dolby_passthrough_enabled;
 static int g_audio_enabled = 1;
 static volatile int g_running;   /* 1 while a session is up */
+static volatile int g_video_ready_latched; /* 1 once ESPlus readiness is confirmed */
 static volatile int g_started;   /* 1 once LiStartConnection succeeded (needs LiStop) */
 
 /* The .NET host does not drive ml_engine_wait() as a blocking session loop. */
@@ -168,6 +169,7 @@ static void cl_stageComplete(int stage) {
 /* Shared tail of both start paths: callbacks, LiStartConnection, input.
    Uses g_sc/g_si. Returns 0 or 1 (LiStartConnection failed). */
 static int start_connection(int game_mode) {
+  __atomic_store_n(&g_video_ready_latched, 0, __ATOMIC_RELEASE);
   g_stream_info_last_time_ms = 0;  /* First poll establishes the post-handshake baseline. */
   g_stream_info_last_video_bytes = 0;
   g_stream_info_last_audio_bytes = 0;
@@ -367,7 +369,12 @@ uint32_t ml_engine_take_opus_software_decode_average_us(void) {
 }
 
 int ml_engine_video_ready(void) {
-  int ready = esplus_video_ready();
+  int ready = __atomic_load_n(&g_video_ready_latched, __ATOMIC_ACQUIRE);
+  if (!ready) {
+    ready = esplus_video_ready();
+    if (ready)
+      __atomic_store_n(&g_video_ready_latched, 1, __ATOMIC_RELEASE);
+  }
   if (ready)
     ml_avoc_cloud_game_mode_on_video_ready_tick();
   return ready;
@@ -641,6 +648,7 @@ void ml_engine_wait(void) {
 }
 
 void ml_engine_stop(void) {
+  __atomic_store_n(&g_video_ready_latched, 0, __ATOMIC_RELEASE);
   ml_engine_set_performance_stats_enabled(0);
   MLT("ml_engine_stop started=%d", g_started);
   g_running = 0;
