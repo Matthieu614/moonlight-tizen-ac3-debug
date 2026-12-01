@@ -4646,20 +4646,8 @@ function updateAboutWebGLPreview(active) {
   var preview = document.getElementById('systemInfoWebGLPreview');
   if (!preview) return;
 
-  // Ambient renderers expose a common start/stop API as
-  // window.Ambient<Name>WebGL. Discover them dynamically so adding a new
-  // WebGL preset does not require another About-preview branch.
-  Object.keys(window).forEach(function(key) {
-    var renderer = window[key];
-    if (/^Ambient.+WebGL$/.test(key) && renderer &&
-        typeof renderer.stop === 'function') {
-      renderer.stop();
-    }
-  });
-  // Waves predates the object-based renderer API.
-  if (typeof window.stopAmbientWavesWebGL === 'function') {
-    window.stopAmbientWavesWebGL();
-  }
+  // Stop every ambient WebGL renderer before replacing or clearing the preview.
+  stopAllAmbientBackgroundRenderers();
 
   while (preview.firstChild) preview.removeChild(preview.firstChild);
   preview.removeAttribute('data-preview-preset');
@@ -7678,6 +7666,9 @@ function logStreamModeClosing() {
 
 function showStreamMode(streamWidth, streamHeight, startupGeneration) {
   console.log('%c[index.js, showStreamMode]', 'color: green;', 'Entering "Show Stream" mode.');
+  // Stop ambient rendering as soon as stream startup begins, rather than
+  // waiting for the transition layer to cover the main UI.
+  updateAmbientBackgroundActivation(false);
   return new Promise(function(resolve, reject) {
     var isDirectLaunch = !!window._directSmartHubLaunch;
     var enterFullscreenStreamLayout = function() {
@@ -9954,6 +9945,32 @@ function stopAmbientSymbolsAnimation() {
   if (ambientSymbolsContainer) ambientSymbolsContainer.classList.remove('ambient-symbols-active');
 }
 
+function stopAllAmbientBackgroundRenderers() {
+  // Renderers use a shared global naming/API convention. Stop all of them,
+  // not just the selected preset, so stale or preview instances cannot survive
+  // a view transition or a future preset addition.
+  Object.keys(window).forEach(function(key) {
+    var renderer = window[key];
+    if (/^Ambient.+WebGL$/.test(key) && renderer &&
+        typeof renderer.stop === 'function') {
+      try {
+        renderer.stop();
+      } catch (error) {
+        console.warn('[ambient] Could not stop renderer ' + key + ':', error);
+      }
+    }
+  });
+
+  // Waves still exposes its original function-based API.
+  if (typeof window.stopAmbientWavesWebGL === 'function') {
+    try {
+      window.stopAmbientWavesWebGL();
+    } catch (error) {
+      console.warn('[ambient] Could not stop Waves renderer:', error);
+    }
+  }
+}
+
 function destroyAmbientBackground(preset) {
   if (preset === 'pipelines') {
     if (window.AmbientPipelinesWebGL) window.AmbientPipelinesWebGL.stop();
@@ -10033,11 +10050,15 @@ function updateAmbientBackgroundActivation(activate) {
     } else if (ambientBackgroundPreset === 'pipelines') {
       if (window.AmbientPipelinesWebGL) window.AmbientPipelinesWebGL.start(document.getElementById('ambient-pipelines'));
     }
-  } else if (!activate && ambientBackgroundPreferenceLoaded) {
-    // Remove the inactive animation subtree entirely. This stops animation
-    // work and releases per-particle DOM nodes while Settings/other screens
-    // are visible; each preset recreates or reattaches its nodes on demand.
-    destroyAmbientBackground(ambientBackgroundPreset);
+  } else if (!activate) {
+    // A view transition must release every WebGL context, animation loop and
+    // renderer allocation, including renderers left active by a preview.
+    stopAllAmbientBackgroundRenderers();
+
+    // Also tear down the selected preset's non-WebGL fallback DOM and state.
+    if (ambientBackgroundPreferenceLoaded) {
+      destroyAmbientBackground(ambientBackgroundPreset);
+    }
   }
 }
 
