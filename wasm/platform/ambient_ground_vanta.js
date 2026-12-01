@@ -63,14 +63,18 @@
     }
   }
 
+  function updateThemeColor() {
+    if (effect && typeof effect.setOptions === 'function') {
+      effect.setOptions({ color: readAccentColor() });
+    }
+  }
+
   function start(container) {
     if (!container || !global.THREE || !global.VANTA ||
         typeof global.VANTA.WAVES !== 'function') return false;
 
     if (effect && activeContainer === container) {
-      if (typeof effect.setOptions === 'function') {
-        effect.setOptions({ color: readAccentColor() });
-      }
+      updateThemeColor();
       return true;
     }
 
@@ -111,6 +115,7 @@
 
   global.AmbientGroundVanta = {
     start: start,
-    stop: stop
+    stop: stop,
+    updateThemeColor: updateThemeColor
   };
 })(window);
