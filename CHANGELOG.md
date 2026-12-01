@@ -11,6 +11,7 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 ### Changed
 - **Default streaming optimizations:** Enabled automatic bitrate optimization and host-side game settings optimization by default for new installations and preferences without a saved value. Existing user choices are preserved, so users who have manually disabled either option keep it disabled.
 - **Installer TV discovery retry:** When the installer's initial REST API scan on port 8001 finds no TVs, the manual retry also checks the direct SDB port 26101, allowing TVs with Developer Mode enabled to be discovered even when the REST API is unavailable.
+- **Installer refinements:** Improved device detection and made minor visual adjustments to the installer interface.
 
 ### Fixed
 - **Native WMP control-channel lifecycle:** Hardened control-input forwarding so it uses only an already-established communication channel and never attempts to reconnect or start the native WMP service when that channel is unavailable. This prevents control messages from interfering with WMP service startup or shutdown.
