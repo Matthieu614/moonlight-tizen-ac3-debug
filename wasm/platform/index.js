@@ -4668,30 +4668,44 @@ function updateAboutWebGLPreview(active) {
 
   preview.setAttribute('data-preview-preset', ambientBackgroundPreset);
 
-  // Releasing a WebGL context and creating its replacement in the same task
-  // can fail on TV browsers with tight GPU-context limits. Give the previous
-  // renderer time to release its context, then wait for the card to have real
-  // layout dimensions before initializing the preview renderer.
+  // Releasing a WebGL context and creating its replacement can be asynchronous
+  // on TV browsers. Wait for a measurable card, then retry failed context
+  // creation instead of silently leaving the preview permanently empty.
   function startPreviewWhenReady(attempt) {
     if (!preview.parentNode ||
         preview.getAttribute('data-preview-preset') !== ambientBackgroundPreset) {
       updateAboutWebGLPreview.startTimer = null;
       return;
     }
+
     var bounds = preview.getBoundingClientRect();
-    if ((!bounds.width || !bounds.height) && attempt < 6) {
+    if (!bounds.width || !bounds.height) {
+      if (attempt < 20) {
+        updateAboutWebGLPreview.startTimer = setTimeout(function() {
+          startPreviewWhenReady(attempt + 1);
+        }, 250);
+      } else {
+        updateAboutWebGLPreview.startTimer = null;
+      }
+      return;
+    }
+
+    var started = activateAmbientBackground(preview);
+    var canvas = preview.querySelector('canvas');
+    if ((!started || !canvas) && attempt < 20) {
       updateAboutWebGLPreview.startTimer = setTimeout(function() {
         startPreviewWhenReady(attempt + 1);
-      }, 50);
+      }, 250);
       return;
     }
     updateAboutWebGLPreview.startTimer = null;
-    if (bounds.width && bounds.height) activateAmbientBackground(preview);
   }
 
+  // Let the settings transition finish and the previous renderer release its
+  // context before the first attempt.
   updateAboutWebGLPreview.startTimer = setTimeout(function() {
     startPreviewWhenReady(0);
-  }, 100);
+  }, 350);
 }
 
 function navigateSettingsView(view, allowAboutDiagnostics) {
@@ -10045,9 +10059,8 @@ function deactivateAmbientSymbolsBackground() {
 }
 
 function activateAmbientPipelinesBackground(target) {
-  if (window.AmbientPipelinesWebGL) {
-    window.AmbientPipelinesWebGL.start(target || document.getElementById('ambient-pipelines'));
-  }
+  return !!(window.AmbientPipelinesWebGL &&
+    window.AmbientPipelinesWebGL.start(target || document.getElementById('ambient-pipelines')));
 }
 
 function deactivateAmbientPipelinesBackground() {
@@ -10056,9 +10069,7 @@ function deactivateAmbientPipelinesBackground() {
 
 function activateAmbientGroundBackground(target) {
   var container = target || document.getElementById('ambient-ground');
-  if (container && window.AmbientGroundVanta) {
-    window.AmbientGroundVanta.start(container);
-  }
+  return !!(container && window.AmbientGroundVanta && window.AmbientGroundVanta.start(container));
 }
 
 function deactivateAmbientGroundBackground() {
@@ -10067,9 +10078,7 @@ function deactivateAmbientGroundBackground() {
 
 function activateAmbientCellsBackground(target) {
   var container = target || document.getElementById('ambient-cells');
-  if (container && window.AmbientCellsVanta) {
-    window.AmbientCellsVanta.start(container);
-  }
+  return !!(container && window.AmbientCellsVanta && window.AmbientCellsVanta.start(container));
 }
 
 function deactivateAmbientCellsBackground() {
@@ -10120,13 +10129,14 @@ function deactivateAmbientBackground() {
 }
 
 function activateAmbientBackground(target) {
-  if (!ambientBackgroundPreferenceLoaded) return;
+  if (!ambientBackgroundPreferenceLoaded) return false;
   var lifecycle = AMBIENT_BACKGROUND_LIFECYCLE[ambientBackgroundPreset] ||
     AMBIENT_BACKGROUND_LIFECYCLE.none;
   try {
-    lifecycle.activate(target || null);
+    return lifecycle.activate(target || null) !== false;
   } catch (error) {
     console.warn('[ambient] Could not activate ' + ambientBackgroundPreset + ' background:', error);
+    return false;
   }
 }
 
