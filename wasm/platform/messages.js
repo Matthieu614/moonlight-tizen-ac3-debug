@@ -2648,9 +2648,12 @@ function handleMessage(msg) {
       });
     }
   } else if (msg.indexOf('GameModeStatus: ') === 0) {
-    if (performanceStatsGameModeStatusReady || performanceStatsPresentationInitialized) return;
+    if (performanceStatsGameModeStatusReady) return;
     window._confirmedGameMode = msg.replace('GameModeStatus: ', '').trim() === '1';
     performanceStatsGameModeStatusReady = true;
+    if (performanceStatsPresentationInitialized) {
+      setPerformanceStatsPill('game', window._confirmedGameMode);
+    }
     if (performanceStatsSnapshotComplete && performanceStatsPendingFirstReveal) {
       handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
     }
