@@ -62,12 +62,22 @@ assert.match(platform,
   /function applyAmbientBackgroundPreset\(preset, persist\)[\s\S]*?if\s*\(aboutWebGLPreviewRequested\)[\s\S]*?updateAboutWebGLPreview\(true\);/,
   'Changing the selected preset must replace the About preview even before its preference is loaded');
 
-for (const moduleName of ['ambient_pipelines_webgl.js', 'ambient_ground_vanta.js', 'ambient_cells_vanta.js']) {
+for (const moduleName of [
+  'ambient_waves_webgl.js', 'ambient_bubbles_webgl.js', 'ambient_symbols_webgl.js',
+  'ambient_pipelines_webgl.js', 'ambient_ground_vanta.js', 'ambient_cells_vanta.js'
+]) {
   const moduleSource = fs.readFileSync(
     path.join(__dirname, '../wasm/platform/' + moduleName), 'utf8');
   assert.match(moduleSource, /function createInstance\(\)[\s\S]*?createInstance: createInstance/,
     moduleName + ' must expose isolated renderer instances');
 }
+for (const preset of ['waves', 'bubbles', 'symbols']) {
+  assert.match(factory, new RegExp('Ambient' + preset[0].toUpperCase() + preset.slice(1) +
+    'WebGLFactory\\.createInstance\\(\\)'),
+    preset + ' preview must create a renderer instance independent of the full-screen singleton');
+}
+assert.doesNotMatch(factory, /Ambient(?:Waves|Bubbles|Symbols)WebGL\.start|Ambient(?:Waves|Bubbles|Symbols)WebGL\.stop/,
+  'The About preview must never start or stop a full-screen singleton renderer');
 assert.match(styles,
   /#systemInfoBtn\s*\{[\s\S]*?isolation:\s*isolate;[\s\S]*?background-color:\s*var\(--theme-surface\);/,
   'The system information button must isolate its background layers');
