@@ -368,6 +368,7 @@ vm.runInNewContext(source, {
     gfeVer: '3.0',
     rtspUrl: 'rtsp://host/session',
     codecMode: 1,
+    framePacing: true,
     audioEnabled: false,
     disableWarnings: true,
     mouseEmulation: true,
@@ -387,6 +388,8 @@ vm.runInNewContext(source, {
   assert.strictEqual(startMessage.arg_host, '192.168.0.10');
   assert.strictEqual(startMessage.arg_rikey, '00112233445566778899aabbccddeeff');
   assert.strictEqual(startMessage.arg_videoCodec, 'H264');
+  assert.strictEqual(startMessage.arg_framePacing, 'true',
+    'the saved frame-pacing preference must reach the native WMP service');
   assert.strictEqual(startMessage.arg_audioEnabled, 'false');
   assert.strictEqual(startMessage.arg_disableWarnings, 'true',
     'the native service must receive the saved connection-warning preference');
