@@ -132,7 +132,9 @@
   function randomizeParticle(particle) {
     // Every new appearance gets an independent size and horizontal position.
     particle.size = 1 + Math.random() * 14;
-    particle.duration = 4 + ((particle.size - 1) / 14) * 8;
+    // Rise speed is inversely proportional to the gamepad size: small glyphs
+    // cross the same vertical path much faster than large ones.
+    particle.duration = particle.size * 1.2;
     particle.x = -0.05 + Math.random() * 1.05;
     // Larger gamepads are more opaque; opacity scales linearly with size.
     particle.opacity = 0.2 + ((particle.size - 1) / 14) * 0.5;
