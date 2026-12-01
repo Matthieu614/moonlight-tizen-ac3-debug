@@ -10,7 +10,7 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 - **Ambient background in About system information:** Render the selected ambient background across the system-information panel using automatic WebGL renderer discovery, so newly added presets following the shared renderer naming/API convention appear there without preset-specific preview code.
 
 ### Changed
-- **Pipelines ambient background visibility:** Increased pipe thickness, movement speed and opacity, and adjusted the theme-derived palette for stronger contrast against the dark background while retaining automatic theme adaptation.
+- **Pipelines ambient background visibility:** Increased pipe thickness and opacity, and adjusted the theme-derived palette for stronger contrast against the dark background while retaining automatic theme adaptation.
 
 ### Changed
 - **Moonlight Common C SDP parser const-correctness:** Applied the compatible upstream pointer-qualification fix to the unsigned SDP attribute parser while preserving the fork's stricter line-oriented integer parser.
