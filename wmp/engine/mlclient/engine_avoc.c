@@ -2,9 +2,8 @@
  * engine_avoc.c - Samsung AVOC Cloud Game Mode integration for native WMP.
  *
  * Cloud Game Mode is enabled one second after ESPlus video readiness and is
- * disabled after the ESPlus player has been released. The Low Input Lag
- * Cloud Game Mode and Low Input Lag getters are resolved and called only in
- * MLT_TRACE builds for post-setter diagnostics.
+ * disabled after the ESPlus player has been released. The Cloud Game Mode
+ * getter is resolved and called only in MLT_TRACE builds for diagnostics.
  */
 #define _GNU_SOURCE
 #include "engine_avoc.h"
@@ -22,13 +21,6 @@
 typedef int (*avoc_set_cloud_game_mode_fn)(int onoff);
 #ifdef MLT_TRACE
 typedef int (*avoc_get_cloud_game_mode_fn)(int *onoff);
-typedef int (*avoc_get_low_input_lag_status_fn)(int *status);
-
-enum avoc_low_input_lag_status {
-    AVOC_LOW_INPUT_LAG_OFF = 0,
-    AVOC_LOW_INPUT_LAG_ON = 1,
-    AVOC_LOW_INPUT_LAG_FAST = 2
-};
 #endif
 
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER; /* Serializes all libavoc operations. */
@@ -61,7 +53,6 @@ static avoc_set_cloud_game_mode_fn s_set_cloud_game_mode;
 static int s_lookup_attempted;
 #ifdef MLT_TRACE
 static avoc_get_cloud_game_mode_fn s_get_cloud_game_mode;
-static avoc_get_low_input_lag_status_fn s_get_low_input_lag_status;
 #endif
 
 static int resolve_avoc(void)
@@ -102,15 +93,6 @@ static int resolve_avoc(void)
         s_get_cloud_game_mode = NULL;
     }
 
-    (void)dlerror();
-    *(void **)(&s_get_low_input_lag_status) =
-        dlsym(s_library, "avoc_get_low_input_lag_status");
-    error = dlerror();
-    if (error || !s_get_low_input_lag_status) {
-        MLT("AVOC debug: dlsym(avoc_get_low_input_lag_status) failed: %s",
-            error ? error : "symbol address is NULL");
-        s_get_low_input_lag_status = NULL;
-    }
 #endif
 
     MLT("AVOC Cloud Game Mode: libavoc.so loaded; setter %s",
@@ -120,8 +102,9 @@ static int resolve_avoc(void)
 
 #ifdef MLT_TRACE
 /*
- * Read back both AVOC states after each setter request. The return code and
- * output value are logged separately because these APIs use output pointers.
+ * Read back the Cloud Game Mode request after each setter. This getter is
+ * retained only as a diagnostic of the requested AVOC setting; pipeline
+ * latency is measured independently through ESPlus statistics.
  */
 static void log_avoc_state(const char *phase)
 {
@@ -141,35 +124,6 @@ static void log_avoc_state(const char *phase)
             phase);
     }
 
-    if (s_get_low_input_lag_status) {
-        int observed_status = -1;
-        int get_rc = s_get_low_input_lag_status(&observed_status);
-        if (get_rc == 0) {
-            const char *description;
-            switch (observed_status) {
-            case AVOC_LOW_INPUT_LAG_OFF:
-                description = "Normal (OFF)";
-                break;
-            case AVOC_LOW_INPUT_LAG_ON:
-                description = "Low latency";
-                break;
-            case AVOC_LOW_INPUT_LAG_FAST:
-                description = "Ultra-low latency (FAST)";
-                break;
-            default:
-                description = "Unknown";
-                break;
-            }
-            MLT("AVOC debug: phase=%s avoc_get_low_input_lag_status() rc=%d status=%d (%s)",
-                phase, get_rc, observed_status, description);
-        } else {
-            MLT("AVOC debug: phase=%s avoc_get_low_input_lag_status() failed: rc=%d output=%d",
-                phase, get_rc, observed_status);
-        }
-    } else {
-        MLT("AVOC debug: phase=%s avoc_get_low_input_lag_status unavailable",
-            phase);
-    }
 }
 #endif
 
