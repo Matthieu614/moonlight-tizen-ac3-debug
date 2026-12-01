@@ -5,6 +5,8 @@
 (function(global) {
   'use strict';
 
+  function createInstance() {
+
   var PIPE_COUNT = 30;
   var TAU = Math.PI * 2;
   var TURN_AMOUNT = TAU / 8;
@@ -313,9 +315,14 @@
 
   function stop() { release(true); }
 
+    return { start: start, stop: stop, isActive: function() { return active && !!gl && !lost; } };
+  }
+
+  var defaultInstance = createInstance();
   global.AmbientPipelinesWebGL = {
-    start: start,
-    stop: stop,
-    isActive: function() { return active && !!gl && !lost; }
+    start: defaultInstance.start,
+    stop: defaultInstance.stop,
+    isActive: defaultInstance.isActive,
+    createInstance: createInstance
   };
 })(window);
