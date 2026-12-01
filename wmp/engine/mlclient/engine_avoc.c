@@ -1,7 +1,7 @@
 /*
  * engine_avoc.c - Samsung AVOC Cloud Game Mode integration for native WMP.
  *
- * Cloud Game Mode is enabled only after LiStartConnectionEx succeeds and is
+ * Cloud Game Mode is enabled one second after ESPlus video readiness and is
  * disabled after the ESPlus player has been released. The Low Input Lag
  * Cloud Game Mode and Low Input Lag getters are resolved and called only in
  * MLT_TRACE builds for post-setter diagnostics.
@@ -179,6 +179,7 @@ static int avoc_set_cloud_game_mode_locked(int on, int max_retries)
     int rc = -1;
     int attempt = 0;
     const char *phase = enabled ? "START/ENABLE" : "STOP/DISABLE";
+    (void)phase; /* MLT compiles away in Release builds. */
 
     if (max_retries < 0)
         max_retries = 0;
@@ -226,7 +227,9 @@ static int avoc_set_cloud_game_mode_locked(int on, int max_retries)
 int ml_avoc_set_cloud_game_mode_with_retry(int on, int max_retries)
 {
     int rc;
+#ifdef MLT_TRACE
     const char *phase = on ? "START/ENABLE" : "STOP/DISABLE";
+#endif
     pthread_mutex_lock(&s_lock);
     rc = avoc_set_cloud_game_mode_locked(on, max_retries);
 #ifdef MLT_TRACE
