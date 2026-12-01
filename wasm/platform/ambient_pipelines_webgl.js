@@ -118,7 +118,7 @@
     pipe.x = random(width);
     pipe.y = height * 0.5;
     pipe.direction = Math.random() < 0.5 ? Math.PI * 0.5 : TAU - Math.PI * 0.5;
-    pipe.speed = 1.8 + random(2.2);
+    pipe.speed = 0.5 + random(1.0);
     pipe.life = 0;
     pipe.ttl = 100 + random(300);
     pipe.radius = 12 + random(8);
