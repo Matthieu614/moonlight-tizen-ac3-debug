@@ -102,4 +102,21 @@ assert.strictEqual(calls.destroyed, 2);
 assert.strictEqual(calls.disposed, 2);
 assert.strictEqual(calls.contextsLost, 2);
 assert.strictEqual(second.firstChild, null);
-console.log('Ground ambient lifecycle tests passed.');
+
+// The About preview gets a separate renderer instance. Destroying it must not
+// tear down the full-screen ambient renderer owned by the default instance.
+const mainContainer = createContainer();
+const previewContainer = createContainer();
+assert.strictEqual(window.AmbientGroundVanta.start(mainContainer), true);
+const previewRenderer = window.AmbientGroundVanta.createInstance();
+assert.strictEqual(previewRenderer.start(previewContainer), true);
+assert.strictEqual(calls.created, 4);
+previewRenderer.stop();
+assert.strictEqual(calls.destroyed, 3);
+assert.strictEqual(previewContainer.firstChild, null);
+assert.ok(mainContainer.firstChild,
+  'stopping the About preview must leave the main Ground renderer running');
+window.AmbientGroundVanta.stop();
+assert.strictEqual(calls.destroyed, 4);
+assert.strictEqual(mainContainer.firstChild, null);
+console.log('Ground ambient lifecycle and independent preview tests passed.');
