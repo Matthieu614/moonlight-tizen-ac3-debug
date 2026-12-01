@@ -4645,6 +4645,10 @@ function showSettingsOverview(category) {
 function updateAboutWebGLPreview(active) {
   var preview = document.getElementById('systemInfoWebGLPreview');
   if (!preview) return;
+  if (updateAboutWebGLPreview.startTimer) {
+    clearTimeout(updateAboutWebGLPreview.startTimer);
+    updateAboutWebGLPreview.startTimer = null;
+  }
 
   // Only the selected renderer can be active here. Stop that renderer rather
   // than tearing down every ambient implementation, then keep the information
@@ -4663,7 +4667,31 @@ function updateAboutWebGLPreview(active) {
   }
 
   preview.setAttribute('data-preview-preset', ambientBackgroundPreset);
-  activateAmbientBackground(preview);
+
+  // Releasing a WebGL context and creating its replacement in the same task
+  // can fail on TV browsers with tight GPU-context limits. Give the previous
+  // renderer time to release its context, then wait for the card to have real
+  // layout dimensions before initializing the preview renderer.
+  function startPreviewWhenReady(attempt) {
+    if (!preview.parentNode ||
+        preview.getAttribute('data-preview-preset') !== ambientBackgroundPreset) {
+      updateAboutWebGLPreview.startTimer = null;
+      return;
+    }
+    var bounds = preview.getBoundingClientRect();
+    if ((!bounds.width || !bounds.height) && attempt < 6) {
+      updateAboutWebGLPreview.startTimer = setTimeout(function() {
+        startPreviewWhenReady(attempt + 1);
+      }, 50);
+      return;
+    }
+    updateAboutWebGLPreview.startTimer = null;
+    if (bounds.width && bounds.height) activateAmbientBackground(preview);
+  }
+
+  updateAboutWebGLPreview.startTimer = setTimeout(function() {
+    startPreviewWhenReady(0);
+  }, 100);
 }
 
 function navigateSettingsView(view, allowAboutDiagnostics) {
