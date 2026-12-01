@@ -21,6 +21,8 @@ static void test_nudge_correction_keeps_microsecond_precision(void)
     assert(wmp_video_pts_from_source_us(9016683ull, 9000000ull, -125) ==
            16808000ull);
     assert(wmp_video_pts_from_source_us(8999999ull, 9000000ull, 0) == 0);
+    assert(wmp_video_pts_from_source_us(UINT64_MAX, 0, 0) == UINT64_MAX);
+    assert(wmp_video_pts_from_source_us(UINT64_MAX, 0, -1) == UINT64_MAX);
 }
 
 static void test_arrival_pts_keeps_nanosecond_precision(void)
