@@ -6,7 +6,7 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 ## v1.3.5
 
 ### Fixed
-- **Pipelines tube rendering:** Replaced flat, hard-edged pipe strips with softly shaded circular tubes and removed the fullscreen two-triangle fade seam that could produce visible horizontal or vertical artefacts.
+- **Pipelines rendering:** Reworked the WebGL 2.0 renderer around the original circular-mark trail algorithm, with softly shaded ring gradients, accumulated glow and persistent trails instead of rectangular pipe strips.
 - **Ambient background in About system information:** Render the selected ambient background across the system-information panel using automatic WebGL renderer discovery, so newly added presets following the shared renderer naming/API convention appear there without preset-specific preview code.
 
 ### Changed
