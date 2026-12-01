@@ -76,7 +76,7 @@ assert.strictEqual(lastOptions.backgroundAlpha, 0);
 assert.strictEqual(lastOptions.shininess, 30);
 assert.strictEqual(calls.lastEffect.plane.material.shininess, 30);
 assert.strictEqual(calls.lastEffect.scene.children[0].intensity, 0.75,
-  'the original ambient-light intensity must remain unchanged');
+  'the ambient light must be slightly reduced to increase triangle contrast');
 assert.strictEqual(calls.lastEffect.scene.children[1].intensity, 0.9,
   'the original point-light intensity must remain unchanged');
 assert.strictEqual(first.firstChild.style.opacity, '0.7',
