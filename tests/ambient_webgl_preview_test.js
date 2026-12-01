@@ -59,7 +59,7 @@ assert.match(platform,
   /function applyColorTheme\(theme\)[\s\S]*?updateAboutWebGLPreviewTheme\(\);/,
   'The About preview must follow live theme changes');
 assert.match(platform,
-  /function applyAmbientBackgroundPreset\(preset, persist\)[\s\S]*?if\s*\(aboutPreviewRequested\)[\s\S]*?updateAboutWebGLPreview\(true\);/,
+  /function applyAmbientBackgroundPreset\(preset, persist\)[\s\S]*?if\s*\(aboutWebGLPreviewRequested\)[\s\S]*?updateAboutWebGLPreview\(true\);/,
   'Changing the selected preset must replace the About preview even before its preference is loaded');
 
 for (const moduleName of ['ambient_pipelines_webgl.js', 'ambient_ground_vanta.js', 'ambient_cells_vanta.js']) {
