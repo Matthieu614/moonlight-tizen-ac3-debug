@@ -10145,7 +10145,10 @@ function ensureAmbientBackgroundElement(preset) {
   var parent = document.getElementById(definition.parent);
   if (!template || !template.content || !template.content.firstElementChild || !parent) return null;
   var element = template.content.firstElementChild.cloneNode(true);
-  parent.insertBefore(element, parent.firstChild);
+  var insertionPoint = definition.parent === 'main-ui-layer'
+    ? document.getElementById('background-layer').nextSibling
+    : parent.firstChild;
+  parent.insertBefore(element, insertionPoint || null);
   return element;
 }
 
