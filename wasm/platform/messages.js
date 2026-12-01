@@ -362,6 +362,8 @@ var performanceStatsSnapshotComplete = false;
 var performanceStatsEnabled = null;
 var performanceStatsInitialPreference = null;
 var performanceStatsCollectionRequested = false;
+// Serialize overlay transitions until the panel reaches a stable visible/hidden state.
+var performanceStatsOverlayTransition = 'idle';
 var performanceStatsPendingSnapshot = null;
 var performanceStatsSessionInfoText = null;
 var performanceStatsFirstRevealAt = 0;
@@ -451,6 +453,7 @@ function resetPerformanceStatsGraph() {
  * the same helper again to cover unsolicited/remote termination.
  */
 function hidePerformanceStatsForStreamTermination() {
+  performanceStatsOverlayTransition = 'idle';
   performanceStatsStreamTerminated = true;
   performanceStatsCollectionRequested = false;
   performanceStatsEnabled = false;
@@ -512,7 +515,12 @@ function revealPerformanceStatsOverlayWhenReady() {
   }
   performanceStatsOverlayVisible = true;
   overlay.style.visibility = 'visible';
-  fadeInUiElement(overlay, 'inline-block');
+  fadeInUiElement(overlay, 'inline-block', function() {
+    if (performanceStatsOverlayTransition === 'opening' &&
+        performanceStatsCollectionRequested && performanceStatsOverlayVisible) {
+      performanceStatsOverlayTransition = 'idle';
+    }
+  });
 }
 
 // JavaScript owns both overlay request points: the completed startup transition
@@ -520,6 +528,7 @@ function revealPerformanceStatsOverlayWhenReady() {
 function abortPerformanceStatsOverlayRequest() {
   if (!performanceStatsCollectionRequested) return;
   performanceStatsCollectionRequested = false;
+  performanceStatsOverlayTransition = 'idle';
   performanceStatsEnabled = false;
   performanceStatsPendingFirstReveal = false;
   performanceStatsFirstRevealCompleted = false;
@@ -555,7 +564,9 @@ function setPerformanceStatsCollectionEnabled(enabled) {
 }
 
 function requestPerformanceStatsOverlay() {
-  if (performanceStatsStreamTerminated || performanceStatsCollectionRequested) return;
+  if (performanceStatsStreamTerminated || performanceStatsCollectionRequested ||
+      performanceStatsOverlayTransition !== 'idle') return;
+  performanceStatsOverlayTransition = 'opening';
   performanceStatsCollectionRequested = true;
   performanceStatsEnabled = true;
   performanceStatsPendingFirstReveal = true;
@@ -581,7 +592,8 @@ function requestPerformanceStatsOverlay() {
 }
 
 function hidePerformanceStatsOverlay() {
-  if (!performanceStatsCollectionRequested) return;
+  if (!performanceStatsCollectionRequested || performanceStatsOverlayTransition !== 'idle') return;
+  performanceStatsOverlayTransition = 'closing';
   performanceStatsCollectionRequested = false;
   performanceStatsEnabled = false;
   performanceStatsPendingFirstReveal = false;
@@ -598,12 +610,17 @@ function hidePerformanceStatsOverlay() {
       if (!performanceStatsCollectionRequested && !performanceStatsOverlayVisible) {
         overlay.style.background = 'transparent';
       }
+      if (performanceStatsOverlayTransition === 'closing' &&
+          !performanceStatsCollectionRequested && !performanceStatsOverlayVisible) {
+        performanceStatsOverlayTransition = 'idle';
+      }
     });
   }
   setPerformanceStatsCollectionEnabled(false);
 }
 
 function togglePerformanceStatsOverlay() {
+  if (performanceStatsOverlayTransition !== 'idle') return;
   if (performanceStatsCollectionRequested) hidePerformanceStatsOverlay();
   else requestPerformanceStatsOverlay();
 }
