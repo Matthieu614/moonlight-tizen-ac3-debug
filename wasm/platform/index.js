@@ -10303,7 +10303,6 @@ function applyAmbientBackgroundPreset(preset, persist) {
 
   // If the preference changes while About is visible, replace only its
   // independent preview instance; the full-screen renderer remains untouched.
-  var aboutPreview = document.getElementById('systemInfoWebGLPreview');
   if (aboutPreviewRequested) {
     // The preference may finish loading after About was opened. Retry from the
     // requested view state, not from a data attribute that does not exist yet.
