@@ -481,7 +481,8 @@ public sealed partial class MainWindow : Window
                 return device with
                 {
                     IsDeveloperModeIpValid = isValid,
-                    StatusText = InstallerLocalization.T(isValid ? "Ready" : "Not available")
+                    StatusText = InstallerLocalization.T(isValid ? "Ready" : "Not available"),
+                    RelayLabel = InstallerLocalization.T("Using TV-Store relay")
                 };
             }).ToArray();
 
