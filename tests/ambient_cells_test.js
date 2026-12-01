@@ -7,6 +7,10 @@ const vm = require('vm');
 
 const source = fs.readFileSync(
   path.join(__dirname, '../wasm/platform/ambient_cells_vanta.js'), 'utf8');
+const indexSource = fs.readFileSync(
+  path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
+const htmlSource = fs.readFileSync(
+  path.join(__dirname, '../wasm/index.html'), 'utf8');
 const calls = {created: 0, destroyed: 0, disposed: 0, contextsLost: 0};
 let lastOptions = null;
 let themeAccent = '#36C98F';
@@ -81,4 +85,25 @@ assert.strictEqual(first.firstChild, null,
   'stopping Cells must remove its canvas from the container');
 
 assert.strictEqual(window.AmbientCellsVanta.start(null), false);
+
+assert.match(indexSource, /'cells': 'cells-active'/,
+  'Cells must be registered as an ambient preset');
+assert.match(indexSource, /cells:\s*\{\s*activate: activateAmbientCellsBackground,\s*deactivate: deactivateAmbientCellsBackground/,
+  'Cells must participate in the common renderer lifecycle');
+assert.match(indexSource, /ambientBackgroundPreset === 'cells'\) && !ambientWebGL2Supported/,
+  'Cells must be unavailable when the required WebGL 2.0 context is unsupported');
+assert.match(indexSource, /AmbientCellsVanta\.updateThemeColors\(\)/,
+  'Cells colors must follow the selected Moonlight theme');
+assert.match(htmlSource, /data-value="cells" data-i18n="Cells"/,
+  'Cells must appear in the translated ambient background selector');
+assert.match(htmlSource, /static\/vendor\/three-r134\.min\.js[\s\S]*?static\/vendor\/vanta-cells-0\.5\.24\.min\.js[\s\S]*?platform\/ambient_cells_vanta\.js/,
+  'Cells must reuse the existing local Three.js bundle and load its local Vanta effect');
+
+const locales = ['de-DE', 'en-US', 'es-ES', 'fr-FR', 'it-IT', 'pt-BR', 'ru-RU'];
+for (const locale of locales) {
+  const dictionary = JSON.parse(fs.readFileSync(
+    path.join(__dirname, '../wasm/static/locales/' + locale + '.json'), 'utf8'));
+  assert.ok(dictionary.Cells, locale + ' must translate the Cells selector label');
+}
+
 console.log('Cells ambient background tests passed.');
