@@ -6,6 +6,9 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 ## v1.3.5
 
 ### Changed
+- **Pipelines ambient background visibility:** Increased pipe thickness, movement speed and opacity, and adjusted the theme-derived palette for stronger contrast against the dark background while retaining automatic theme adaptation.
+
+### Changed
 - **Moonlight Common C SDP parser const-correctness:** Applied the compatible upstream pointer-qualification fix to the unsigned SDP attribute parser while preserving the fork's stricter line-oriented integer parser.
 
 ### Fixed
