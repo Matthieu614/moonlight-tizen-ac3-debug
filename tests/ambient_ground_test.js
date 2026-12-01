@@ -8,6 +8,7 @@ const vm = require('vm');
 const source = fs.readFileSync(path.join(__dirname, '../wasm/platform/ambient_ground_vanta.js'), 'utf8');
 const calls = {created: 0, destroyed: 0, disposed: 0, contextsLost: 0};
 let lastOptions = null;
+let themeAccent = '#36C98F';
 
 function createContainer() {
   const canvas = {className: ''};
@@ -31,7 +32,7 @@ const window = {
   getComputedStyle() {
     return {getPropertyValue(name) {
       assert.strictEqual(name, '--theme-accent');
-      return '#36C98F';
+      return themeAccent;
     }};
   },
   VANTA: {
@@ -60,6 +61,11 @@ assert.strictEqual(lastOptions.touchControls, false);
 assert.strictEqual(lastOptions.gyroControls, false);
 assert.strictEqual(lastOptions.color, 0x36C98F);
 assert.strictEqual(lastOptions.backgroundAlpha, 0);
+
+themeAccent = '#FF8C00';
+window.AmbientGroundVanta.updateThemeColor();
+assert.strictEqual(lastOptions.updated.color, 0xFF8C00,
+  'the active effect must follow the currently selected theme accent');
 
 assert.strictEqual(window.AmbientGroundVanta.start(first), true);
 assert.strictEqual(calls.created, 1, 'starting the active container must not create a second renderer');
