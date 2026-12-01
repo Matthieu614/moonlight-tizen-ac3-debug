@@ -113,8 +113,12 @@ assert.match(indexSource, /'cells': 'cells-active'/,
   'Cells must be registered as an ambient preset');
 assert.match(indexSource, /cells:\s*\{\s*activate: activateAmbientCellsBackground,\s*deactivate: deactivateAmbientCellsBackground/,
   'Cells must participate in the common renderer lifecycle');
-assert.match(indexSource, /ambientBackgroundPreset === 'cells'\) && ambientWebGL2SupportChecked && !ambientWebGL2Supported/,
-  'Cells must be unavailable when the required WebGL 2.0 context is unsupported');
+assert.match(indexSource,
+  /const AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS = \['pipelines', 'ground', 'cells'\]/,
+  'Cells must be classified as requiring WebGL 2.0');
+assert.match(indexSource,
+  /AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS\.indexOf\(ambientBackgroundPreset\) !== -1 &&\s*ambientWebGL2SupportChecked && !ambientWebGL2Supported/,
+  'a selected WebGL-only preset, including Cells, must be rejected when WebGL 2.0 is unsupported');
 assert.match(indexSource, /AmbientCellsVanta\.updateThemeColors\(\)/,
   'Cells colors must follow the selected Moonlight theme');
 assert.match(htmlSource, /data-value="cells" data-i18n="Cells"/,
