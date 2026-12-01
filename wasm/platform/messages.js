@@ -483,6 +483,11 @@ function revealPerformanceStatsOverlayWhenReady() {
   if (!performanceStatsPendingFirstReveal || performanceStatsStreamTerminated ||
       !performanceStatsInitialSnapshotReady) return;
 
+  // WMP must not reveal the first overlay until the deferred AVOC setter has
+  // completed and its authoritative GameModeStatus event has arrived.
+  if (window._activeStreamingEngine === 'ESPLUSPLAYER' &&
+      !performanceStatsGameModeStatusReady) return;
+
   // A new stream explicitly marks its transition as pending before startup.
   // Do not infer completion from CSS display: the authoritative flag is set only
   // by the transition's afterHidden callback, once its fade-out has completed.
@@ -1116,6 +1121,11 @@ function handlePerformanceStatsSnapshotComplete(message, forceReveal) {
   // and wait for the first payload instead of discarding the initial snapshot.
   performanceStatsSnapshotComplete = true;
   if (!performanceStatsPendingFirstReveal || performanceStatsFirstRevealCompleted) return;
+
+  // The initial WMP snapshot may arrive before the deferred AVOC setter.
+  // Keep it pending until the native status event confirms the setter result.
+  if (window._activeStreamingEngine === 'ESPLUSPLAYER' &&
+      !performanceStatsGameModeStatusReady) return;
 
   var snapshot = performanceStatsPendingSnapshot;
   if (!snapshot && forceReveal) snapshot = {};
@@ -2652,11 +2662,12 @@ function handleMessage(msg) {
     if (performanceStatsGameModeStatusReady) return;
     window._confirmedGameMode = msg.replace('GameModeStatus: ', '').trim() === '1';
     performanceStatsGameModeStatusReady = true;
-    if (performanceStatsPresentationInitialized) {
-      setPerformanceStatsPill('game', window._confirmedGameMode);
-    }
+    // The first WMP reveal is held until this event, so the pill can be
+    // initialized from the confirmed setter result before the layout is frozen.
+    setPerformanceStatsPill('game', window._confirmedGameMode);
     if (performanceStatsSnapshotComplete && performanceStatsPendingFirstReveal) {
-      handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
+      handlePerformanceStatsSnapshotComplete(
+        'StatsSnapshotMsg: 1', performanceStatsFirstRevealForced);
     }
   } else if (msg.indexOf('SlowOpusDecoderStatus: ') === 0) {
     if (performanceStatsSlowOpusStatusReady) return;
