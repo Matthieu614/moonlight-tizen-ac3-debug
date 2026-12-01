@@ -367,7 +367,6 @@ var performanceStatsSessionInfoText = null;
 var performanceStatsFirstRevealAt = 0;
 var performanceStatsRevealTimer = null;
 var performanceStatsFirstRevealTimeout = null;
-var performanceStatsFirstRevealRequestTimer = null;
 var performanceStatsFirstRevealRequestReady = false;
 var performanceStatsFirstRevealForced = false;
 var performanceStatsOverlayElements = null;
@@ -436,10 +435,6 @@ function resetPerformanceStatsGraph() {
   performanceStatsFirstRevealAt = 0;
   performanceStatsFirstRevealForced = false;
   performanceStatsFirstRevealRequestReady = false;
-  if (performanceStatsFirstRevealRequestTimer !== null) {
-    window.clearTimeout(performanceStatsFirstRevealRequestTimer);
-    performanceStatsFirstRevealRequestTimer = null;
-  }
   if (performanceStatsFirstRevealTimeout !== null) {
     window.clearTimeout(performanceStatsFirstRevealTimeout);
     performanceStatsFirstRevealTimeout = null;
@@ -584,6 +579,9 @@ function togglePerformanceStatsOverlay() {
 // Called only after the startup transition has completely disappeared.
 function onPerformanceStatsStreamTransitionHidden() {
   if (performanceStatsInitialPreference === true) requestPerformanceStatsOverlay();
+  if (performanceStatsCollectionRequested && performanceStatsInitialSnapshotReady) {
+    revealPerformanceStatsOverlayWhenReady();
+  }
 }
 
 function schedulePerformanceStatsFirstRevealTimeout() {
@@ -651,10 +649,6 @@ function cancelPendingPerformanceStatsFirstReveal() {
   if (performanceStatsFirstRevealTimeout !== null) {
     window.clearTimeout(performanceStatsFirstRevealTimeout);
     performanceStatsFirstRevealTimeout = null;
-  }
-  if (performanceStatsFirstRevealRequestTimer !== null) {
-    window.clearTimeout(performanceStatsFirstRevealRequestTimer);
-    performanceStatsFirstRevealRequestTimer = null;
   }
   performanceStatsFirstRevealRequestReady = false;
   performanceStatsFirstRevealForced = false;
