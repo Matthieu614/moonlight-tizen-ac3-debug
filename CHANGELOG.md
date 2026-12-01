@@ -5,6 +5,9 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 
 ## v1.3.5
 
+### Fixed
+- **Ambient background in About system information:** Render the selected ambient background across the system-information panel using automatic WebGL renderer discovery, so newly added presets following the shared renderer naming/API convention appear there without preset-specific preview code.
+
 ### Changed
 - **Pipelines ambient background visibility:** Increased pipe thickness, movement speed and opacity, and adjusted the theme-derived palette for stronger contrast against the dark background while retaining automatic theme adaptation.
 
