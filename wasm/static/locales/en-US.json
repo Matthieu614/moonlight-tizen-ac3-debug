@@ -705,5 +705,6 @@
     "WebGL 2.0 compatible:": "WebGL 2.0 compatible:",
     "A stream is already active or starting. Close it before launching another app.": "A stream is already active or starting. Close it before launching another app.",
     "Close the current dialog before launching another app.": "Close the current dialog before launching another app.",
+    "Cells": "Cells",
     "Ground": "Ground"
 }
