@@ -7,6 +7,7 @@
  * a one-shot playback-queue catch-up seek when the configured threshold is exceeded.
  */
 #include <pthread.h>
+#include <errno.h>
 #include <stdint.h>
 #include <limits.h>
 #include <stdio.h>
@@ -20,6 +21,7 @@
 #endif
 
 #include "esplus_player.h"
+#include "frame_pacer.h"
 #include "Limelight.h"
 #include "esplus_stats.h"
 #include "mldiag.h"
@@ -190,6 +192,7 @@ static volatile int s_catchup_completion_handled;
 static uint64_t s_catchup_started_ms;
 static int s_catchup_hits;
 static uint64_t s_stream_clock_origin_ns;
+static volatile int s_frame_pacing_enabled;
 static uint64_t s_fps_t0;
 static uint32_t s_fps_sub0;
 
@@ -380,6 +383,34 @@ uint64_t esplus_stream_clock_pts_ns(void)
     if (!origin) return 0;
     now = esplus_mono_ns();
     return now >= origin ? now - origin : 0;
+}
+
+void esplus_set_frame_pacing_enabled(int enabled)
+{
+    __atomic_store_n(&s_frame_pacing_enabled, enabled != 0, __ATOMIC_RELEASE);
+}
+
+int esplus_frame_pacing_enabled(void)
+{
+    return __atomic_load_n(&s_frame_pacing_enabled, __ATOMIC_ACQUIRE);
+}
+
+void esplus_frame_pace(uint64_t pts_ns)
+{
+    if (!esplus_frame_pacing_enabled()) return;
+
+    for (;;) {
+        uint64_t elapsed_ns = esplus_stream_clock_pts_ns();
+        uint64_t wait_ns = wmp_frame_pacer_wait_ns(1, pts_ns, elapsed_ns);
+        struct timespec delay;
+
+        if (!wait_ns) return;
+        delay.tv_sec = (time_t)(wait_ns / 1000000000ull);
+        delay.tv_nsec = (long)(wait_ns % 1000000000ull);
+        while (nanosleep(&delay, &delay) != 0) {
+            if (errno != EINTR) return;
+        }
+    }
 }
 
 uint64_t esplus_mono_ms(void)
