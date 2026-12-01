@@ -53,7 +53,7 @@ assert.ok(loader, 'ambient preference loader must exist');
 assert.doesNotMatch(loader[1], /probeWebGLContext|createElement\(['"]canvas['"]\)/,
   'preference loading must not create a canvas or WebGL context');
 
-const ambientMenu = html.match(/<ul class="ambientBackgroundMenu[\\s\\S]*?<\\/ul>/);
+const ambientMenu = html.match(/<ul class="ambientBackgroundMenu[\s\S]*?<\/ul>/);
 assert.ok(ambientMenu, 'ambient background menu must exist');
 for (const preset of ['pipelines', 'ground', 'cells']) {
   assert.match(ambientMenu[0],
@@ -66,7 +66,7 @@ for (const preset of ['waves', 'bubbles', 'symbols']) {
     preset + ' must remain available because it has an HTML/CSS or SVG fallback');
 }
 assert.match(support[0],
-  /pipelinesOption\\.style\\.display = ambientWebGL2Supported \\? '' : 'none'[\\s\\S]*?groundOption\\.style\\.display = ambientWebGL2Supported \\? '' : 'none'[\\s\\S]*?cellsOption\\.style\\.display = ambientWebGL2Supported \\? '' : 'none'/,
+  /AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS\.forEach\(function\(preset\)\s*\{[\s\S]*?option\.style\.display = ambientWebGL2Supported \? '' : 'none'/,
   'WebGL2-only presets must be shown only when WebGL2 is supported');
 
 const cellsVisibility = styles.match(/#main-ui-layer\[data-ambient-background="cells"\]\.cells-active\.ambient-trails-ready \.cells-background \{([\s\S]*?)\n\}/);
