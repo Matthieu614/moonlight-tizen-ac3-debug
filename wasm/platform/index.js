@@ -8460,16 +8460,8 @@ function getStreamMenuOptions() {
         id: 'streamMenuToggleStats',
         text: t(isPerformanceStatsOverlayVisible() ? 'Hide performance stats' : 'Show performance stats'),
         action: function() {
-          if (window._activeStreamingEngine === 'ESPLUSPLAYER') {
-            if (window.ESPlusPlayerTransport &&
-                typeof window.ESPlusPlayerTransport.toggleStats === 'function') {
-              window.ESPlusPlayerTransport.toggleStats().catch(function(error) {
-                console.warn('[stream menu] Could not toggle native performance statistics:', error);
-              });
-            }
-          } else {
-            Module.toggleStats();
-          }
+          // The menu and keyboard shortcut share JavaScript's single request path.
+          togglePerformanceStatsOverlay();
         }
       }
     },
