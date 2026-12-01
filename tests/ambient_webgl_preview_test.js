@@ -10,6 +10,29 @@ const platform = fs.readFileSync(
   path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
 const styles = fs.readFileSync(
   path.join(__dirname, '../wasm/static/css/style.css'), 'utf8');
+const html = fs.readFileSync(
+  path.join(__dirname, '../wasm/index.html'), 'utf8');
+
+// Only backgrounds with real HTML/CSS fallbacks remain selectable without WebGL2.
+assert.match(platform,
+  /const AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS = \['pipelines', 'ground', 'cells'\]/,
+  'Pipelines, Ground and Cells must be classified as WebGL-only');
+assert.match(platform,
+  /AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS\.forEach\(function\(preset\)[\s\S]*?option\.style\.display = ambientWebGL2Supported \? '' : 'none'/,
+  'The menu must hide every WebGL-only preset when WebGL2 is unavailable');
+assert.match(platform,
+  /AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS\.indexOf\(ambientBackgroundPreset\) !== -1/,
+  'A saved WebGL-only preset must be replaced when WebGL2 is unavailable');
+for (const preset of ['waves', 'bubbles', 'symbols']) {
+  assert.match(html,
+    new RegExp('class="mdl-menu__item" data-value="' + preset + '"(?![^>]*style="[^"]*display:\\s*none)'),
+    preset + ' must remain visible in the menu without WebGL2');
+}
+for (const preset of ['pipelines', 'ground', 'cells']) {
+  assert.match(html,
+    new RegExp('class="mdl-menu__item" data-value="' + preset + '"[^>]*style="display:\\s*none;"'),
+    preset + ' must start hidden until WebGL2 capability is confirmed');
+}
 
 assert.match(pipelines,
   /getContext\('webgl2',\s*\{[^}]*alpha:\s*true[^}]*\}\)/,
