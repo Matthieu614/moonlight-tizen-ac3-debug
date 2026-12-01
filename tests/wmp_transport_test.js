@@ -65,10 +65,14 @@ assert.ok(videoReadyFunction.includes('esplus_video_ready()') &&
   videoReadyFunction.includes('g_video_ready_latched') &&
   !videoReadyFunction.includes('ml_avoc_set_cloud_game_mode_with_retry'),
   'VideoReady polling must schedule deferred activation without performing AVOC I/O or repeatedly querying ESPlus');
+const engineStopFunction = engineApi.slice(
+  engineApi.indexOf('void ml_engine_stop(void)'),
+  engineApi.indexOf('/* Copy for the session lifetime')
+);
 assert.ok(engineApi.indexOf('ml_avoc_cloud_game_mode_session_begin(game_mode)') <
   engineApi.indexOf('LiStartConnectionEx') &&
-  engineApi.indexOf('LiStopConnection();') <
-    engineApi.indexOf('ml_avoc_cloud_game_mode_session_end()'),
+  engineStopFunction.indexOf('LiStopConnection();') <
+    engineStopFunction.indexOf('ml_avoc_cloud_game_mode_session_end()'),
   'AVOC session state must bracket native connection startup and player teardown');
 assert.ok(!engineApi.includes('g_avoc_cloud_game_mode_request_sent') &&
   !engineApi.includes('g_avoc_cloud_game_mode_requested'),
