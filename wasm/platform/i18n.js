@@ -364,7 +364,12 @@
     getPreference: () => state.localePreference,
     getLocale: () => state.effectiveLocale,
     getSupportedLocales: () => SUPPORTED_LOCALES.slice(),
-    onRefresh: (cb) => { state.refreshCallbacks.push(cb); },
+    // Callers may enter Settings repeatedly; keep one registration per callback.
+    onRefresh: (cb) => {
+      if (typeof cb === 'function' && state.refreshCallbacks.indexOf(cb) === -1) {
+        state.refreshCallbacks.push(cb);
+      }
+    },
   };
 
   global.t = t;

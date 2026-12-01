@@ -3,9 +3,29 @@
 All notable changes to the independently maintained fidoboy Moonlight Tizen fork are recorded here.
 
 
-## v1.3.3
+## v1.3.4
+
+### Added
+- **Native stream Game Mode in WMP:** Added support for the TV's native Game Mode during streaming. Controlled tests on a real TV confirmed a clear reduction in frame queue depth when enabled, resulting in faster control response.
+- **WebGL ambient background animations:** Added a WebGL rendering path for ambient background animations on compatible devices, improving performance while reducing CPU and memory usage.
+- **Host-client latency graph:** Added a graph to the performance statistics overlay that displays host-to-client latency measurements over time when the host provides this data, as supported by recent Vibeshine nightly builds.
 
 ### Changed
+- **Navigation workload offloading:** Moved selected application navigation tasks to separate threads to keep interface interactions more responsive and fluid.
+- **Application startup and app-list responsiveness:** Deferred non-essential synchronous device queries until the startup presentation completes, skipped unnecessary initialization during direct Smart Hub launches, and decoupled app-list rendering from background artwork and Smart Hub Preview processing.
+- **Default streaming optimizations:** Enabled automatic bitrate optimization and host-side game settings optimization by default for new installations and preferences without a saved value. Existing user choices are preserved, so users who have manually disabled either option keep it disabled.
+- **Installer TV discovery retry:** When the installer's initial REST API scan on port 8001 finds no TVs, the manual retry also checks the direct SDB port 26101, allowing TVs with Developer Mode enabled to be discovered even when the REST API is unavailable.
+- **Installer refinements:** Improved device detection and made minor visual adjustments to the installer interface.
+
+### Fixed
+- **Performance statistics overlay lifecycle:** Improved on-demand statistics collection and overlay presentation across both streaming engines. Unified menu and keyboard activation, prevented unnecessary background collection, and serialized opening and closing transitions to avoid inconsistent intermediate states.
+- **Settings dropdown initial selection:** Fixed dropdown controls in Settings not initially displaying the currently selected option.
+- **Smart Hub quick stream startup:** Improved the robustness of stream launches from Samsung Smart Hub app cards, handling edge cases where a launch is triggered while the Moonlight interface is already open or another stream is already in progress.
+- **Native WMP control-channel lifecycle:** Hardened control-input forwarding so it uses only an already-established communication channel and never attempts to reconnect or start the native WMP service when that channel is unavailable. This prevents control messages from interfering with WMP service startup or shutdown.
+
+## v1.3.3
+
+### Added
 - **Linux AppImage distribution:** Packaged the installer as a self-contained AppImage with its desktop entry and application icon. On GNOME, the AppImage registers a local launcher and icon so the running window is correctly associated with its dock entry.
 - **macOS distribution:** Replaced ZIP archives with DMG disk images for Intel and Apple Silicon. Each image contains the application bundle with its icon and an Applications shortcut for drag-and-drop installation.
 

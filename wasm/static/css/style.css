@@ -192,6 +192,19 @@ body[data-color-theme="black-orange"] #background-layer {
     pointer-events: none;
     background: #000;
 }
+
+/* Promote only the short-lived stream transition surface. The class is added
+   immediately before reveal and removed after the layer has become display:none. */
+#stream-transition-layer.stream-transition-compositing #stream-transition-frame {
+    will-change: transform, opacity;
+    transform: translate3d(0, 0, 0);
+}
+#stream-transition-layer.stream-transition-compositing #loadingSpinner {
+    will-change: opacity;
+}
+#stream-transition-layer.stream-transition-compositing .loading-spinner-bar::after {
+    will-change: opacity;
+}
 #stream-diagnostics-layer {
     display: none;
     z-index: 30;
@@ -1865,7 +1878,8 @@ body[data-color-theme="black-orange"] #background-layer {
     top: 10px;
     left: 10px;
     width: max-content;
-    max-width: none;
+    max-width: calc(100vw - 20px);
+    box-sizing: border-box;
     padding: 20px;
     border-radius: 8px;
     font-size: 16px;
@@ -1875,17 +1889,15 @@ body[data-color-theme="black-orange"] #background-layer {
 }
 
 #performance-stats .performance-stats-pills {
-    /* Give the pill row an explicit max-content width. As a block-level flex
-       item, its full width participates in the overlay's intrinsic sizing, so
-       the panel expands around the row instead of letting it invade the padding. */
+    /* The overlay width is fixed for the session; indicators wrap inside it. */
     display: flex;
     flex: 0 0 auto;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: flex-start;
     margin: 0 0 7px;
     width: max-content;
-    max-width: none;
+    max-width: 100%;
 }
 #performance-stats .performance-stats-pill {
     display: inline-block;
@@ -1955,17 +1967,23 @@ body[data-color-theme="black-orange"] #background-layer {
 
 #performance-stats .performance-stats-label {
     color: #aaaaaa;
-    flex: 0 0 auto;
-    margin-right: 2ch;
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-right: 1ch;
     text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 #performance-stats .performance-stats-value {
-    flex: 1 1 auto;
+    flex: 1 1 0;
     min-width: 0;
+    max-width: none;
     text-align: right;
-    white-space: normal;
-    overflow-wrap: break-word;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 #performance-stats .performance-stats-audio-fec--normal .performance-stats-value { color: #fff; }
@@ -1973,6 +1991,10 @@ body[data-color-theme="black-orange"] #background-layer {
 #performance-stats .performance-stats-audio-fec--critical .performance-stats-value { color: #ff4d4f; }
 
 #performance-stats .performance-stats-message {
+    max-width: 100%;
+    overflow: hidden;
+    word-wrap: break-word;
+    overflow-wrap: break-word;
     white-space: pre-wrap;
 }
 
@@ -1982,6 +2004,54 @@ body[data-color-theme="black-orange"] #background-layer {
     width: 100%;
     height: 160px;
     margin-top: 16px;
+}
+#performance-stats-capture-graph {
+    display: block;
+    width: 100%;
+    height: 80px;
+    margin-top: 16px;
+    border: 1px solid rgba(53, 200, 121, 0.20);
+    box-sizing: border-box;
+}
+
+/* Keep canvas intrinsic dimensions from affecting the fixed overlay width. */
+#performance-stats-graph,
+#performance-stats-host-graph,
+#performance-stats-capture-graph,
+#performance-stats-capture-waiting {
+    width: 0;
+    min-width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+.performance-stats-capture-waiting {
+    display: none;
+    width: 100%;
+    height: 80px;
+    margin-top: 16px;
+    align-items: center;
+    justify-content: center;
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 12px;
+    text-align: center;
+}
+.performance-stats-capture-spinner {
+    display: inline-block;
+    flex: 0 0 16px;
+    margin-right: 10px;
+    width: 16px;
+    height: 16px;
+    border: 2px solid rgba(255, 255, 255, 0.28);
+    border-top-color: #35c879;
+    border-radius: 50%;
+    box-sizing: border-box;
+    animation: performance-stats-capture-spin 0.8s linear infinite;
+}
+@-webkit-keyframes performance-stats-capture-spin {
+    to { -webkit-transform: rotate(360deg); }
+}
+@keyframes performance-stats-capture-spin {
+    to { transform: rotate(360deg); }
 }
 
 /* Match the transition encryption indicator, positioned below the final stats graph. */
@@ -2314,17 +2384,72 @@ body[data-color-theme="black-orange"] #background-layer {
     cursor: pointer;
 }
 #systemInfoBtn {
+    position: relative;
+    overflow: hidden;
+}
+#systemInfoText {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    line-height: 1.45;
+    box-sizing: border-box;
+}
+#systemInfoText > span {
+    display: block;
+}
+#systemInfoWebGLPreview {
+    position: absolute;
+    z-index: 0;
+    top: -15px;
+    right: -12px;
+    bottom: -12px;
+    left: -12px;
+    display: block;
+    margin: 0;
+    overflow: hidden;
+    border-radius: inherit;
+    background: transparent;
+    pointer-events: none;
+}
+
+/* Waves occupy the same lower-quarter band as on the main screen. The
+   negative horizontal offsets cancel the information button's 12px padding
+   so the animation reaches both side edges. */
+#systemInfoWebGLPreview[data-preview-preset="waves"] {
+    top: auto;
+    right: -12px;
+    bottom: 0;
+    left: -12px;
+    height: 25%;
+}
+#systemInfoWebGLPreview .ambient-wave-webgl {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+#systemInfoBtn {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
     color: var(--theme-text-primary);
     background-color: var(--theme-surface);
     width: 100%;
-    height: 100%;
-    padding: 15px 50px 20px 50px;
+    height: auto;
+    min-height: 0;
+    padding: 40px 50px;
     border-radius: 8px;
     font-size: 1.45rem;
     letter-spacing: 0.5px;
     cursor: pointer;
     text-align: left;
-    white-space: pre-line;
     box-sizing: border-box;
 }
 .unsupported-resolution[disabled] {
@@ -2353,7 +2478,8 @@ body[data-color-theme="black-orange"] #background-layer {
     text-align: left;
 }
 .mdl-menu__item.hovered, .mdl-menu__item:hover, .mdl-menu__item:focus {
-    background-color: var(--theme-surface-hover);
+    color: var(--theme-background-dark);
+    background-color: var(--theme-accent);
 }
 .videoResolutionMenu, .videoFramerateMenu, .videoBitrateMenu, .performanceStatsOpacityMenu,
 .languageMenu, .audioBackendMenu, .audioConfigMenu, .dolbyChannelLayoutMenu, .dolbyDecodingModeMenu, .audioJitterMenu,
@@ -2829,11 +2955,32 @@ body[data-color-theme="black-orange"] #background-layer {
     z-index: 0;
     opacity: 0;
     transition: opacity 700ms ease-in-out;
-    -webkit-transform: translateZ(0);
-    transform: translateZ(0);
+    -webkit-transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0);
+}
+#main-ui-layer[data-ambient-background="waves"].waves-active .ambient-wave-wrapper {
+    will-change: transform, opacity;
+}
+#main-ui-layer[data-ambient-background="waves"].waves-active .ambient-wave-wrapper.ambient-wave-webgl-active #ambient-wave-svg {
+    visibility: hidden;
+}
+.ambient-wave-wrapper.ambient-wave-webgl-active #ambient-wave-svg path {
+    animation-play-state: paused;
+}
+.ambient-wave-webgl {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+#ambient-wave-svg {
+    will-change: transform;
 }
 #main-ui-layer[data-ambient-background="waves"].waves-active.ambient-trails-ready .ambient-wave-wrapper {
-    opacity: 0.25;
+    opacity: 0.35;
 }
 #main-content.settings-view-active > .ambient-wave-wrapper {
     display: none !important;
@@ -2855,10 +3002,11 @@ body[data-color-theme="black-orange"] #background-layer {
     z-index: 0;
     opacity: 0;
     transition: opacity 700ms ease-in-out;
-    -webkit-transform: translateZ(0);
-    transform: translateZ(0);
+    -webkit-transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0);
 }
 #main-ui-layer[data-ambient-background="bubbles"].bubbles-active .bubbles-background {
+    will-change: transform, opacity;
     display: block;
 }
 #main-ui-layer[data-ambient-background="bubbles"].bubbles-active.ambient-trails-ready .bubbles-background {
@@ -2886,10 +3034,11 @@ body[data-color-theme="black-orange"] #background-layer {
     z-index: 0;
     opacity: 0;
     transition: opacity 700ms ease-in-out;
-    -webkit-transform: translateZ(0);
-    transform: translateZ(0);
+    -webkit-transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0);
 }
 #main-ui-layer[data-ambient-background="symbols"].symbols-active .symbols-background {
+    will-change: transform, opacity;
     display: block;
 }
 #main-ui-layer[data-ambient-background="symbols"].symbols-active.ambient-trails-ready .symbols-background {
@@ -2917,11 +3066,12 @@ body[data-color-theme="black-orange"] #background-layer {
     -webkit-font-smoothing: antialiased;
     font-size: var(--symbol-size);
     opacity: 0;
+    -webkit-transform: translate3d(-50%, -50%, 0) scale(0.12);
     transform: translate3d(-50%, -50%, 0) scale(0.12);
     animation: none;
-    will-change: transform, opacity;
 }
 #ambient-symbols.ambient-symbols-active .ambient-symbol-animating {
+    will-change: transform, opacity;
     animation: ambient-symbol-bloom var(--symbol-duration) ease-in-out var(--symbol-delay, 0s) both;
 }
 @keyframes ambient-symbol-bloom {
@@ -2964,9 +3114,9 @@ body[data-color-theme="black-orange"] #background-layer {
     transform: translate3d(0, 0, 0) rotate(var(--gamepad-rotation));
     animation: ambient-gamepad-rise var(--gamepad-duration) linear var(--gamepad-delay) infinite;
     animation-play-state: paused;
-    will-change: transform, opacity;
 }
 #ambient-bubbles.ambient-gamepads-active .ambient-gamepad {
+    will-change: transform, opacity;
     animation-play-state: running;
 }
 @keyframes ambient-gamepad-rise {
@@ -3079,6 +3229,16 @@ body[data-color-theme="black-orange"] #background-layer {
     z-index: 1;
 }
 
+/* The launch canvas and SVG are promoted only for the visible startup splash. */
+#html-launch-splash.is-active #html-launch-splash-stars {
+    will-change: transform;
+    transform: translate3d(0, 0, 0);
+}
+#html-launch-splash.is-active #html-launch-splash-logo,
+#html-launch-splash.is-active #html-splash-logo-group {
+    will-change: transform, opacity;
+}
+
 
 /* Show the negotiated HDR marker with a static diagonal rainbow gradient. */
 #performance-stats .performance-stats-hdr-rainbow {
@@ -3125,4 +3285,16 @@ body[data-color-theme="black-orange"] #background-layer {
 }
 #performance-stats .performance-stats-audio-hq--confirmed {
     color: #35c879;
+}
+
+
+/* Samsung PMS memory-limit notification. */
+#snackbar.is-memory-warning .mdl-snackbar__text {
+    color: #ffbf47;
+}
+#snackbar.is-memory-warning .mdl-snackbar__text::before {
+    content: "⏰";
+    display: inline-block;
+    margin-right: 0.65em;
+    color: #ffbf47;
 }

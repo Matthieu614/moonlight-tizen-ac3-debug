@@ -13,30 +13,117 @@ const manifest = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/tizen-
 const hostProtocol = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/HostProtocol.cs'), 'utf8');
 const engineAvoc = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/engine_avoc.c'), 'utf8');
 const engineApi = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/engine_api.c'), 'utf8');
+const messagesJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/messages.js'), 'utf8');
 const supervisor = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/WmpSupervisor.cs'), 'utf8');
 const avocInvestigation = fs.readFileSync(path.join(__dirname, '../wmp/AVOC-TIZEN60-INVESTIGATION.md'), 'utf8');
-assert.ok(/typedef int \(\*avoc_set_game_mode_fn\)\(int save_type, int on\)/.test(engineAvoc) && engineAvoc.includes('s_set_game_mode(save_type, on)'),
-  'AVOC setter must use the confirmed two-argument C ABI');
-assert.ok(/typedef int \(\*avoc_get_game_mode_fn\)\(int save_type, int \*mode\)/.test(engineAvoc) &&
-  engineAvoc.includes('s_get_game_mode(1, &observed_mode)'),
-  'trace-only AVOC getter must use the confirmed two-argument C ABI');
-assert.ok(avocInvestigation.includes('typedef int (*avoc_set_game_mode_fn)(int save_type, int mode);'),
-  'AVOC investigation must document the setter as a two-argument C ABI');
-assert.ok(avocInvestigation.includes('typedef int (*avoc_get_game_mode_fn)(int save_type, int *mode);'),
-  'AVOC investigation must document the getter as a two-argument C ABI');
+assert.ok(/typedef int \(\*avoc_set_cloud_game_mode_fn\)\(int onoff\)/.test(engineAvoc) &&
+  engineAvoc.includes('s_set_cloud_game_mode(enabled)') &&
+  engineAvoc.includes('ml_avoc_set_cloud_game_mode_with_retry(int on, int max_retries)'),
+  'Cloud Game Mode setter must use the confirmed one-argument C ABI and retry wrapper');
+assert.ok(/typedef int \(\*avoc_get_cloud_game_mode_fn\)\(int \*onoff\)/.test(engineAvoc) &&
+  engineAvoc.includes('s_get_cloud_game_mode(&observed_onoff)') &&
+  engineAvoc.includes('phase=%s avoc_get_cloud_game_mode() rc=%d onoff=%d'),
+  'trace-only Cloud Game Mode getter must log its return code and observed state');
+assert.ok(!engineAvoc.includes('avoc_get_low_input_lag_status') &&
+  !engineAvoc.includes('s_get_low_input_lag_status'),
+  'the unhelpful AVE Low Input Lag getter must not be resolved or called');
+assert.ok(engineApi.includes('ESPlus pipeline: game_mode=%d depth_ms=%d avg_decode_us=%u avg_render_us=%u') &&
+  engineApi.includes('ml_avoc_cloud_game_mode_status()') &&
+  engineApi.includes('out->average_decode_us') &&
+  engineApi.includes('out->average_render_us') &&
+  engineApi.includes('__atomic_load_n(&esplus_stats.depth_ms'),
+  'Debug traces must compare ESPlus decode/render averages and queue depth against confirmed Cloud Game Mode state');
+assert.ok(engineAvoc.includes('log_avoc_state(phase)') &&
+  engineAvoc.includes('attempt %d/%d returned rc=%d') &&
+  engineAvoc.includes('avoc_set_cloud_game_mode_locked(1, CGM_SET_MAX_RETRIES)'),
+  'AVOC traces must retain setter retries and the deferred worker must use the shared locked setter');
+assert.ok(engineAvoc.includes('sleep(1)') &&
+  engineAvoc.indexOf('sleep(1)') < engineAvoc.indexOf('log_avoc_state("START/ENABLE")'),
+  'deferred AVOC diagnostics must retain the one-second post-setter delay');
+assert.ok(engineAvoc.includes('s_cgm_gen') &&
+  engineAvoc.includes('s_cgm_needs_off') &&
+  engineAvoc.includes('need_rollback') &&
+  engineAvoc.includes('avoc_set_cloud_game_mode_locked(0, CGM_SET_MAX_RETRIES)') &&
+  engineAvoc.includes('pthread_detach'),
+  'generation-checked activation and rollback must run in a detached worker serialized by s_lock');
 assert.ok(!avocInvestigation.includes('typedef int (*avoc_get_game_mode_fn)(int reserved, int save_type, int *mode);') &&
   !avocInvestigation.includes('typedef int (*avoc_set_game_mode_fn)(int save_type, int mode, int'),
   'AVOC investigation must not describe obsolete or three-argument prototypes');
-assert.ok(/ml_avoc_set_game_mode_with_retry\(1, 0, max_retries\)[\s\S]*ml_avoc_set_game_mode_with_retry\(0, 0, max_retries\)/.test(engineAvoc),
-  'native AVOC full-off must attempt source and global scopes independently');
-assert.ok(engineApi.includes('ml_avoc_force_game_mode_off(3)'),
-  'normal WMP teardown must use the AVOC full-off helper');
-assert.ok(supervisor.includes('AvocSetGameMode(saveType, 0)'),
-  'the independent supervisor must call AVOC with the confirmed two-argument ABI');
-assert.ok(supervisor.includes('ForceGameModeFullOff("WMP startup watchdog termination")'),
-  'the startup watchdog must restore AVOC before force-killing WMP');
-assert.ok(supervisor.includes('ForceGameModeFullOff("unexpected WMP process termination")'),
-  'unexpected WMP process death must trigger AVOC full-off in the supervisor');
+assert.ok(engineApi.includes('ml_avoc_cloud_game_mode_session_begin(game_mode)') &&
+  engineApi.includes('ml_avoc_cloud_game_mode_session_end()'),
+  'WMP must initialize and end AVOC session state around the native connection lifecycle');
+assert.ok(engineApi.includes('return ml_avoc_cloud_game_mode_status();'),
+  'the host-visible Cloud Game Mode status must reflect the deferred session worker result');
+assert.ok(hostProtocol.includes('_engine.GetCloudGameModeStatus()') &&
+  hostProtocol.includes('"GameModeStatus: "') &&
+  hostProtocol.includes('cloudGameModeStatus >= 0') &&
+  hostProtocol.indexOf('"displayVideo"') < hostProtocol.indexOf('"GameModeStatus: "') &&
+  hostProtocol.includes('int nativeVideoReady = _engine.VideoReady();'),
+  'WMP must keep polling after VideoReady and publish confirmed Game Mode status asynchronously without delaying video reveal');
+const videoReadyFunction = engineApi.slice(
+  engineApi.indexOf('int ml_engine_video_ready(void)'),
+  engineApi.indexOf('int ml_engine_get_encryption_status(void)')
+);
+assert.ok(videoReadyFunction.includes('esplus_video_ready()') &&
+  videoReadyFunction.includes('ml_avoc_cloud_game_mode_on_video_ready_tick()') &&
+  videoReadyFunction.includes('g_video_ready_latched') &&
+  !videoReadyFunction.includes('ml_avoc_set_cloud_game_mode_with_retry'),
+  'VideoReady polling must schedule deferred activation without performing AVOC I/O or repeatedly querying ESPlus');
+const engineStopFunction = engineApi.slice(
+  engineApi.indexOf('void ml_engine_stop(void)'),
+  engineApi.indexOf('/* Copy for the session lifetime')
+);
+assert.ok(engineApi.indexOf('ml_avoc_cloud_game_mode_session_begin(game_mode)') <
+  engineApi.indexOf('int err = LiStartConnectionEx') &&
+  engineStopFunction.indexOf('LiStopConnection();') <
+    engineStopFunction.indexOf('ml_avoc_cloud_game_mode_session_end()'),
+  'AVOC session state must bracket native connection startup and player teardown');
+assert.ok(!engineApi.includes('g_avoc_cloud_game_mode_request_sent') &&
+  !engineApi.includes('g_avoc_cloud_game_mode_requested'),
+  'the old one-shot AVOC request flags must be removed');
+assert.ok(messagesJs.includes("function requestPerformanceStatsOverlay()") &&
+  messagesJs.includes("function togglePerformanceStatsOverlay()") &&
+  messagesJs.includes("performanceStatsInitialPreference === true") &&
+  messagesJs.includes("performanceStatsFirstRevealTimeout = window.setTimeout") &&
+  !messagesJs.includes("}, 1500);") &&
+  messagesJs.includes("setPerformanceStatsPill('game', window._confirmedGameMode);"),
+  'JavaScript must own the two overlay request paths, enforce the three-second deadline, and keep Game Mode on the common indicator path');
+const inputCpp = fs.readFileSync(path.join(__dirname, '../wasm/input.cpp'), 'utf8');
+const wasmMain = fs.readFileSync(path.join(__dirname, '../wasm/main.cpp'), 'utf8');
+const streamUi = fs.readFileSync(path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
+const statMessageHandler = messagesJs.slice(
+  messagesJs.indexOf("} else if (msg.indexOf('StatMsg: ') === 0) {"),
+  messagesJs.indexOf("} else if (msg.indexOf('HostLatencyMsg: ') === 0) {")
+);
+const statsMenuAction = streamUi.slice(
+  streamUi.indexOf("id: 'streamMenuToggleStats'"),
+  streamUi.indexOf("id: 'streamMenuDisconnect'")
+);
+assert.ok(messagesJs.includes("msg === 'toggleStatsRequest'") &&
+  inputCpp.includes('PostToJs("toggleStatsRequest")') &&
+  statsMenuAction.includes('togglePerformanceStatsOverlay();') &&
+  !statsMenuAction.includes('Module.toggleStats()') &&
+  !statsMenuAction.includes('ESPlusPlayerTransport.toggleStats()') &&
+  wasmMain.includes('m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);') &&
+  wasmMain.includes('LiSetPerformanceStatsEnabled(false);') &&
+  !statMessageHandler.includes('schedulePerformanceStatsFirstRevealTimeout') &&
+  !statMessageHandler.includes('fadeInUiElement'),
+  'menu and keyboard requests must share JavaScript, EMSS must start idle, and StatMsg must never request or reveal the overlay');
+assert.ok(hostProtocol.includes('_statsEnabled = false;') &&
+  hostProtocol.includes('request.PerformanceStats != 0 ? "1" : "0"') &&
+  hostProtocol.includes('_engine.SetPerformanceStatsEnabled(0);') &&
+  !hostProtocol.includes('Event(appId, remotePort, "StatMsg: ", null);'),
+  'WMP must announce only the saved preference at startup and keep all statistics collection disabled until JavaScript requests it');
+assert.ok(!engineApi.includes('ml_avoc_force_game_mode_off') &&
+  !engineAvoc.includes('avoc_set_game_mode') &&
+  !engineAvoc.includes('avoc_get_game_mode'),
+  'the active native integration must no longer use conventional Game Mode APIs');
+assert.ok(supervisor.includes('AvocSetCloudGameMode(0)'),
+  'the independent supervisor must disable Cloud Game Mode using its one-argument ABI');
+assert.ok(supervisor.includes('ForceCloudGameModeOff("WMP startup watchdog termination")'),
+  'the startup watchdog must disable Cloud Game Mode before force-killing WMP');
+assert.ok(supervisor.includes('ForceCloudGameModeOff("unexpected WMP process termination")'),
+  'unexpected WMP process death must trigger Cloud Game Mode cleanup in the supervisor');
 assert.ok(supervisor.includes('cleanupThread.Join(2500)') && supervisor.includes('cleanup.Join(5000)'),
   'AVOC cleanup waits must be bounded so a stalled firmware call cannot block the WMP watchdog or supervisor exit');
 assert.ok(/case "get_logs":[\s\S]{0,220}SendNewNativeDiagnosticLogs\(appId, remotePort, id\)/.test(hostProtocol),
@@ -115,13 +202,6 @@ const remotePort = {
         {key: 'status', value: nativeResponse.status},
         {key: 'payload', value: JSON.stringify(nativeResponse.payload)}
       ]);
-      if (request.command === 'toggle_stats') {
-        messageListener([
-          {key: 'protocol', value: request.protocol},
-          {key: 'type', value: 'event'},
-          {key: 'event', value: 'StatMsg: '}
-        ]);
-      }
     });
   }
 };
@@ -263,6 +343,63 @@ vm.runInNewContext(source, {
     ['ping', 'get_status'],
     'preflight must verify readiness and status without sending playback/session commands');
 
+  // Input forwarding depends on the available service channel, not on
+  // stream-session state. The service is already running after preflight.
+  const launchesBeforePreSessionInput = launchedAppIds.length;
+  const inputMessagesBeforePreSessionInput = pendingMessages.length;
+  assert.strictEqual(await window.ESPlusPlayerTransport.sendMouseMove(5, 5), true);
+  assert.strictEqual(await window.ESPlusPlayerTransport.sendKey(65, 3, 0), true);
+  assert.strictEqual(launchedAppIds.length, launchesBeforePreSessionInput,
+    'sending controls before stream acceptance must not make a lifecycle decision or launch processes');
+  assert.deepStrictEqual(pendingMessages.slice(inputMessagesBeforePreSessionInput).map(message => message.command),
+    ['mouse_move', 'input_key'],
+    'controls must be forwarded whenever the service channel is available, regardless of session state');
+
+  const killedBeforeFirstStream = killedServiceContexts.length;
+  const start = await window.ESPlusPlayerTransport.startStream({
+    host: '192.168.0.10',
+    w: 1920,
+    h: 1080,
+    fps: 60,
+    bitrate: 20000,
+    rikey: '00112233445566778899aabbccddeeff',
+    rikeyid: 1234,
+    appVer: '1.0',
+    gfeVer: '3.0',
+    rtspUrl: 'rtsp://host/session',
+    codecMode: 1,
+    audioEnabled: false,
+    disableWarnings: true,
+    mouseEmulation: true,
+    mouseEmulationStick: 'right',
+    selectHoldStreamMenu: true,
+    audioConfig: '51Surround',
+    opticalOutputEnabled: true,
+    videoCodec: 'H264',
+    hdr: false,
+    fullRange: false
+  });
+  assert.strictEqual(start.payload.accepted, true);
+  assert.strictEqual(killedServiceContexts.length, killedBeforeFirstStream,
+    'start_session must reuse the WMP service prepared before host negotiation, without restarting its process');
+  const startMessage = pendingMessages[pendingMessages.length - 1];
+  assert.strictEqual(startMessage.command, 'start_session');
+  assert.strictEqual(startMessage.arg_host, '192.168.0.10');
+  assert.strictEqual(startMessage.arg_rikey, '00112233445566778899aabbccddeeff');
+  assert.strictEqual(startMessage.arg_videoCodec, 'H264');
+  assert.strictEqual(startMessage.arg_audioEnabled, 'false');
+  assert.strictEqual(startMessage.arg_disableWarnings, 'true',
+    'the native service must receive the saved connection-warning preference');
+  assert.strictEqual(startMessage.arg_debugMode, 'true',
+    'Debug Mode must be forwarded to the native service for Common C diagnostic gating');
+  assert.strictEqual(startMessage.arg_opticalOutputEnabled, 'true');
+  assert.strictEqual(startMessage.arg_mouseEmulation, 'true',
+    'the native transport must receive the mouse emulation preference');
+  assert.strictEqual(startMessage.arg_mouseEmulationStick, undefined,
+    'the selected mouse stick must remain a WebApp-side setting, not extend the native service protocol');
+  assert.strictEqual(startMessage.arg_selectHoldStreamMenu, 'true',
+    'the native transport must receive the Select long-press preference');
+
   // Gamepad analog samples must be coalesced across the MessagePort bridge,
   // while digital button transitions must bypass the analog-rate limiter.
   const gamepadStateMessages = () => pendingMessages.filter(message =>
@@ -320,50 +457,7 @@ vm.runInNewContext(source, {
   assert.strictEqual(gamepadStateMessages().length, 3,
     'an immediate button update must cancel the stale queued analog sample');
 
-  const killedBeforeFirstStream = killedServiceContexts.length;
-  const start = await window.ESPlusPlayerTransport.startStream({
-    host: '192.168.0.10',
-    w: 1920,
-    h: 1080,
-    fps: 60,
-    bitrate: 20000,
-    rikey: '00112233445566778899aabbccddeeff',
-    rikeyid: 1234,
-    appVer: '1.0',
-    gfeVer: '3.0',
-    rtspUrl: 'rtsp://host/session',
-    codecMode: 1,
-    audioEnabled: false,
-    disableWarnings: true,
-    mouseEmulation: true,
-    mouseEmulationStick: 'right',
-    selectHoldStreamMenu: true,
-    audioConfig: '51Surround',
-    opticalOutputEnabled: true,
-    videoCodec: 'H264',
-    hdr: false,
-    fullRange: false
-  });
-  assert.strictEqual(start.payload.accepted, true);
-  assert.strictEqual(killedServiceContexts.length, killedBeforeFirstStream,
-    'start_session must reuse the WMP service prepared before host negotiation, without restarting its process');
-  const startMessage = pendingMessages[pendingMessages.length - 1];
-  assert.strictEqual(startMessage.command, 'start_session');
-  assert.strictEqual(startMessage.arg_host, '192.168.0.10');
-  assert.strictEqual(startMessage.arg_rikey, '00112233445566778899aabbccddeeff');
-  assert.strictEqual(startMessage.arg_videoCodec, 'H264');
-  assert.strictEqual(startMessage.arg_audioEnabled, 'false');
-  assert.strictEqual(startMessage.arg_disableWarnings, 'true',
-    'the native service must receive the saved connection-warning preference');
-  assert.strictEqual(startMessage.arg_debugMode, 'true',
-    'Debug Mode must be forwarded to the native service for Common C diagnostic gating');
-  assert.strictEqual(startMessage.arg_opticalOutputEnabled, 'true');
-  assert.strictEqual(startMessage.arg_mouseEmulation, 'true',
-    'the native transport must receive the mouse emulation preference');
-  assert.strictEqual(startMessage.arg_mouseEmulationStick, undefined,
-    'the selected mouse stick must remain a WebApp-side setting, not extend the native service protocol');
-  assert.strictEqual(startMessage.arg_selectHoldStreamMenu, 'true',
-    'the native transport must receive the Select long-press preference');
+
 
   const nativeNeutralButtons = Array(16).fill(0);
 
@@ -507,18 +601,32 @@ vm.runInNewContext(source, {
     'Debug builds must print each native engine log line separately');
   const statsToggle = await window.ESPlusPlayerTransport.toggleStats();
   assert.strictEqual(statsToggle.payload.enabled, true);
-  assert.ok(handledEvents.includes('StatMsg: '),
-    'the statistics toggle event must reach the WebApp overlay handler');
-  // toggleStats() legitimately emits an initial empty StatMsg. Keep that
-  // assertion separate so the following sample-forwarding test measures only
-  // the four events injected below.
+  assert.ok(!handledEvents.includes('StatMsg: '),
+    'enabling statistics must not emit an empty StatMsg before the first real sample');
   handledEvents.length = 0;
+  // GameModeStatus is a one-shot per-session state value, not a
+  // high-frequency performance sample. It is expected to retain normal
+  // transport diagnostics while being forwarded to the overlay.
+  const gameModeStatusEvent = 'GameModeStatus: 1';
+  messageListener([
+    {key: 'protocol', value: 'moonlight-wmp/1'},
+    {key: 'type', value: 'event'},
+    {key: 'event', value: gameModeStatusEvent}
+  ]);
+  assert.ok(handledEvents.includes(gameModeStatusEvent),
+    'the one-shot GameModeStatus event must reach the WebApp overlay handler');
+  assert.ok(debugEntries.some(function(entry) {
+    return entry[1] === 'native event received' &&
+      entry[2] && entry[2].event === gameModeStatusEvent;
+  }), 'the one-shot GameModeStatus event must retain normal transport diagnostics');
+
   const performanceSamples = [
     'StatMsg: sample',
     'GraphMsg: sample',
     'HostLatencyMsg: sample',
     'ProgressMsg: sample'
   ];
+  handledEvents.length = 0;
   performanceSamples.forEach(function(event) {
     messageListener([
       {key: 'protocol', value: 'moonlight-wmp/1'},
@@ -551,7 +659,7 @@ vm.runInNewContext(source, {
     entry[1] === 'ml_log_cb video registration callback ENTER'),
     'Independent native diagnostic markers must be forwarded to the debug log');
   const foregroundCommands = pendingMessages
-    .filter(message => !['gamepad_arrival', 'gamepad_state', 'mouse_move', 'mouse_button', 'mouse_scroll', 'get_new_logs'].includes(message.command))
+    .filter(message => !['gamepad_arrival', 'gamepad_state', 'mouse_move', 'mouse_button', 'mouse_scroll', 'input_key', 'get_new_logs'].includes(message.command))
     .map(message => message.command);
   assert.deepStrictEqual(
     foregroundCommands,
@@ -620,6 +728,11 @@ vm.runInNewContext(source, {
   window.ESPlusPlayerTransport.close();
   assert.strictEqual(listenerRemoved, true);
   assert.strictEqual(statusListenerRemoved, true, 'closing the transport must remove the Tizen app status listener');
+  const launchesBeforeUnavailableInput = launchedAppIds.length;
+  assert.strictEqual(await window.ESPlusPlayerTransport.sendMouseMove(8, 8), false);
+  assert.strictEqual(await window.ESPlusPlayerTransport.sendKey(66, 3, 0), false);
+  assert.strictEqual(launchedAppIds.length, launchesBeforeUnavailableInput,
+    'input sent without an available service channel must fail without attempting to relaunch WMP');
   const debugEntryCount = debugEntries.length;
 
   // Diagnostic output must be completely suppressed outside Debug builds.

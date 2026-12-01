@@ -480,14 +480,46 @@ static bool s_FramePacingEnabled = false;
 
 static uint32_t total_bytes = 0;
 static int m_LastFrameNumber = 0;
-static bool s_PerformanceStatsCollecting = false;
+static std::atomic<bool> s_PerformanceStatsCollecting{false};
 
 // Fixed-size writable buffer used by FormatVideoStats().
 static std::string s_StatString(2048, '\0');
 
+static bool CalculateCaptureTimingLatencyUs(uint64_t hostTimestampUs,
+                                            uint64_t clientTimestampUs,
+                                            int64_t hostMinusClientOffsetUs,
+                                            uint64_t* latencyUs) {
+  if (latencyUs == nullptr || hostTimestampUs == 0) {
+    return false;
+  }
+
+  uint64_t hostTimestampOnClientClockUs;
+  if (hostMinusClientOffsetUs >= 0) {
+    const uint64_t offsetUs = static_cast<uint64_t>(hostMinusClientOffsetUs);
+    if (hostTimestampUs < offsetUs) {
+      return false;
+    }
+    hostTimestampOnClientClockUs = hostTimestampUs - offsetUs;
+  } else {
+    // Avoid negating INT64_MIN directly.
+    const uint64_t offsetMagnitudeUs =
+      static_cast<uint64_t>(-(hostMinusClientOffsetUs + 1)) + 1;
+    if (hostTimestampUs > std::numeric_limits<uint64_t>::max() - offsetMagnitudeUs) {
+      return false;
+    }
+    hostTimestampOnClientClockUs = hostTimestampUs + offsetMagnitudeUs;
+  }
+
+  if (clientTimestampUs < hostTimestampOnClientClockUs) {
+    return false;
+  }
+
+  *latencyUs = clientTimestampUs - hostTimestampOnClientClockUs;
+  return true;
+}
+
 static VIDEO_STATS m_ActiveWndVideoStats;
 static VIDEO_STATS m_LastWndVideoStats;
-static VIDEO_STATS m_GlobalVideoStats;
 static RTP_AUDIO_FEC_STATS s_AudioFecWindowStats = {};
 static RTP_AUDIO_FEC_STATS s_LastAudioFecStats = {};
 static bool s_AudioFecStatsBaselineValid = false;
@@ -1080,9 +1112,6 @@ int MoonlightInstance::VidDecSetup(int videoFormat, int width, int height, int r
   // Clear last window video statistics from previous session
   memset(&m_LastWndVideoStats, 0, sizeof(m_LastWndVideoStats));
 
-  // Reset global video statistics for new decoding session
-  memset(&m_GlobalVideoStats, 0, sizeof(m_GlobalVideoStats));
-
   // Reset last frame number to prevent massive integer underflow on subsequent streams
   m_LastFrameNumber = 0;
   s_PerformanceStatsCollecting = false;
@@ -1114,29 +1143,94 @@ void MoonlightInstance::VidDecCleanup(void) {
   s_DecodeBuffer.shrink_to_fit();
 }
 
+bool MoonlightInstance::TryBeginPerformanceStatsCallback() {
+  constexpr uint32_t kEnabled = 0x80000000u;
+  constexpr uint32_t kActiveMask = 0x7fffffffu;
+  uint32_t state = m_PerformanceStatsCallbackState.load(std::memory_order_acquire);
+  while (state & kEnabled) {
+    if ((state & kActiveMask) == kActiveMask) return false;
+    if (m_PerformanceStatsCallbackState.compare_exchange_weak(
+            state, state + 1, std::memory_order_acq_rel, std::memory_order_acquire)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void MoonlightInstance::EndPerformanceStatsCallback() {
+  constexpr uint32_t kActiveMask = 0x7fffffffu;
+  const uint32_t previous =
+      m_PerformanceStatsCallbackState.fetch_sub(1, std::memory_order_acq_rel);
+  if ((previous & kActiveMask) == 1) {
+    std::lock_guard<std::mutex> lock(m_PerformanceStatsCallbackDrainMutex);
+    m_PerformanceStatsCallbacksDrained.notify_all();
+  }
+}
+
+void MoonlightInstance::DisableAndDrainPerformanceStatsCallbacks() {
+  constexpr uint32_t kEnabled = 0x80000000u;
+  constexpr uint32_t kActiveMask = 0x7fffffffu;
+  // Clearing the enabled bit and admitting a callback are serialized by the
+  // same atomic word. A callback either increments the active count first and
+  // is drained here, or observes the disabled bit and does no overlay work.
+  m_PerformanceStatsCallbackState.fetch_and(~kEnabled, std::memory_order_acq_rel);
+  std::unique_lock<std::mutex> lock(m_PerformanceStatsCallbackDrainMutex);
+  m_PerformanceStatsCallbacksDrained.wait(lock, [&]() {
+    return (m_PerformanceStatsCallbackState.load(std::memory_order_acquire) &
+            kActiveMask) == 0;
+  });
+}
+
 int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
   // Check if video playback has not started
   if (!g_Instance->m_VideoStarted) {
     return DR_OK;
   }
 
-  // Collect overlay-specific metrics only while the performance statistics are enabled.
-  const bool collectPerformanceStats =
-    g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed);
-  if (collectPerformanceStats && !s_PerformanceStatsCollecting) {
+  // Admission is atomic with the hide transition. If collection has been
+  // disabled, this callback performs no overlay-only measurements. If it was
+  // already admitted, the hide request waits for this callback to leave.
+  const bool collectPerformanceStats = g_Instance->TryBeginPerformanceStatsCallback();
+  struct PerformanceStatsCallbackGuard {
+    MoonlightInstance* instance;
+    bool active;
+    ~PerformanceStatsCallbackGuard() {
+      if (active) instance->EndPerformanceStatsCallback();
+    }
+  } performanceStatsCallbackGuard{g_Instance, collectPerformanceStats};
+
+  // Measure only the interval from the host-provided processing timestamp to
+  // entry into this renderer callback. This is not decode-completion or display latency.
+  bool captureTimingLatencyValid = false;
+  uint64_t captureTimingLatencyUs = 0;
+  if (collectPerformanceStats &&
+      g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed) &&
+      decodeUnit->hostCaptureTimeUs != 0) {
+    CAPTURE_TIMING_INFO captureTimingInfo = {};
+    if (LiGetCaptureTimingInfo(&captureTimingInfo) &&
+        captureTimingInfo.supported && captureTimingInfo.synchronized) {
+      const uint64_t clientTimestampUs = LiGetMicroseconds();
+      captureTimingLatencyValid = CalculateCaptureTimingLatencyUs(
+        decodeUnit->hostCaptureTimeUs,
+        clientTimestampUs,
+        captureTimingInfo.clockOffsetUs,
+        &captureTimingLatencyUs);
+    }
+  }
+
+  if (collectPerformanceStats &&
+      g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed) &&
+      !s_PerformanceStatsCollecting.load(std::memory_order_relaxed)) {
     // Start with a clean measurement window when statistics are enabled mid-stream.
     memset(&m_ActiveWndVideoStats, 0, sizeof(m_ActiveWndVideoStats));
     memset(&m_LastWndVideoStats, 0, sizeof(m_LastWndVideoStats));
-    memset(&m_GlobalVideoStats, 0, sizeof(m_GlobalVideoStats));
     m_LastFrameNumber = 0;
     total_bytes = 0;
     g_Instance->m_AudioBytesReceived.store(0, std::memory_order_relaxed);
-    std::fill(s_StatString.begin(), s_StatString.end(), '\0');
-    s_AudioFecStatsBaselineValid = false;
-    UpdateAudioFecWindowStats();
-    s_PerformanceStatsCollecting = true;
-  } else if (!collectPerformanceStats) {
-    s_PerformanceStatsCollecting = false;
+    g_Instance->m_AudioBytesOutput.store(0, std::memory_order_relaxed);
+    s_PerformanceStatsCollecting.store(true, std::memory_order_relaxed);
+  } else if (!g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
+    s_PerformanceStatsCollecting.store(false, std::memory_order_relaxed);
   }
 
   // Declare variables for entry data, offset, and total length
@@ -1225,7 +1319,7 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
 
   // Measure pacing duration only when it will be used by the statistics overlay.
   uint32_t pacingStart = 0;
-  if (collectPerformanceStats) {
+  if (collectPerformanceStats && g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
     pacingStart = LiGetMillis();
   }
 
@@ -1255,7 +1349,7 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     }
   }
 
-  if (collectPerformanceStats) {
+  if (collectPerformanceStats && g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
     // Measure total pacer time based on calculated pacing duration.
     const uint32_t pacingEnd = LiGetMillis();
     m_ActiveWndVideoStats.totalPacerTime += pacingEnd - pacingStart;
@@ -1264,7 +1358,7 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
   // Update the timestamp of the last packet append
   s_lastTime = now;
 
-  if (collectPerformanceStats) {
+  if (collectPerformanceStats && g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
     // Track the total number of bytes received by the decoding unit.
     total_bytes += decodeUnit->fullLength;
 
@@ -1302,79 +1396,35 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
         ? (static_cast<float>(audioBytesOutput) * 8.0f) / statsIntervalMs
         : 0.0f;
 
-      // Sample audio FEC counters on the same one-second tick as text and graph statistics.
-      UpdateAudioFecWindowStats();
-
-      VIDEO_STATS lastTwoWndStats = {};
-      lastTwoWndStats.receivedBitrate = statsIntervalMs > 0
-        ? (static_cast<double>(total_bytes) * 8.0) /
-          (static_cast<double>(statsIntervalMs) * 1000.0)
-        : 0.0;
-      AddVideoStats(m_LastWndVideoStats, lastTwoWndStats);
-      AddVideoStats(m_ActiveWndVideoStats, lastTwoWndStats);
-      lastTwoWndStats.receivedAudioBitrateKbps = audioBitrateKbps;
-      lastTwoWndStats.receivedAudioOutputBitrateKbps = audioOutputBitrateKbps;
-
-      // Formatting failures only leave the diagnostics buffer empty or partial.
-      // The formatter has no fatal assertions and never changes the video callback result.
-      FormatVideoStats(lastTwoWndStats, s_StatString.data(), static_cast<int>(s_StatString.size()));
-      PostToJs(std::string("StatMsg: ") + s_StatString.data());
-
-      // Send host latency only when valid measurements are available.
-      if (lastTwoWndStats.framesWithHostProcessingLatency > 0) {
-        char hostLatencyMessage[128];
-        const int hostLatencyMessageLength = snprintf(
-          hostLatencyMessage, sizeof(hostLatencyMessage),
-          "HostLatencyMsg: %.1f,%.1f,%.1f",
-          (float)lastTwoWndStats.minHostProcessingLatency / 10,
-          (float)lastTwoWndStats.maxHostProcessingLatency / 10,
-          (float)lastTwoWndStats.totalHostProcessingLatency / 10 /
-            lastTwoWndStats.framesWithHostProcessingLatency
-        );
-        if (hostLatencyMessageLength > 0 &&
-            hostLatencyMessageLength < (int)sizeof(hostLatencyMessage)) {
-          PostToJs(hostLatencyMessage);
+      // Transfer the completed measurement window to the statistics worker.
+      // The video callback only snapshots counters and resets its next window.
+      PerformanceStatsSnapshot snapshot{};
+      snapshot.previousWindow = m_LastWndVideoStats;
+      snapshot.activeWindow = m_ActiveWndVideoStats;
+      snapshot.intervalMs = statsIntervalMs;
+      snapshot.videoBytes = total_bytes;
+      snapshot.audioBytesReceived = audioBytesReceived;
+      snapshot.audioBytesOutput = audioBytesOutput;
+      snapshot.generation = g_Instance->m_PerformanceStatsGeneration.load(std::memory_order_relaxed);
+      {
+        std::lock_guard<std::mutex> lock(g_Instance->m_PerformanceStatsMutex);
+        if (!g_Instance->m_PerformanceStatsThreadStop &&
+            g_Instance->m_PerformanceStatsThreadStarted &&
+            g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
+          g_Instance->m_PerformanceStatsSnapshot = snapshot;
+          g_Instance->m_PerformanceStatsSnapshotPending = true;
+          g_Instance->m_PerformanceStatsChanged.notify_one();
         }
       }
 
-      // Send interval-only audio FEC activity beside each corresponding RTT sample.
-      char graphMessage[128];
-      const int graphMessageLength = snprintf(
-        graphMessage, sizeof(graphMessage), "GraphMsg: %u,%u,%u,%u,%u,%u",
-        lastTwoWndStats.lastRtt,
-        lastTwoWndStats.lastRttVariance,
-        m_ActiveWndVideoStats.networkDroppedFrames,
-        s_AudioFecWindowStats.recoveredPackets,
-        s_AudioFecWindowStats.failedBlocks,
-        s_AudioFecWindowStats.outOfOrderPackets
-      );
-      if (graphMessageLength > 0 && graphMessageLength < (int)sizeof(graphMessage)) {
-        PostToJs(graphMessage);
-      }
-
-      // Mark the end of this statistics snapshot. Optional audio and host-latency
-      // fields do not affect whether the snapshot contains usable measurements.
-      const bool hasStatisticsValues =
-        lastTwoWndStats.receivedFrames > 0 ||
-        lastTwoWndStats.decodedFrames > 0 ||
-        lastTwoWndStats.renderedFrames > 0 ||
-        lastTwoWndStats.totalFrames > 0 ||
-        lastTwoWndStats.networkDroppedFrames > 0 ||
-        lastTwoWndStats.lastRtt > 0 ||
-        lastTwoWndStats.framesWithHostProcessingLatency > 0 ||
-        audioBytesReceived > 0;
-      PostToJs(std::string("StatsSnapshotMsg: ") + (hasStatisticsValues ? "1" : "0"));
-
-      std::fill(s_StatString.begin(), s_StatString.end(), '\0');
       total_bytes = 0;
-      AddVideoStats(m_ActiveWndVideoStats, m_GlobalVideoStats);
       memcpy(&m_LastWndVideoStats, &m_ActiveWndVideoStats, sizeof(m_ActiveWndVideoStats));
       memset(&m_ActiveWndVideoStats, 0, sizeof(m_ActiveWndVideoStats));
       m_ActiveWndVideoStats.measurementStartTimestamp = LiGetMillis();
     }
   }
 
-  if (collectPerformanceStats) {
+  if (collectPerformanceStats && g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
     // Accumulate host processing latency only for the statistics overlay.
     if (decodeUnit->frameHostProcessingLatency != 0) {
       if (m_ActiveWndVideoStats.minHostProcessingLatency != 0) {
@@ -1389,6 +1439,20 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     m_ActiveWndVideoStats.maxHostProcessingLatency =
       MAX(m_ActiveWndVideoStats.maxHostProcessingLatency, decodeUnit->frameHostProcessingLatency);
     m_ActiveWndVideoStats.totalHostProcessingLatency += decodeUnit->frameHostProcessingLatency;
+
+    if (captureTimingLatencyValid) {
+      if (m_ActiveWndVideoStats.framesWithCaptureTimingLatency == 0 ||
+          captureTimingLatencyUs < m_ActiveWndVideoStats.minCaptureTimingLatencyUs) {
+        m_ActiveWndVideoStats.minCaptureTimingLatencyUs = captureTimingLatencyUs;
+      }
+      m_ActiveWndVideoStats.maxCaptureTimingLatencyUs =
+        MAX(m_ActiveWndVideoStats.maxCaptureTimingLatencyUs, captureTimingLatencyUs);
+      if (std::numeric_limits<uint64_t>::max() - m_ActiveWndVideoStats.totalCaptureTimingLatencyUs >= captureTimingLatencyUs) {
+        m_ActiveWndVideoStats.totalCaptureTimingLatencyUs += captureTimingLatencyUs;
+        m_ActiveWndVideoStats.framesWithCaptureTimingLatency++;
+      }
+    }
+
     m_ActiveWndVideoStats.receivedFrames++;
     m_ActiveWndVideoStats.totalFrames++;
   }
@@ -1408,7 +1472,7 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     g_Instance->m_VideoSessionId.load() // session identifier
   };
 
-  if (collectPerformanceStats) {
+  if (collectPerformanceStats && g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
     // Track time spent reassembling and decoding this frame.
     m_ActiveWndVideoStats.totalReassemblyTime +=
       (uint32_t)MAX(0, (int32_t)((decodeUnit->enqueueTimeUs - decodeUnit->receiveTimeUs) / 1000));
@@ -1419,14 +1483,14 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
 
   // Attempt to append the packet to the video track for rendering.
   uint32_t beforeRender = 0;
-  if (collectPerformanceStats) {
+  if (collectPerformanceStats && g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
     beforeRender = LiGetMillis();
   }
 
   if (g_Instance->m_VideoTrack.AppendPacket(pkt)) {
     // Increment packet timestamp for next frame.
     s_pktPts += s_frameDuration;
-    if (collectPerformanceStats) {
+    if (collectPerformanceStats && g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
       const uint32_t afterRender = LiGetMillis();
       m_ActiveWndVideoStats.totalRenderTime += afterRender - beforeRender;
       m_ActiveWndVideoStats.renderedFrames++;
@@ -1461,6 +1525,19 @@ void MoonlightInstance::AddVideoStats(VIDEO_STATS& src, VIDEO_STATS& dst) {
   dst.totalHostProcessingLatency += src.totalHostProcessingLatency;
   dst.framesWithHostProcessingLatency += src.framesWithHostProcessingLatency;
 
+  if (src.framesWithCaptureTimingLatency > 0) {
+    if (dst.framesWithCaptureTimingLatency == 0 ||
+        src.minCaptureTimingLatencyUs < dst.minCaptureTimingLatencyUs) {
+      dst.minCaptureTimingLatencyUs = src.minCaptureTimingLatencyUs;
+    }
+    dst.maxCaptureTimingLatencyUs =
+      MAX(dst.maxCaptureTimingLatencyUs, src.maxCaptureTimingLatencyUs);
+    if (std::numeric_limits<uint64_t>::max() - dst.totalCaptureTimingLatencyUs >= src.totalCaptureTimingLatencyUs) {
+      dst.totalCaptureTimingLatencyUs += src.totalCaptureTimingLatencyUs;
+      dst.framesWithCaptureTimingLatency += src.framesWithCaptureTimingLatency;
+    }
+  }
+
   uint32_t rtt = 0;
   uint32_t rttVariance = 0;
   if (LiGetEstimatedRttInfo(&rtt, &rttVariance) && rtt > 0) {
@@ -1491,19 +1568,12 @@ void MoonlightInstance::AddVideoStats(VIDEO_STATS& src, VIDEO_STATS& dst) {
   }
 }
 
-void MoonlightInstance::FormatVideoStats(VIDEO_STATS& stats, char* output, int length) {
-  if (output == nullptr || length <= 0) {
-    return;
-  }
+void MoonlightInstance::FormatVideoSessionInfo(char* output, int length) {
+  if (output == nullptr || length <= 0) return;
   output[0] = '\0';
   int offset = 0;
-
-  // Append each row independently. A formatting/buffer problem only truncates
-  // the diagnostic text; it never propagates into video/session control.
   auto append = [&](const char* format, auto... args) -> bool {
-    if (offset < 0 || offset >= length) {
-      return false;
-    }
+    if (offset < 0 || offset >= length) return false;
     const int remaining = length - offset;
     const int written = snprintf(output + offset, static_cast<size_t>(remaining), format, args...);
     if (written < 0 || written >= remaining) {
@@ -1514,96 +1584,108 @@ void MoonlightInstance::FormatVideoStats(VIDEO_STATS& stats, char* output, int l
     return true;
   };
 
-  const char* codecString = "UNKNOWN";
-  std::string codecStringStorage;
+  const char* videoCodec = "UNKNOWN";
+  std::string videoCodecStorage;
   switch (s_VideoFormat) {
     case VIDEO_FORMAT_H264:
-      codecStringStorage = s_H264LevelName.empty() ? "H.264" : "H.264 L" + s_H264LevelName;
-      codecString = codecStringStorage.c_str();
+      videoCodecStorage = s_H264LevelName.empty() ? "H.264" : "H.264 L" + s_H264LevelName;
+      videoCodec = videoCodecStorage.c_str();
       break;
     case VIDEO_FORMAT_H265:
-      codecString = "HEVC";
+      videoCodec = "HEVC";
       break;
     case VIDEO_FORMAT_H265_MAIN10:
-      codecString = LiGetCurrentHostDisplayHdrMode() ? "HEVC 10-bit HDR" : "HEVC 10-bit SDR";
+      videoCodec = LiGetCurrentHostDisplayHdrMode() ? "HEVC 10-bit HDR" : "HEVC 10-bit SDR";
       break;
     case VIDEO_FORMAT_AV1_MAIN8:
-      codecString = "AV1";
+      videoCodec = "AV1";
       break;
     case VIDEO_FORMAT_AV1_MAIN10:
-      codecString = LiGetCurrentHostDisplayHdrMode() ? "AV1 10-bit HDR" : "AV1 10-bit SDR";
+      videoCodec = LiGetCurrentHostDisplayHdrMode() ? "AV1 10-bit HDR" : "AV1 10-bit SDR";
       break;
     default:
-      // An unknown negotiated format is a display value, not a fatal error.
       break;
   }
+  append("Video stream: %ux%u (Codec: %s)\n",
+    s_Width, s_Height, videoCodec);
 
-  const bool audioStreamEnabled =
+  const bool audioEnabled =
     g_Instance != nullptr && g_Instance->m_AudioBackend != AudioBackend::Disabled;
-  const bool ac3Negotiated = audioStreamEnabled && LiIsAc3AudioNegotiated();
-  const bool eac3Negotiated = audioStreamEnabled && LiIsEac3AudioNegotiated();
-  const bool opusToDolbyFallback = audioStreamEnabled &&
-    g_Instance->m_OpusToDolbyTranscode.load();
-  const char* audioCodecString = opusToDolbyFallback
-    ? (kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3")
-    : (eac3Negotiated ? "E-AC-3" : (ac3Negotiated ? "AC-3" : "OPUS"));
-  int audioChannels = 0;
-  const char* audioLayoutString = "-";
-  if (audioStreamEnabled && g_Instance != nullptr) {
-    const int configuredChannels = CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(g_Instance->m_AudioConfig);
-    switch (configuredChannels) {
-      case 2: audioChannels = 2; audioLayoutString = "Stereo"; break;
-      case 6: audioChannels = 6; audioLayoutString = "5.1"; break;
-      case 8: audioChannels = 8; audioLayoutString = "7.1"; break;
-      default: break;
-    }
+  if (!audioEnabled) {
+    append("Audio stream: -\n");
+    return;
   }
 
+  const bool ac3Negotiated = LiIsAc3AudioNegotiated();
+  const bool eac3Negotiated = LiIsEac3AudioNegotiated();
+  const bool opusToDolbyFallback = g_Instance->m_OpusToDolbyTranscode.load();
+  const char* audioCodec = opusToDolbyFallback
+    ? (kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3")
+    : (eac3Negotiated ? "E-AC-3" : (ac3Negotiated ? "AC-3" : "OPUS"));
+  const int channels = CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(g_Instance->m_AudioConfig);
+  const char* layout = channels == 2 ? "Stereo" :
+    channels == 6 ? "5.1" : channels == 8 ? "7.1" : "-";
+  const bool hardwareDecoderActive = (ac3Negotiated || eac3Negotiated)
+    ? g_Instance->m_DolbyHardwareActive.load()
+    : g_Instance->m_OpusHardwareActive.load();
+  const char* decodingMode = opusToDolbyFallback
+    ? "Software" : (hardwareDecoderActive ? "Hardware" : "Software");
+  const bool highQualityRequested = LiGetRequestedAudioQuality() == 1;
+  const int hostReportedQuality = LiGetHostReportedAudioQuality();
+  const char* qualityMarker = highQualityRequested
+    ? (hostReportedQuality == 1 ? "|HQG" : (hostReportedQuality < 0 ? "|HQ" : ""))
+    : "";
+  append("Audio stream: %s%s [%s] (%s, %d channels)\n",
+    audioCodec, qualityMarker, decodingMode, layout, channels);
+  if (opusToDolbyFallback) append("Audio input: OPUS\n");
+}
+
+void MoonlightInstance::FormatVideoStats(VIDEO_STATS& stats, char* output, int length) {
+  if (output == nullptr || length <= 0) return;
+  output[0] = '\0';
+  int offset = 0;
+  auto append = [&](const char* format, auto... args) -> bool {
+    if (offset < 0 || offset >= length) return false;
+    const int remaining = length - offset;
+    const int written = snprintf(output + offset, static_cast<size_t>(remaining), format, args...);
+    if (written < 0 || written >= remaining) {
+      output[length - 1] = '\0';
+      return false;
+    }
+    offset += written;
+    return true;
+  };
+
+  const bool audioEnabled =
+    g_Instance != nullptr && g_Instance->m_AudioBackend != AudioBackend::Disabled;
+  const bool opusToDolbyFallback = audioEnabled &&
+    g_Instance->m_OpusToDolbyTranscode.load();
+
   if (stats.receivedFps > 0 && std::isfinite(stats.receivedFps)) {
-    char totalFps[24];
     if (std::isfinite(stats.totalFps) && stats.totalFps >= 0) {
-      snprintf(totalFps, sizeof(totalFps), "%.2f", stats.totalFps);
+      append("Video FPS: %.2f\n", stats.totalFps);
     } else {
-      snprintf(totalFps, sizeof(totalFps), "-");
+      append("Video FPS: -\n");
     }
-    append("Video stream: %dx%d %s FPS (Codec: %s)\n",
-      s_Width > 0 ? s_Width : 0, s_Height > 0 ? s_Height : 0,
-      totalFps, codecString);
 
-    const float audioStreamBitrateKbps = opusToDolbyFallback
-      ? stats.receivedAudioOutputBitrateKbps
-      : stats.receivedAudioBitrateKbps;
-    if (audioStreamEnabled && audioChannels > 0 &&
-        std::isfinite(audioStreamBitrateKbps) && audioStreamBitrateKbps >= 0) {
-      const bool hardwareDecoderActive = (ac3Negotiated || eac3Negotiated)
-        ? g_Instance->m_DolbyHardwareActive.load()
-        : g_Instance->m_OpusHardwareActive.load();
-      const char* audioDecodingMode = opusToDolbyFallback
-        ? "Software"
-        : (hardwareDecoderActive ? "Hardware" : "Software");
-      const bool highQualityAudioRequested = LiGetRequestedAudioQuality() == 1;
-      const int hostReportedAudioQuality = LiGetHostReportedAudioQuality();
-      const char* highQualityAudioMarker = highQualityAudioRequested
-        ? (hostReportedAudioQuality == 1 ? "|HQG" :
-           (hostReportedAudioQuality < 0 ? "|HQ" : ""))
-        : "";
-      append("Audio stream: %s%s [%s] (%s, %d channels, %.0f kbps)\n",
-        audioCodecString, highQualityAudioMarker,
-        audioDecodingMode, audioLayoutString, audioChannels, audioStreamBitrateKbps);
-      if (opusToDolbyFallback) {
-        if (std::isfinite(stats.receivedAudioBitrateKbps) &&
-            stats.receivedAudioBitrateKbps >= 0) {
-          append("Audio input: OPUS (%.0f kbps)\n",
-            stats.receivedAudioBitrateKbps);
-        }
-        append("Audio transcode: %.2f ms avg\n",
-          g_Instance->m_OpusDolbyTranscodeLatencyMs.load(std::memory_order_relaxed));
+    const float audioBitrate = opusToDolbyFallback
+      ? stats.receivedAudioOutputBitrateKbps : stats.receivedAudioBitrateKbps;
+    if (audioEnabled && std::isfinite(audioBitrate) && audioBitrate >= 0) {
+      append("Audio bitrate: %.0f kbps\n", audioBitrate);
+      if (opusToDolbyFallback &&
+          std::isfinite(stats.receivedAudioBitrateKbps) &&
+          stats.receivedAudioBitrateKbps >= 0) {
+        append("Audio input bitrate: %.0f kbps\n", stats.receivedAudioBitrateKbps);
       }
-    } else {
-      append("Audio stream: -\n");
+    } else if (audioEnabled) {
+      append("Audio bitrate: -\n");
+    }
+    if (opusToDolbyFallback) {
+      append("Audio transcode: %.2f ms avg\n",
+        g_Instance->m_OpusDolbyTranscodeLatencyMs.load(std::memory_order_relaxed));
     }
 
-    if (audioStreamEnabled) {
+    if (audioEnabled) {
       append("Audio FEC: %u recovered · %u failed · %u out-of-order\n",
         s_AudioFecWindowStats.recoveredPackets,
         s_AudioFecWindowStats.failedBlocks,
@@ -1671,17 +1753,225 @@ void MoonlightInstance::FormatVideoStats(VIDEO_STATS& stats, char* output, int l
   }
 }
 
-void MoonlightInstance::TogglePerformanceStats() {
-  // Toggle the performance stats flag atomically; the video callback reads it on another thread.
-  const bool enabled = !m_PerformanceStatsEnabled.load(std::memory_order_relaxed);
-  m_PerformanceStatsEnabled.store(enabled, std::memory_order_relaxed);
+void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
+  MoonlightInstance* instance = static_cast<MoonlightInstance*>(context);
+  uint32_t lastGeneration = UINT32_MAX;
 
-  // Show an empty overlay immediately when enabled. Fresh measurements arrive on the next stats tick.
-  if (enabled) {
-    PostToJs(std::string("StatMsg: "));
-  } else {
-    PostToJs(std::string("NoStatMsg: "));
+  for (;;) {
+    PerformanceStatsSnapshot snapshot{};
+    {
+      std::unique_lock<std::mutex> lock(instance->m_PerformanceStatsMutex);
+      instance->m_PerformanceStatsChanged.wait(lock, [&]() {
+        return instance->m_PerformanceStatsThreadStop ||
+          instance->m_PerformanceStatsSnapshotPending;
+      });
+      if (instance->m_PerformanceStatsThreadStop) {
+        return nullptr;
+      }
+      snapshot = instance->m_PerformanceStatsSnapshot;
+      instance->m_PerformanceStatsSnapshotPending = false;
+    }
+
+    // If a disable request arrives during a snapshot, let the current worker
+    // pass finish before the UI is told that the overlay has been hidden.
+    // Once TogglePerformanceStats() returns with stats disabled, no worker
+    // calculations remain in flight.
+    std::lock_guard<std::mutex> workerLock(instance->m_PerformanceStatsWorkerMutex);
+
+    auto snapshotIsCurrent = [&]() {
+      return instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed) &&
+        instance->m_PerformanceStatsGeneration.load(std::memory_order_relaxed) ==
+          snapshot.generation;
+    };
+    auto postIfCurrent = [&](const std::string& message) {
+      std::lock_guard<std::mutex> lock(instance->m_PerformanceStatsDispatchMutex);
+      if (
+          !instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed) ||
+          instance->m_PerformanceStatsGeneration.load(std::memory_order_relaxed) !=
+            snapshot.generation) {
+        return false;
+      }
+      PostToJsAsync(message);
+      return true;
+    };
+    if (!snapshotIsCurrent()) {
+      continue;
+    }
+
+    // Reset cumulative FEC baselines on each enable/disable transition.
+    if (lastGeneration != snapshot.generation) {
+      lastGeneration = snapshot.generation;
+      s_AudioFecStatsBaselineValid = false;
+      s_AudioFecWindowStats = {};
+    }
+    if (!snapshotIsCurrent()) continue;
+    UpdateAudioFecWindowStats();
+    if (!snapshotIsCurrent()) continue;
+
+    VIDEO_STATS stats{};
+    stats.receivedBitrate = snapshot.intervalMs > 0
+      ? (static_cast<double>(snapshot.videoBytes) * 8.0) /
+        (static_cast<double>(snapshot.intervalMs) * 1000.0)
+      : 0.0;
+    AddVideoStats(snapshot.previousWindow, stats);
+    AddVideoStats(snapshot.activeWindow, stats);
+    stats.receivedAudioBitrateKbps = snapshot.intervalMs > 0
+      ? (static_cast<float>(snapshot.audioBytesReceived) * 8.0f) / snapshot.intervalMs
+      : 0.0f;
+    stats.receivedAudioOutputBitrateKbps = snapshot.intervalMs > 0
+      ? (static_cast<float>(snapshot.audioBytesOutput) * 8.0f) / snapshot.intervalMs
+      : 0.0f;
+
+    if (!snapshotIsCurrent()) continue;
+    if (!instance->m_PerformanceStatsSessionInfoSent.load(std::memory_order_relaxed)) {
+      char sessionInfo[1024] = {};
+      FormatVideoSessionInfo(sessionInfo, sizeof(sessionInfo));
+      CAPTURE_TIMING_INFO captureTimingInfo = {};
+      const bool captureTimingSupported =
+        LiGetCaptureTimingInfo(&captureTimingInfo) && captureTimingInfo.supported;
+      // This state is only needed by the overlay. Resolve it on the first
+      // requested snapshot rather than doing overlay-only work during setup.
+      const bool slowOpusDecoderActive =
+        instance->m_AudioBackend == AudioBackend::Emss &&
+        !LiIsAc3AudioNegotiated() &&
+        !LiIsEac3AudioNegotiated() &&
+        !instance->m_OpusToDolbyTranscode.load() &&
+        !instance->m_OpusPassthrough.load();
+      instance->m_SlowOpusDecoderActive.store(
+        slowOpusDecoderActive, std::memory_order_relaxed);
+      const std::string sessionInfoMessage =
+        std::string("StatsSessionInfoMsg: ") +
+        (captureTimingSupported ? "1" : "0") + "|" +
+        (slowOpusDecoderActive ? "1\n" : "0\n") +
+        sessionInfo;
+      if (!postIfCurrent(sessionInfoMessage)) continue;
+      instance->m_PerformanceStatsSessionInfoSent.store(true, std::memory_order_relaxed);
+    }
+
+    std::fill(s_StatString.begin(), s_StatString.end(), '\0');
+    FormatVideoStats(stats, s_StatString.data(), static_cast<int>(s_StatString.size()));
+    if (!snapshotIsCurrent()) continue;
+    if (!postIfCurrent(std::string("StatMsg: ") + s_StatString.data())) continue;
+
+    if (stats.framesWithHostProcessingLatency > 0) {
+      char hostLatencyMessage[128];
+      const int hostLatencyMessageLength = snprintf(
+        hostLatencyMessage, sizeof(hostLatencyMessage),
+        "HostLatencyMsg: %.1f,%.1f,%.1f",
+        (float)stats.minHostProcessingLatency / 10,
+        (float)stats.maxHostProcessingLatency / 10,
+        (float)stats.totalHostProcessingLatency / 10 /
+          stats.framesWithHostProcessingLatency
+      );
+      if (snapshotIsCurrent() && hostLatencyMessageLength > 0 &&
+          hostLatencyMessageLength < (int)sizeof(hostLatencyMessage)) {
+        if (!postIfCurrent(hostLatencyMessage)) continue;
+      }
+    }
+
+    const uint64_t captureTimingAverageUs =
+      stats.framesWithCaptureTimingLatency > 0
+        ? stats.totalCaptureTimingLatencyUs / stats.framesWithCaptureTimingLatency
+        : 0;
+    char graphMessage[256];
+    const int graphMessageLength = snprintf(
+      graphMessage, sizeof(graphMessage),
+      "GraphMsg: %u,%u,%u,%u,%u,%u,%llu,%llu,%llu,%llu",
+      stats.lastRtt,
+      stats.lastRttVariance,
+      snapshot.activeWindow.networkDroppedFrames,
+      s_AudioFecWindowStats.recoveredPackets,
+      s_AudioFecWindowStats.failedBlocks,
+      s_AudioFecWindowStats.outOfOrderPackets,
+      stats.framesWithCaptureTimingLatency,
+      static_cast<unsigned long long>(stats.minCaptureTimingLatencyUs),
+      static_cast<unsigned long long>(stats.maxCaptureTimingLatencyUs),
+      static_cast<unsigned long long>(captureTimingAverageUs)
+    );
+    if (snapshotIsCurrent() && graphMessageLength > 0 &&
+        graphMessageLength < (int)sizeof(graphMessage)) {
+      if (!postIfCurrent(graphMessage)) continue;
+    }
+
+    const bool hasStatisticsValues =
+      stats.receivedFrames > 0 ||
+      stats.decodedFrames > 0 ||
+      stats.renderedFrames > 0 ||
+      stats.totalFrames > 0 ||
+      stats.networkDroppedFrames > 0 ||
+      stats.lastRtt > 0 ||
+      stats.framesWithHostProcessingLatency > 0 ||
+      stats.framesWithCaptureTimingLatency > 0 ||
+      snapshot.audioBytesReceived > 0;
+    if (snapshotIsCurrent()) {
+      if (!postIfCurrent(std::string("StatsSnapshotMsg: ") +
+          (hasStatisticsValues ? "1" : "0"))) continue;
+    }
   }
+}
+
+void MoonlightInstance::TogglePerformanceStats() {
+  // Keep concurrent UI toggles ordered, but publish a hide request before
+  // waiting for an in-flight statistics worker pass to drain.
+  std::lock_guard<std::mutex> toggleLock(m_PerformanceStatsToggleMutex);
+  const bool enabled = !m_PerformanceStatsEnabled.load(std::memory_order_relaxed);
+
+  if (enabled) {
+    // Enabling is serialized with the worker so an older snapshot cannot run
+    // concurrently with the new collection generation.
+    std::lock_guard<std::mutex> workerLock(m_PerformanceStatsWorkerMutex);
+    {
+      std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
+      std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
+      m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+      m_PerformanceStatsEnabled.store(true, std::memory_order_relaxed);
+      m_PerformanceStatsSnapshotPending = false;
+    }
+    m_PerformanceStatsCallbackState.store(0x80000000u, std::memory_order_release);
+    LiSetPerformanceStatsEnabled(true);
+    PostToJs("StatsStateMsg: 1");
+
+    if (!StartPerformanceStatsThread()) {
+      {
+        std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
+        std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
+        m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+        m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+        m_PerformanceStatsSnapshotPending = false;
+        s_PerformanceStatsCollecting.store(false, std::memory_order_relaxed);
+      }
+      DisableAndDrainPerformanceStatsCallbacks();
+      LiSetPerformanceStatsEnabled(false);
+      PostToJs("StatsStateMsg: 0");
+      PostToJs("NoStatMsg: ");
+      ClLogMessage("Unable to start the performance statistics worker\n");
+      m_PerformanceStatsChanged.notify_all();
+      return;
+    }
+
+    m_PerformanceStatsChanged.notify_all();
+    return;
+  }
+
+  // Disable collection first. The worker's generation checks now prevent any
+  // further calculations from being published; then wait for its current pass
+  // to finish before telling the UI that the overlay is hidden.
+  {
+    std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
+    std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
+    m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+    m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+    m_PerformanceStatsSnapshotPending = false;
+    s_PerformanceStatsCollecting.store(false, std::memory_order_relaxed);
+  }
+  DisableAndDrainPerformanceStatsCallbacks();
+  LiSetPerformanceStatsEnabled(false);
+  {
+    std::lock_guard<std::mutex> workerLock(m_PerformanceStatsWorkerMutex);
+  }
+  m_PerformanceStatsChanged.notify_all();
+  PostToJs("StatsStateMsg: 0");
+  PostToJs("NoStatMsg: ");
 }
 
 bool MoonlightInstance::WaitFor(std::condition_variable* variable, std::function<bool()> condition, std::chrono::milliseconds timeout) {

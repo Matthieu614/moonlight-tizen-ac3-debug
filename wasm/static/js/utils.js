@@ -49,6 +49,28 @@ function uniqueid() {
   });
 }
 
+// Keep the in-memory Smart Hub Preview status cache bounded. Reinsert on
+// access/update so the oldest, least recently used filename is evicted first.
+var PREVIEW_IMAGE_STATUS_MAX_ENTRIES = 256;
+function getPreviewImageStatus(fileName) {
+  var status = window.previewImageStatus;
+  if (!status || !Object.prototype.hasOwnProperty.call(status, fileName)) return undefined;
+  var value = status[fileName];
+  delete status[fileName];
+  status[fileName] = value;
+  return value;
+}
+function setPreviewImageStatus(fileName, saved) {
+  if (!window.previewImageStatus) window.previewImageStatus = Object.create(null);
+  var status = window.previewImageStatus;
+  if (Object.prototype.hasOwnProperty.call(status, fileName)) delete status[fileName];
+  status[fileName] = saved === true;
+  while (Object.keys(status).length > PREVIEW_IMAGE_STATUS_MAX_ENTRIES) {
+    var oldestFileName = Object.keys(status)[0];
+    delete status[oldestFileName];
+  }
+}
+
 function generateRemoteInputKey() {
   var array = new Uint8Array(16);
   window.crypto.getRandomValues(array);
@@ -862,12 +884,10 @@ NvHTTP.prototype = {
             // The original PNG box art can be returned immediately without waiting for preview generation.
             var previewPromise = self.generatePreviewImage(dataUrl, appId).then(function(previewDataUrl) {
               var saved = previewDataUrl ? self.savePreviewImage(appId, previewDataUrl) : false;
-              if (!window.previewImageStatus) window.previewImageStatus = {};
-              window.previewImageStatus[getSmartHubPreviewFileName(self.serverUid, appId)] = saved === true;
+              setPreviewImageStatus(getSmartHubPreviewFileName(self.serverUid, appId), saved === true);
               return saved === true;
             }, function(error) {
-              if (!window.previewImageStatus) window.previewImageStatus = {};
-              window.previewImageStatus[getSmartHubPreviewFileName(self.serverUid, appId)] = false;
+              setPreviewImageStatus(getSmartHubPreviewFileName(self.serverUid, appId), false);
               console.warn('%c[utils.js, getBoxArt]', 'color: gray;', 'Warning: Failed to generate Smart Hub Preview thumbnail from network for app ID ' + appId + ': ' + error);
               return false;
             });
@@ -924,8 +944,7 @@ NvHTTP.prototype = {
               // Open the cached preview file to check whether it already exists
               var previewFileHandle = tizen.filesystem.openFile(previewFilePath, 'r');
               previewFileHandle.close();
-              if (!window.previewImageStatus) window.previewImageStatus = {};
-              window.previewImageStatus[previewFileName] = true;
+              setPreviewImageStatus(previewFileName, true);
 
               console.log('%c[utils.js, getBoxArt]', 'color: gray;', 'Smart Hub Preview box art file already cached: ' + previewFileName);
               // The preview already exists, so no additional processing is required
@@ -940,12 +959,10 @@ NvHTTP.prototype = {
             // The original PNG box art can be returned immediately without waiting for preview generation.
             var previewPromise = self.generatePreviewImage(dataUrl, appId).then(function(previewDataUrl) {
               var saved = previewDataUrl ? self.savePreviewImage(appId, previewDataUrl) : false;
-              if (!window.previewImageStatus) window.previewImageStatus = {};
-              window.previewImageStatus[getSmartHubPreviewFileName(self.serverUid, appId)] = saved === true;
+              setPreviewImageStatus(getSmartHubPreviewFileName(self.serverUid, appId), saved === true);
               return saved === true;
             }, function(error) {
-              if (!window.previewImageStatus) window.previewImageStatus = {};
-              window.previewImageStatus[getSmartHubPreviewFileName(self.serverUid, appId)] = false;
+              setPreviewImageStatus(getSmartHubPreviewFileName(self.serverUid, appId), false);
               console.warn('%c[utils.js, getBoxArt]', 'color: gray;', 'Warning: Failed to generate Smart Hub Preview thumbnail from storage for app ID ' + appId + ': ' + error);
               return false;
             });
@@ -1035,7 +1052,7 @@ NvHTTP.prototype = {
     }
 
     if (window.previewImageStatus) {
-      window.previewImageStatus[previewFileName] = false;
+      setPreviewImageStatus(previewFileName, false);
     }
   },
 
@@ -1114,6 +1131,13 @@ NvHTTP.prototype = {
 
       // Process the decoded image once it has finished loading
       image.onload = function() {
+        var processingStartedAt = window.performance && typeof window.performance.now === 'function'
+          ? window.performance.now() : Date.now();
+        var getProcessingDuration = function() {
+          var now = window.performance && typeof window.performance.now === 'function'
+            ? window.performance.now() : Date.now();
+          return Number((now - processingStartedAt).toFixed(2));
+        };
         try {
           // Get the source image dimensions
           var sourceWidth = image.naturalWidth || image.width;
@@ -1121,7 +1145,7 @@ NvHTTP.prototype = {
 
           // Ensure the image has valid dimensions before processing
           if (!sourceWidth || !sourceHeight) {
-            console.error('%c[utils.js, generatePreviewImage]', 'color: gray;', 'Invalid image dimensions for app ID ' + appId);
+            console.error('%c[utils.js, generatePreviewImage]', 'color: gray;', 'Invalid image dimensions for app ID ' + appId + ' (processingMs=' + getProcessingDuration() + ').');
             resolve(null);
             return;
           }
@@ -1149,7 +1173,7 @@ NvHTTP.prototype = {
           var context = canvas.getContext('2d');
 
           if (!context) {
-            console.error('%c[utils.js, generatePreviewImage]', 'color: gray;', 'Unable to create canvas context for app ID ' + appId);
+            console.error('%c[utils.js, generatePreviewImage]', 'color: gray;', 'Unable to create canvas context for app ID ' + appId + ' (processingMs=' + getProcessingDuration() + ').');
             resolve(null);
             return;
           }
@@ -1174,7 +1198,7 @@ NvHTTP.prototype = {
               // Return the first image that meets the file size limit
               if (fileSize <= MAX_FILE_SIZE) {
                 console.log('%c[utils.js, generatePreviewImage]', 'color: gray;', 'Created preview image for app ID ' +
-                appId + ': ' + Math.round(fileSize / 1024) + ' KB (' + width + 'x' + height + ', 2:3, quality ' + quality.toFixed(2) + ')');
+                appId + ': ' + Math.round(fileSize / 1024) + ' KB (' + width + 'x' + height + ', 2:3, quality ' + quality.toFixed(2) + ', processingMs=' + getProcessingDuration() + ')');
                 resolve(jpegDataUrl);
                 return;
               }
@@ -1195,10 +1219,10 @@ NvHTTP.prototype = {
             height = Math.round(height * SCALE_STEP);
           }
 
-          console.error('%c[utils.js, generatePreviewImage]', 'color: gray;', 'Error: Unable to create preview image within the size limit for app ID ' + appId);
+          console.error('%c[utils.js, generatePreviewImage]', 'color: gray;', 'Error: Unable to create preview image within the size limit for app ID ' + appId + ' (processingMs=' + getProcessingDuration() + ').');
           resolve(null);
         } catch (error) {
-          console.error('%c[utils.js, generatePreviewImage]', 'color: gray;', 'Error: Failed to generate preview image for app ID ' + appId + ': ' + error.message);
+          console.error('%c[utils.js, generatePreviewImage]', 'color: gray;', 'Error: Failed to generate preview image for app ID ' + appId + ' after ' + getProcessingDuration() + ' ms: ' + error.message);
           resolve(null);
         }
       };
@@ -1217,6 +1241,13 @@ NvHTTP.prototype = {
   // Saves the generated JPEG preview image to the public documents directory.
   // The data URL is converted to binary data before being written to local storage.
   savePreviewImage: function(appId, previewDataUrl) {
+    var saveStartedAt = window.performance && typeof window.performance.now === 'function'
+      ? window.performance.now() : Date.now();
+    var getSaveDuration = function() {
+      var now = window.performance && typeof window.performance.now === 'function'
+        ? window.performance.now() : Date.now();
+      return Number((now - saveStartedAt).toFixed(2));
+    };
     try {
       // Build the filename and path used by the local HTTP server
       var filename = getSmartHubPreviewFileName(this.serverUid, appId);
@@ -1243,10 +1274,10 @@ NvHTTP.prototype = {
         fileHandle.close();
       }
 
-      console.log('%c[utils.js, savePreviewImage]', 'color: gray;', 'Saved preview image: ' + filePath + ' (' + Math.round(bytes.length / 1024) + ' KB)');
+      console.log('%c[utils.js, savePreviewImage]', 'color: gray;', 'Saved preview image: ' + filePath + ' (' + Math.round(bytes.length / 1024) + ' KB, saveMs=' + getSaveDuration() + ')');
       return true;
     } catch (error) {
-      console.warn('%c[utils.js, savePreviewImage]', 'color: gray;', 'Warning: Failed to save preview image: ' + error.message);
+      console.warn('%c[utils.js, savePreviewImage]', 'color: gray;', 'Warning: Failed to save preview image after ' + getSaveDuration() + ' ms: ' + error.message);
       return false;
     }
   },

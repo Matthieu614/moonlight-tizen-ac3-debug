@@ -24,6 +24,8 @@ int  ml_engine_start(const char *host, int appId, const char *pin,
 
 /* 1 while a session is active, 0 once it has ended (host drop / error / stop). */
 int  ml_engine_running(void);
+/* -1 while an enabled request is pending; 1 after ON succeeds; 0 otherwise. */
+int  ml_engine_get_cloud_game_mode_status(void);
 
 /* Block until the session ends or ml_engine_stop() is called. */
 void ml_engine_wait(void);
@@ -114,6 +116,21 @@ typedef struct ml_engine_stream_info {
   uint32_t video_hdr_active; /* 1 only after ESPlus accepts an HDR-active HEVC Main10 packet. */
 } ml_engine_stream_info;
 int ml_engine_get_stream_info(ml_engine_stream_info *out);
+
+/* Optional host-to-client arrival-latency window. This is measured at entry to
+ * the ESPlus renderer callback, not at decode completion or physical display.
+ * The caller sets struct_size = sizeof(ml_engine_capture_timing_info). */
+typedef struct ml_engine_capture_timing_info {
+  int32_t struct_size;
+  uint32_t supported;
+  uint32_t synchronized;
+  uint32_t sample_count;
+  uint64_t min_latency_us;
+  uint64_t max_latency_us;
+  uint64_t average_latency_us;
+} ml_engine_capture_timing_info;
+int ml_engine_get_capture_timing_info(ml_engine_capture_timing_info *out);
+
 /* 1 once ESPlus has started and accepted video output; used for displayVideo. */
 int ml_engine_video_ready(void);
 /* Bitmask: 1=evdev keyboard, 2=evdev mouse, 4=evdev gamepad. */

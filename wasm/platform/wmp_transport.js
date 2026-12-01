@@ -556,7 +556,7 @@
       }
       // Forward performance samples to the WebApp overlay, but keep their
       // high-frequency payloads out of the transport diagnostic log.
-      var isPerformanceStatsSample = /^(StatMsg: |GraphMsg: |HostLatencyMsg: |ProgressMsg: )/.test(String(message.event || ''));
+      var isPerformanceStatsSample = /^(StatMsg: |StatsSessionInfoMsg: |GraphMsg: |HostLatencyMsg: |ProgressMsg: )/.test(String(message.event || ''));
       if (!isPerformanceStatsSample) {
         debugLog('native event received', {
           event: message.event || null,
@@ -1208,29 +1208,22 @@
   function sendInput(command, payload) {
     if (!command || !payload || typeof payload !== 'object') return Promise.resolve(false);
 
-    // MessagePort is synchronous once both trusted ports are open. Do not add
-    // a Promise continuation to every keyboard, mouse or gamepad sample.
-    if (remotePort && localPort) {
-      try {
-        return sendInputNow(command, payload);
-      } catch (error) {
-        debugLog('native input forwarding failed', {
-          command: command,
-          error: errorDetails(error)
-        });
-        return false;
-      }
-    }
+    // Control forwarding depends only on the already-established MessagePort
+    // channel. It must not inspect or decide stream/session lifecycle, and must
+    // never call connect(), which can launch the service and its supervisor.
+    // If the service/port is unavailable, this input simply fails; later input
+    // can succeed once the lifecycle owner has made the service available.
+    if (!remotePort || !localPort) return Promise.resolve(false);
 
-    return connect().then(function() {
+    try {
       return sendInputNow(command, payload);
-    }).catch(function(error) {
+    } catch (error) {
       debugLog('native input forwarding failed', {
         command: command,
         error: errorDetails(error)
       });
       return false;
-    });
+    }
   }
 
   function sendKey(keyCode, keyAction, modifiers) {
@@ -1971,6 +1964,11 @@
     }
   }
 
+  // These handlers are installed once for this page-lifetime transport singleton.
+  // They deliberately survive close()/stopStream(): the same transport object is
+  // reused by later ESPlusPlayer sessions, and every input path is gated by
+  // nativeInputActive() (or only clears local pointer/key state). Removing and
+  // re-adding them per stream would risk duplicate or missing input handlers.
   if (global.document && global.document.addEventListener) {
     global.document.addEventListener('keydown', onPhysicalKeyboard, true);
     global.document.addEventListener('keyup', onPhysicalKeyboard, true);
@@ -2075,6 +2073,10 @@
     toggleStats: function() { return request('toggle_stats'); },
     probeEsplus: function() { return request('probe_esplus'); },
     startStream: function(parameters) {
+      // A new stream request must not inherit input permission from an older
+      // session while native startup is still in progress.
+      startSessionAccepted = false;
+      nativeTerminationEventSeen = false;
       var requestParameters = {};
       if (mouseEmulationActive) setMouseEmulationActive(false);
       if (mouseEmulationTimer !== null) {
@@ -2103,10 +2105,14 @@
       return request('start_session', requestParameters);
     },
     stopStream: function() {
+      // Close the input gate before the asynchronous native stop request.
+      startSessionAccepted = false;
       resetGamepadShortcutState();
       return request('stop_session');
     },
     releaseSession: function() {
+      // A released session must never accept further control input.
+      startSessionAccepted = false;
       return request('release_session');
     },
     waitForTermination: function(timeoutMs) {

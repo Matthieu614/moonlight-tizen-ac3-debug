@@ -5,14 +5,15 @@
 extern "C" {
 #endif
 
-int ml_avoc_set_game_mode_with_retry(int save_type, int on, int max_retries);
-int ml_avoc_force_game_mode_off(int max_retries);
+int ml_avoc_set_cloud_game_mode_with_retry(int on, int max_retries);
 
-/*
- * Cloud Game Mode and standalone Picture Mode wrappers are retained as
- * commented reference implementations in engine_avoc.c. They are not part
- * of the active API and are deliberately not declared here.
- */
+/* Session-scoped deferred Cloud Game Mode activation for ESPlus playback. */
+void ml_avoc_cloud_game_mode_session_begin(int enable);
+void ml_avoc_cloud_game_mode_on_video_ready_tick(void);
+void ml_avoc_cloud_game_mode_session_end(void);
+
+/* -1 while an enabled request is pending, otherwise 0 (off) or 1 (ON accepted). */
+int ml_avoc_cloud_game_mode_status(void);
 
 #ifdef __cplusplus
 }

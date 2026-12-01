@@ -147,13 +147,63 @@ var LOG_SHOW_PRIVATE_DATA = false;
   };
 })();
 
-// Initialize global variables and constants
-var appInfo = tizen.application.getAppInfo(); // Retrieve the application information
-var platformVer = tizen.systeminfo.getCapability("http://tizen.org/feature/platform.version"); // Retrieve the device platform version
+// Keep platform metadata uninitialized until the launch presentation has finished.
+// These synchronous Tizen API calls used to run while index.js was evaluated,
+// competing with the splash animation on the WebView's main thread.
+var appInfo = null;
+var platformVer = null;
+var pmsApiVersion = null;
+var pmsMemoryApiSupported = false;
+var pmsMemoryCallbackApiSupported = false;
+var modelSeries = null;
+var modelName = null;
+var modelGroup = null;
+var startupDeviceInfoInitialized = false;
 
-var modelSeries = webapis.productinfo.getModel(); // Retrieve the device model series
-var modelName = webapis.productinfo.getRealModel(); // Retrieve the device model name
-var modelGroup = webapis.productinfo.getModelCode(); // Retrieve the device model group
+function initializeStartupDeviceInfo() {
+  if (startupDeviceInfoInitialized) return;
+  startupDeviceInfoInitialized = true;
+
+  try {
+    appInfo = tizen.application.getAppInfo();
+  } catch (error) {
+    console.warn('%c[index.js, startup]', 'color: gray;', 'Could not read application information:', error);
+  }
+  try {
+    platformVer = tizen.systeminfo.getCapability("http://tizen.org/feature/platform.version");
+  } catch (error) {
+    console.warn('%c[index.js, startup]', 'color: gray;', 'Could not read Tizen platform version:', error);
+  }
+
+  // Detect PMS only after the splash. Keep the read-only memory getters
+  // independent from the optional over-limit notification callback.
+  try {
+    var startupPms = typeof webapis !== 'undefined' ? webapis.pms : null;
+    if (startupPms && typeof startupPms.getVersion === 'function') {
+      var detectedPmsVersion = startupPms.getVersion();
+      if (typeof detectedPmsVersion === 'string' && detectedPmsVersion.trim()) {
+        pmsApiVersion = detectedPmsVersion.trim();
+        pmsMemoryApiSupported =
+          typeof startupPms.getWebAppMemoryUsage === 'function' &&
+          typeof startupPms.getWebAppMemoryLimit === 'function';
+        pmsMemoryCallbackApiSupported =
+          typeof startupPms.setMemoryUsageCallback === 'function' &&
+          typeof startupPms.unsetMemoryUsageCallback === 'function';
+      }
+    }
+  } catch (error) {
+    pmsApiVersion = null;
+    pmsMemoryApiSupported = false;
+    pmsMemoryCallbackApiSupported = false;
+    console.warn('%c[index.js, PMS]', 'color: gray;', 'PMS API version detection failed; memory APIs will remain disabled:', error);
+  }
+  window._pmsApiVersion = pmsApiVersion;
+  window._pmsMemoryApiSupported = pmsMemoryApiSupported;
+  window._pmsMemoryCallbackApiSupported = pmsMemoryCallbackApiSupported;
+
+  // TV model identity is not needed by the main UI or streaming path.
+  // It is queried lazily by loadSystemInfo() when the About view is opened.
+}
 var is4kPanel = false;
 var is8kPanel = false;
 var panelCapabilitiesChecked = false;
@@ -180,6 +230,13 @@ var isDeferredStartupStarted = false;
 var deferredStartupTimeout = null;
 var isNormalStartupPreparationStarted = false;
 var isNormalStartupPrepared = false;
+var isStartupUserDataReady = false;
+var pendingNormalSmartHubLaunch = null;
+var pendingNormalSmartHubLaunchTimeout = null;
+var pendingNormalSmartHubLaunchCheckTimer = null;
+var SMART_HUB_NORMAL_STARTUP_WAIT_TIMEOUT = 30000;
+var lastObservedNormalSmartHubPayload = null;
+var normalStreamStartupInProgress = false;
 var isSubnetScanFinished = false; // Indicates if the initial subnet scan has completed
 var subnetScannerLoadPromise = null;
 
@@ -398,6 +455,7 @@ function streamStartupTimeoutFailure(stage, customMessage) {
   window._streamStartupFailureHandled = true;
   console.error('%c[index.js, streamStartupTimeoutFailure]', 'color: red;', message);
 
+  normalStreamStartupInProgress = false;
   if (!isInGame) {
     shutdownAmbilightForStreamIfEnabled('stream startup timeout');
   }
@@ -433,7 +491,10 @@ function streamStartupTimeoutFailure(stage, customMessage) {
     if (typeof showStreamTransitionBackground === 'function') showStreamTransitionBackground(finishFailure);
     else {
       var layer = document.getElementById('stream-transition-layer');
-      if (layer) layer.style.display = 'block';
+      if (layer) {
+        layer.classList.add('stream-transition-compositing');
+        layer.style.display = 'block';
+      }
       finishFailure();
     }
   };
@@ -454,6 +515,7 @@ function streamStartupTimeoutFailure(stage, customMessage) {
 // Non-timeout host launch failures follow the same transition -> UI -> error-dialog
 // sequence, while retaining the host API status code and its original message.
 function streamStartupApiFailure(host, message, errorCode, apiMessage) {
+  if (!_directSmartHubLaunch) normalStreamStartupInProgress = false;
   if (streamStartupFailureHandled) return;
   // Direct Smart Hub failures must not enter the normal Apps/Hosts recovery UI.
   if (_directSmartHubLaunch) {
@@ -572,6 +634,152 @@ function flushDeferredMainUiActions() {
   });
 }
 
+// Resources that are useful only while the app grid is on screen.
+var suspendedAppArtworkSources = new WeakMap();
+var suspendedAppArtworkObserver = null;
+var appVisibilitySuspended = false;
+var resumeHostPollingAfterVisibility = false;
+
+function suspendAppArtworkImage(image) {
+  if (!image || image.tagName !== 'IMG') return;
+  var saved = suspendedAppArtworkSources.get(image) || { src: null, srcset: null };
+  var src = image.getAttribute('src');
+  var srcset = image.getAttribute('srcset');
+  if (src !== null) saved.src = src;
+  if (srcset !== null) saved.srcset = srcset;
+  if (saved.src === null && saved.srcset === null) return;
+  suspendedAppArtworkSources.set(image, saved);
+  if (src !== null) image.removeAttribute('src');
+  if (srcset !== null) image.removeAttribute('srcset');
+}
+
+function suspendAppGridArtwork() {
+  var grid = document.getElementById('game-grid');
+  if (!grid) return;
+  Array.prototype.forEach.call(grid.querySelectorAll('img'), suspendAppArtworkImage);
+  if (suspendedAppArtworkObserver || typeof MutationObserver !== 'function') return;
+  suspendedAppArtworkObserver = new MutationObserver(function(records) {
+    records.forEach(function(record) {
+      if (record.type === 'attributes') {
+        suspendAppArtworkImage(record.target);
+        return;
+      }
+      record.addedNodes.forEach(function(node) {
+        if (node.nodeType !== 1) return;
+        if (node.tagName === 'IMG') suspendAppArtworkImage(node);
+        if (node.querySelectorAll) {
+          Array.prototype.forEach.call(node.querySelectorAll('img'), suspendAppArtworkImage);
+        }
+      });
+    });
+  });
+  suspendedAppArtworkObserver.observe(grid, {
+    childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset']
+  });
+}
+
+function restoreAppGridArtwork() {
+  if (suspendedAppArtworkObserver) {
+    suspendedAppArtworkObserver.disconnect();
+    suspendedAppArtworkObserver = null;
+  }
+  var grid = document.getElementById('game-grid');
+  if (!grid) return;
+  Array.prototype.forEach.call(grid.querySelectorAll('img'), function(image) {
+    var saved = suspendedAppArtworkSources.get(image);
+    if (!saved) return;
+    if (saved.srcset !== null) image.setAttribute('srcset', saved.srcset);
+    if (saved.src !== null) image.setAttribute('src', saved.src);
+    suspendedAppArtworkSources.delete(image);
+  });
+}
+
+function isAmbientContentViewVisible() {
+  var mainUi = document.getElementById('main-ui-layer');
+  var mainContent = document.getElementById('main-content');
+  var transition = document.getElementById('stream-transition-layer');
+  return !document.hidden && !isInGame && mainUi && mainContent &&
+    !mainUi.classList.contains('ui-inactive') &&
+    getComputedStyle(mainUi).display !== 'none' &&
+    !mainContent.classList.contains('settings-view-active') &&
+    transition && getComputedStyle(transition).display === 'none';
+}
+
+function resumeBackgroundUiResources() {
+  if (document.hidden || !isMainUiLayerActive()) return;
+  var transition = document.getElementById('stream-transition-layer');
+  if (transition && getComputedStyle(transition).display !== 'none') {
+    if (typeof syncScreensaverTimer === 'function') syncScreensaverTimer();
+    return;
+  }
+  restoreAppGridArtwork();
+  if (isAmbientContentViewVisible() && typeof updateAmbientBackgroundActivation === 'function') {
+    updateAmbientBackgroundActivation(true);
+  }
+  if (resumeHostPollingAfterVisibility && !isInGame) {
+    resumeHostPollingAfterVisibility = false;
+    startPollingHosts();
+  }
+  if (typeof syncScreensaverTimer === 'function') syncScreensaverTimer();
+}
+
+function handleAppVisibilityChange() {
+  if (document.hidden) {
+    appVisibilitySuspended = true;
+    streamTransitionLastFrameTime = 0;
+    var transition = document.getElementById('stream-transition-layer');
+    resumeHostPollingAfterVisibility = !isInGame && isMainUiLayerActive() &&
+      transition && getComputedStyle(transition).display === 'none';
+    stopPollingHosts();
+    suspendAppGridArtwork();
+    if (typeof updateAmbientBackgroundActivation === 'function') {
+      updateAmbientBackgroundActivation(false);
+    }
+    if (streamTransitionAnimationFrame !== null) {
+      window.cancelAnimationFrame(streamTransitionAnimationFrame);
+      streamTransitionAnimationFrame = null;
+    }
+    // Drop the transition canvas backing store and its per-star objects while the
+    // app is off-screen. The transition state itself remains intact for resume.
+    if (streamTransitionCanvas) {
+      streamTransitionStars = [];
+      // Detach the WebGL-backed element so its context can be reclaimed while hidden.
+      if (streamTransitionRenderer === 'webgl2') {
+        replaceStreamTransitionCanvas(streamTransitionCanvas);
+      }
+      releaseStreamTransitionWebGL();
+      streamTransitionRenderer = 'none';
+      // Release the backing store completely while the transition is off-screen.
+      streamTransitionCanvas.width = 0;
+      streamTransitionCanvas.height = 0;
+      streamTransitionCanvas = null;
+      streamTransitionContext = null;
+    }
+    if (typeof syncScreensaverTimer === 'function') syncScreensaverTimer();
+    return;
+  }
+
+  if (!appVisibilitySuspended) {
+    if (typeof syncScreensaverTimer === 'function') syncScreensaverTimer();
+    return;
+  }
+  appVisibilitySuspended = false;
+  if (streamTransitionVisible && streamTransitionAnimationFrame === null) {
+    var transitionCanvas = createStreamTransitionBackground();
+    if (transitionCanvas) {
+      transitionCanvas.width = Math.max(1, window.innerWidth);
+      transitionCanvas.height = Math.max(1, window.innerHeight);
+      if (initializeStreamTransitionRenderer(transitionCanvas) && streamTransitionBackgroundEnabled) {
+        initializeStreamTransitionStars();
+        animateStreamTransitionBackground();
+      }
+    }
+  }
+  resumeBackgroundUiResources();
+}
+
+document.addEventListener('visibilitychange', handleAppVisibilityChange);
+
 function showUiLayer(layerId, callback) {
   var layer = resolveUiElement(layerId);
   if (!layer) { if (typeof callback === 'function') callback(); return; }
@@ -581,7 +789,7 @@ function showUiLayer(layerId, callback) {
     if (typeof callback === 'function') callback();
     if (layer.id === 'main-ui-layer') {
       flushDeferredMainUiActions();
-      if (typeof syncScreensaverTimer === 'function') syncScreensaverTimer();
+      resumeBackgroundUiResources();
     }
     return;
   }
@@ -607,7 +815,7 @@ function showUiLayer(layerId, callback) {
     if (typeof callback === 'function') callback();
     if (layer.id === 'main-ui-layer') {
       flushDeferredMainUiActions();
-      if (typeof syncScreensaverTimer === 'function') syncScreensaverTimer();
+      resumeBackgroundUiResources();
     }
   }, UI_FADE_DURATION_MS);
 }
@@ -682,6 +890,19 @@ function fadeInUiElement(elementOrId, displayValue, callback) {
     uiElementFadeTimers.delete(element);
     if (typeof callback === 'function') callback();
   }, UI_FADE_DURATION_MS));
+}
+
+// Cancel a pending fade without changing visibility; callers can then safely
+// prepare an element for a new presentation request.
+function cancelUiElementFade(elementOrId) {
+  var element = resolveUiElement(elementOrId);
+  if (!element) return;
+  var existingTimer = uiElementFadeTimers.get(element);
+  if (existingTimer) window.clearTimeout(existingTimer);
+  uiElementFadeTimers.delete(element);
+  element._uiFadeToken = (element._uiFadeToken || 0) + 1;
+  element._uiFadeTarget = null;
+  element.style.transition = 'none';
 }
 
 function fadeOutUiElement(elementOrId, callback) {
@@ -930,6 +1151,15 @@ function stopDisabledSwitchAppearanceObserver() {
 // The direct Smart Hub route skips the full home-screen listener setup, but the
 // streaming menu still needs the shared gamepad polling and navigation input path.
 var gamepadNavigationInputInitialized = false;
+
+function navigateGamepadAccept() { Navigation.accept(); }
+function navigateGamepadBack() { Navigation.back(); }
+function navigateGamepadSwitch() { Navigation.switch(); }
+function navigateGamepadUp() { Navigation.up(); }
+function navigateGamepadDown() { Navigation.down(); }
+function navigateGamepadLeft() { Navigation.left(); }
+function navigateGamepadRight() { Navigation.right(); }
+
 function initializeGamepadNavigationInput() {
   if (gamepadNavigationInputInitialized) return;
   gamepadNavigationInputInitialized = true;
@@ -940,57 +1170,55 @@ function initializeGamepadNavigationInput() {
     isGamepadActive = true;
     const gamepadIndex = e.detail.gamepadIndex;
     const changes = e.detail.changes;
-    // Iterate through each change in the gamepad input
-    changes.forEach((change) => {
-      const { type, index, pressed, value } = change;
-      if (type === 'button') {
-        // Handle button mapping
-        const buttonMapping = {
-          0: () => delayedNavigation(() => Navigation.accept(), gamepadIndex),
-          1: () => delayedNavigation(() => Navigation.back(), gamepadIndex),
-          8: () => delayedNavigation(() => Navigation.switch(), gamepadIndex),
-        };
-        // Handle D-Pad mapping
-        const dPadMapping = {
-          12: () => Navigation.up(),
-          13: () => Navigation.down(),
-          14: () => Navigation.left(),
-          15: () => Navigation.right(),
-        };
-        // Handle button press
-        if (pressed) {
-          if (buttonMapping[index]) {
-            buttonMapping[index]();
-            // Clear repeat action and timeout for non-navigation buttons
+    for (let i = 0; i < changes.length; i++) {
+      const change = changes[i];
+      if (change.type === 'button') {
+        if (!change.pressed) {
+          stopGamepadRepeat(gamepadIndex);
+          continue;
+        }
+
+        let action = null;
+        switch (change.index) {
+          case 0:
+            delayedNavigation(navigateGamepadAccept, gamepadIndex);
             stopGamepadRepeat(gamepadIndex);
-          } else if (dPadMapping[index]) {
-            dPadMapping[index]();
-            startGamepadRepeat(dPadMapping[index], gamepadIndex);
-          }
+            break;
+          case 1:
+            delayedNavigation(navigateGamepadBack, gamepadIndex);
+            stopGamepadRepeat(gamepadIndex);
+            break;
+          case 8:
+            delayedNavigation(navigateGamepadSwitch, gamepadIndex);
+            stopGamepadRepeat(gamepadIndex);
+            break;
+          case 12: action = navigateGamepadUp; break;
+          case 13: action = navigateGamepadDown; break;
+          case 14: action = navigateGamepadLeft; break;
+          case 15: action = navigateGamepadRight; break;
+        }
+        if (action) {
+          action();
+          startGamepadRepeat(action, gamepadIndex);
+        }
+      } else if (change.type === 'axis') {
+        let action = null;
+        if (change.index === 0) {
+          if (change.value < -ACTION_THRESHOLD) action = navigateGamepadLeft;
+          else if (change.value > ACTION_THRESHOLD) action = navigateGamepadRight;
+        } else if (change.index === 1) {
+          if (change.value < -ACTION_THRESHOLD) action = navigateGamepadUp;
+          else if (change.value > ACTION_THRESHOLD) action = navigateGamepadDown;
+        }
+
+        if (action) {
+          delayedNavigation(action, gamepadIndex);
+          startGamepadRepeat(action, gamepadIndex);
         } else {
-          // Clear repeat action and timeout if button is released
           stopGamepadRepeat(gamepadIndex);
         }
-      } else if (type === 'axis') {
-        // Handle axis mapping
-        const axisMapping = {
-          0: (value) => value < -ACTION_THRESHOLD ? (delayedNavigation(() => Navigation.left(), gamepadIndex), () => Navigation.left()) :
-            value > ACTION_THRESHOLD ? (delayedNavigation(() => Navigation.right(), gamepadIndex), () => Navigation.right()) : null,
-          1: (value) => value < -ACTION_THRESHOLD ? (delayedNavigation(() => Navigation.up(), gamepadIndex), () => Navigation.up()) :
-            value > ACTION_THRESHOLD ? (delayedNavigation(() => Navigation.down(), gamepadIndex), () => Navigation.down()) : null,
-        };
-        // Handle axis value
-        if (axisMapping[index]) {
-          const axisValue = axisMapping[index](value);
-          if (axisValue && Math.abs(value) > ACTION_THRESHOLD) {
-            startGamepadRepeat(axisValue, gamepadIndex);
-          } else {
-            // Clear this controller's repeat when its axis returns to neutral.
-            stopGamepadRepeat(gamepadIndex);
-          }
-        }
       }
-    });
+    }
   });
 
   // A disconnected controller must not leave a repeating navigation action queued.
@@ -1006,20 +1234,20 @@ function initializeGamepadNavigationInput() {
 }
 
 // Called by the common.js module
+var mainUiListenersAttached = false;
 function attachListeners() {
+  // common.js may expose/reinvoke this initializer; bind page-level UI handlers only once.
+  if (mainUiListenersAttached) return;
+  mainUiListenersAttached = true;
+
   if (!window._streamTransitionResizeListenerAttached) {
     window.addEventListener('resize', resizeStreamTransitionBackground);
     window._streamTransitionResizeListenerAttached = true;
   }
   changeUiModeForWasmLoad();
 
-  // Ambilight preferences are loaded at startup; its settings UI and
-  // compatibility check are initialized only when the user opens Settings.
-  if (window.i18n && typeof window.i18n.onRefresh === 'function') {
-    window.i18n.onRefresh(loadSystemInfo);
-  } else {
-    loadSystemInfo();
-  }
+  // System diagnostics are not part of application startup. loadSystemInfo()
+  // is called only when the user opens the About view.
 
   const i18nInitPromise = (window.i18n && typeof window.i18n.init === 'function')
     ? window.i18n.init().catch((error) => {
@@ -1186,6 +1414,7 @@ function changeUiModeForWasmLoad() {
 
 function finishNormalStartupPreparation() {
   isNormalStartupPrepared = true;
+  tryStartPendingNormalSmartHubLaunch();
 }
 
 function loadConfigSummarySettings(callback) {
@@ -1268,7 +1497,7 @@ function loadConfigSummarySettings(callback) {
     applyMenuValue('videoCodec', '.videoCodecMenu', result && result.videoCodec);
     completeOne();
   });
-  applySwitch('optimizeBitrate', '#optimizeBitrateBtn', false);
+  applySwitch('optimizeBitrate', '#optimizeBitrateBtn', true);
   applySwitch('hdrMode', '#hdrModeBtn', false);
   applySwitch('ac3AudioMode', '#ac3AudioModeBtn', false);
   applySwitch('gameMode', '#gameModeBtn',
@@ -1377,6 +1606,10 @@ function startDeferredNormalStartup() {
     restoreUiAfterWasmLoad();
   }
 
+  // Start memory-pressure monitoring only after the normal interface is visible.
+  // Direct Smart Hub launches never enter this normal-UI startup path.
+  registerMemoryUsageCallback();
+
   var runStartupWork = function() {
     if (window.componentHandler && typeof window.componentHandler.upgradeDom === 'function') {
       window.componentHandler.upgradeDom();
@@ -1389,16 +1622,17 @@ function startDeferredNormalStartup() {
       // HTML launch presentation has completed. Keep it aligned with host recovery.
       restoreUpdateBadgeFromCache();
       loadUserData().then(function() {
+        isStartupUserDataReady = true;
+        tryStartPendingNormalSmartHubLaunch();
         if (typeof window.startNormalStartupWasm === 'function') {
           window.startNormalStartupWasm();
         } else {
           console.error('%c[index.js, startDeferredNormalStartup]', 'color: red;', 'Deferred WebAssembly startup hook is unavailable.');
         }
 
-        // Deep links are independent of Preview publication support, but must not
-        // start a stream before the complete persisted preference collection is ready.
+        // Recover a request that was already present before the listener was attached.
+        // If it was also delivered as an event, handleDeepLink() de-duplicates it.
         handleDeepLink();
-        window.addEventListener('appcontrol', handleDeepLink);
       }).catch(function(error) {
         console.error('%c[index.js, startDeferredNormalStartup]', 'color: red;', 'Normal startup cannot continue without the complete saved preference collection:', error);
         snackbarLogPersistent(t('Moonlight could not load its saved streaming settings.'));
@@ -1478,6 +1712,7 @@ function startDirectSmartHubHttpInitialization() {
 
 function moduleDidLoad() {
   _wasmModuleDidLoad = true;
+  if (!_directSmartHubLaunch) tryStartPendingNormalSmartHubLaunch();
   if (_directSmartHubLaunch) {
     // Direct EMSS begins its HTTP initialization only after the delayed WASM
     // runtime has loaded; its encryption polling also belongs after this point.
@@ -1843,6 +2078,8 @@ function snackbarLog(...args) {
   }).then(function() {
     clearQueuedSnackbarNotifications();
     setSnackbarProgress(false);
+    var snackbarElement = document.getElementById('snackbar');
+    if (snackbarElement) snackbarElement.classList.remove('is-memory-warning');
     const translatedMessage = t(...args);
     console.log('%c[index.js, snackbarLog]', 'color: green;', ...args);
     return waitForSnackbarTransform(function() {
@@ -1898,6 +2135,8 @@ function snackbarLogPersistent(...args) {
       if (request.cancelled) return;
 
       clearQueuedSnackbarNotifications();
+      var snackbarElement = document.getElementById('snackbar');
+      if (snackbarElement) snackbarElement.classList.remove('is-memory-warning');
       setSnackbarProgress(true);
       const translatedMessage = t(...args);
       console.log('%c[index.js, snackbarLogPersistent]', 'color: green;', ...args);
@@ -2294,7 +2533,13 @@ function regenerateAppImageThumbnails() {
 
       return Promise.all(refreshes).then(function() {
         if (!isCurrent()) return;
-        return Promise.all(window.previewPromises || []).then(function() {
+        var previewPromisesForUpdate = window.previewPromises || [];
+        var previewPromiseCountForUpdate = previewPromisesForUpdate.length;
+        return Promise.all(previewPromisesForUpdate).then(function() {
+          if (window.previewPromises === previewPromisesForUpdate &&
+              previewPromisesForUpdate.length === previewPromiseCountForUpdate) {
+            window.previewPromises = [];
+          }
           if (!isCurrent()) return;
           var previewHost = _previewApps[host.serverUid];
           if (!previewHost || !Array.isArray(previewHost.apps)) return;
@@ -2314,7 +2559,8 @@ function regenerateAppImageThumbnails() {
             entry.imageRatio = '2by3';
           });
           savePreviewApps();
-          updatePreviewData();
+          // Regeneration can replace image bytes without changing tile URLs.
+          updatePreviewData(true);
         });
       });
     });
@@ -4004,10 +4250,16 @@ function deleteHostDialog(host) {
     delete hosts[host.serverUid];
     // Save the updated hosts
     saveHosts();
-    // Remove the host from the cached preview app list. Publishing is only
-    // triggered by a successful host app-list query.
-    delete _previewApps[host.serverUid];
-    savePreviewApps();
+    // Remove the host from the cached preview app list, then publish the
+    // resulting Smart Hub state after the cache has been restored and saved.
+    ensurePreviewAppsLoaded().then(function() {
+      delete _previewApps[host.serverUid];
+      return savePreviewApps();
+    }).then(function() {
+      updatePreviewData();
+    }).catch(function(error) {
+      console.error('%c[index.js, deleteHostDialog]', 'color: red;', 'Could not update Smart Hub Preview after host deletion:', error);
+    });
     // If host removed, show snackbar message
     snackbarLog('%1$s has been deleted successfully.', host.hostname);
     fadeOutUiElement(deleteHostOverlay);
@@ -4075,10 +4327,16 @@ function deleteAllHostsDialog() {
       storeData('discoverNewHostsAtStartup', true, null);
       // If all hosts removed, show snackbar message
       snackbarLog('All hosts have been deleted successfully.');
-      // Clear the cached preview app list. Do not publish as a side effect
-      // of host deletion; publishing is triggered only by successful app-list queries.
-      _previewApps = {};
-      savePreviewApps();
+      // Clear the cached preview app list and publish the empty Smart Hub
+      // state after the cache has been restored and saved.
+      ensurePreviewAppsLoaded().then(function() {
+        _previewApps = {};
+        return savePreviewApps();
+      }).then(function() {
+        updatePreviewData();
+      }).catch(function(error) {
+        console.error('%c[index.js, deleteAllHostsDialog]', 'color: red;', 'Could not clear Smart Hub Preview after deleting all hosts:', error);
+      });
       fadeOutUiElement(deleteHostOverlay);
       closeUiDialog(deleteHostDialog);
       isDialogOpen = false;
@@ -4292,10 +4550,12 @@ function showSettings() {
   // Stop every ambient background before the Settings loading/transition screen is shown.
   updateAmbientBackgroundActivation(false);
 
-  // Restore the last visited category while keeping focus in the left navigation.
+  // Every time Settings is opened, start from the first category.
+  // The category order in the navigation defines which one is first (Basic settings).
   const categories = Array.from(document.querySelectorAll('.settings-category'));
-  const rememberedIndex = categories.findIndex(item => item.dataset.category === lastSettingsCategory);
-  Views.Settings.view.index = rememberedIndex >= 0 ? rememberedIndex : 0;
+  lastSettingsCategory = categories.length && categories[0].dataset.category
+    ? categories[0].dataset.category : 'basicSettings';
+  Views.Settings.view.index = 0;
   showSettingsOverview(lastSettingsCategory);
   const settingsPane = document.getElementById('settings-right-pane');
   if (settingsPane) {
@@ -4366,6 +4626,7 @@ function resetSettingsView() {
 
 // Return to the category overview without discarding the last visited category.
 function showSettingsOverview(category) {
+  updateAboutWebGLPreview(false);
   const targetCategory = category || lastSettingsCategory;
   resetSettingsView();
 
@@ -4381,7 +4642,42 @@ function showSettingsOverview(category) {
 }
 
 // Navigate to the provided settings view by pushing the target view and set the focus to the setting
-function navigateSettingsView(view) {
+function updateAboutWebGLPreview(active) {
+  var preview = document.getElementById('systemInfoWebGLPreview');
+  if (!preview) return;
+
+  // Preview rendering is independent of the full-screen ambient background.
+  // Stop every renderer first so changing presets cannot leave stale canvases
+  // or multiple animation loops attached to the About panel.
+  if (typeof window.stopAmbientWavesWebGL === 'function') {
+    window.stopAmbientWavesWebGL();
+  }
+  if (window.AmbientBubblesWebGL) window.AmbientBubblesWebGL.stop();
+  if (window.AmbientSymbolsWebGL) window.AmbientSymbolsWebGL.stop();
+  while (preview.firstChild) preview.removeChild(preview.firstChild);
+  preview.removeAttribute('data-preview-preset');
+
+  if (!active || !ambientBackgroundPreferenceLoaded || ambientBackgroundPreset === 'none') {
+    return;
+  }
+
+  preview.setAttribute('data-preview-preset', ambientBackgroundPreset);
+  if (ambientBackgroundPreset === 'waves') {
+    if (typeof window.startAmbientWavesWebGL === 'function') {
+      window.startAmbientWavesWebGL(preview);
+    }
+  } else if (ambientBackgroundPreset === 'bubbles') {
+    if (window.AmbientBubblesWebGL) {
+      window.AmbientBubblesWebGL.start(preview);
+    }
+  } else if (ambientBackgroundPreset === 'symbols') {
+    if (window.AmbientSymbolsWebGL) {
+      window.AmbientSymbolsWebGL.start(preview);
+    }
+  }
+}
+
+function navigateSettingsView(view, allowAboutDiagnostics) {
   // Reset to the top of the view first, then select its first available control.
   if (view && view.view && typeof view.view.reset === 'function') {
     view.view.reset();
@@ -4400,11 +4696,20 @@ function navigateSettingsView(view) {
 
   Navigation.pop();
   Navigation.push(view);
+  var isAboutView = view === Views.AboutSettings;
+  updateAboutWebGLPreview(isAboutView);
+  // Diagnostics must be initiated by an actual user action on the About category.
+  // Merely restoring or switching navigation state must never query TV metadata.
+  if (isAboutView && allowAboutDiagnostics === true) loadSystemInfo();
   setTimeout(() => Navigation.switch(), 250);
 }
 
 // Handle category selection, display appropriate options, and navigate to the provided settings pane
-function handleSettingsView(category) {
+function handleSettingsView(category, sourceEvent) {
+  // About diagnostics are permitted only when the About category handler is
+  // actually activated. Remote-control navigation may synthesize the click,
+  // so require the handler's event object rather than event.isTrusted.
+  var allowAboutDiagnostics = category !== 'aboutSettings' || !!sourceEvent;
   // Remember the selected category and restore full opacity for option navigation.
   lastSettingsCategory = category;
   const settingsPane = document.getElementById('settings-right-pane');
@@ -4462,7 +4767,7 @@ function handleSettingsView(category) {
       navigateSettingsView(Views.AdvancedSettings);
       break;
     case 'aboutSettings': // Navigate to the AboutSettings view
-      navigateSettingsView(Views.AboutSettings);
+      navigateSettingsView(Views.AboutSettings, allowAboutDiagnostics);
       break;
     default:
       break;
@@ -5114,12 +5419,42 @@ function wakeOnLanWarningDialog(host) {
   });
 }
 
-// Restart the application only after the independent Ambilight service has exited.
+// Restart only after checking and cleaning up both independent native services.
+// Their normal lifecycle is limited to streaming, so either process still running
+// on the About screen is treated as an orphan left behind by an earlier failure.
 function restartApplication() {
-  var reload = function() { window.location.reload(true); };
-  shutdownAmbilightForStreamIfEnabled('application restart').then(reload, function(error) {
-    console.warn('[ambilight] Could not shut down service before restart:', error);
-    reload();
+  var cleanupTasks = [];
+
+  var ambilight = window.moonlightAmbilight;
+  if (ambilight && typeof ambilight.shutdown === 'function') {
+    cleanupTasks.push(Promise.resolve().then(function() {
+      // shutdown() also checks for and terminates an orphaned process even when
+      // this page instance did not start it and its local active flag is false.
+      return ambilight.shutdown();
+    }).catch(function(error) {
+      console.warn('[ambilight] Could not fully stop the service before restart:', error);
+    }));
+  } else {
+    console.warn('[ambilight] Shutdown API is unavailable during application restart.');
+  }
+
+  var wmp = window.ESPlusPlayerTransport;
+  if (wmp && typeof wmp.abortPreparedStartup === 'function') {
+    cleanupTasks.push(Promise.resolve().then(function() {
+      // This closes the watchdog and stops/verifies both the WMP service and
+      // its independent supervisor, regardless of the currently selected engine.
+      return wmp.abortPreparedStartup();
+    }).catch(function(error) {
+      console.warn('[esplusplayer] Could not fully stop native WMP processes before restart:', error);
+    }));
+  } else {
+    console.warn('[esplusplayer] Native WMP cleanup API is unavailable during application restart.');
+  }
+
+  Promise.all(cleanupTasks).then(function() {
+    // Reloading the document resets all page/WASM state. common.js then runs
+    // the normal launch presentation before replaying the regular startup path.
+    window.location.reload();
   });
 }
 
@@ -5201,6 +5536,7 @@ function requiredRestartAppDialog() {
 
 // Stop the independent Ambilight service before returning to Smart Hub.
 function exitApplication() {
+  unregisterMemoryUsageCallback();
   var application;
   try {
     application = tizen.application.getCurrentApplication();
@@ -5425,6 +5761,45 @@ function finishAppsModeAfterStreamTransition(skipNavigationAudioRestore) {
 }
 
 // Show the Apps grid
+// Build app cards in small tasks so a large host library cannot monopolize
+// the main thread and starve input, animation, or browser rendering.
+function runAppGridInBatches(items, batchSize, processItem, shouldCancel) {
+  return new Promise(function(resolve, reject) {
+    var index = 0;
+
+    function processBatch() {
+      if (shouldCancel && shouldCancel()) {
+        resolve();
+        return;
+      }
+
+      try {
+        var end = Math.min(index + batchSize, items.length);
+        while (index < end) {
+          if (shouldCancel && shouldCancel()) {
+            resolve();
+            return;
+          }
+          processItem(items[index], index);
+          index++;
+        }
+      } catch (error) {
+        reject(error);
+        return;
+      }
+
+      if (index >= items.length) {
+        resolve();
+      } else {
+        // A macrotask yield lets the browser paint and dispatch remote-control input.
+        window.setTimeout(processBatch, 0);
+      }
+    }
+
+    processBatch();
+  });
+}
+
 function showApps(host, options) {
   return new Promise((resolve, reject) => {
     var settled = false;
@@ -5450,7 +5825,13 @@ function showApps(host, options) {
       Promise.resolve(dismissal).catch(function(error) {
         console.warn('%c[index.js, showApps]', 'color: gray;', 'Could not dismiss the loading snackbar after a successful app-list operation:', error);
       }).then(function() {
-        if (ownsAppListLock) unlockAppListInteraction();
+        if (ownsAppListLock) {
+          unlockAppListInteraction();
+          // showAppsMode() defers Navigation.switch() while this operation owns
+          // the interaction lock. Restore the Apps navigation only after the
+          // successful list render has released that lock.
+          Navigation.switch();
+        }
         resolve();
       });
     };
@@ -5505,7 +5886,7 @@ function showApps(host, options) {
     }
 
     try {
-      // Keep the Apps grid dimmed and non-interactive until every card image is ready.
+      // Keep the Apps grid dimmed and non-interactive until its DOM reconciliation is complete.
       if (!suppressLoadingSnackbar && !appListInteractionLocked) {
         lockAppListInteraction();
         ownsAppListLock = true;
@@ -5556,6 +5937,16 @@ function showApps(host, options) {
         $('#game-grid').show();
 
         if (appList.length == 0) {
+          // A locked refresh can legitimately confirm that every cached app was
+          // removed. Clear stale cards before displaying the empty-list state.
+          if (preserveExistingAppGrid) {
+            var existingGrid = document.getElementById('game-grid');
+            if (existingGrid) {
+              Array.from(existingGrid.querySelectorAll('.game-container')).forEach(function(card) {
+                card.remove();
+              });
+            }
+          }
           // Persist even an empty successful result so stale application names are discarded.
           cacheHostAppList(host, appList);
           updatePreviewData();
@@ -5568,7 +5959,7 @@ function showApps(host, options) {
           }
           clearViewLoadingSnackbarTimer();
           // Navigate to the Apps view
-          showAppsMode(ownsAppListLock || !!(options && options.keepInteractionLocked));
+          showAppsMode(appListInteractionLocked || !!(options && options.keepInteractionLocked));
           // Stream recovery excludes this host from the global polling restart.
           // With no apps there are no box-art downloads to trigger the usual resume.
           beginBackgroundPollingOfHost(host);
@@ -5582,30 +5973,18 @@ function showApps(host, options) {
         host._memCachedApplist = sortedAppList.slice();
 
         if (preserveExistingAppGrid) {
-          // Reconcile by app ID instead of tearing down the entire visible list.
+          // Remove only cards that disappeared from the host list. The common
+          // renderer below creates newly added cards, updates changed titles,
+          // and leaves healthy existing cards and their artwork untouched.
           const grid = document.getElementById('game-grid');
-          // A cached empty list may have rendered the empty-state illustration.
-          // Remove it only when the confirmed list now contains applications.
-          if (sortedAppList.length > 0) {
-            var emptyState = grid.querySelector('img[src="static/res/applist_empty.svg"]');
-            if (emptyState) emptyState.remove();
-          }
-          const desiredIds = new Set(sortedAppList.map(function(app) {
+          var desiredIds = new Set(sortedAppList.map(function(app) {
             return 'game-container-' + app.id;
           }));
           Array.from(grid.querySelectorAll('.game-container')).forEach(function(card) {
             if (!desiredIds.has(card.id)) card.remove();
           });
-          sortedAppList.forEach(function(app) {
-            const card = document.getElementById('game-container-' + app.id);
-            if (!card) return;
-            const title = card.querySelector('.game-text');
-            if (title && title.textContent !== app.title) {
-              title.textContent = app.title;
-              title.classList.toggle('disable-animation', app.title.length <= 20);
-              card.setAttribute('aria-label', app.title);
-            }
-          });
+          var emptyState = grid.querySelector('img[src="static/res/applist_empty.svg"]');
+          if (emptyState) emptyState.remove();
         }
 
         // Keep the host's app ID/title mapping available independently of Smart Hub support.
@@ -5622,12 +6001,21 @@ function showApps(host, options) {
         // Reset preview promises for this showApps invocation
         window.previewPromises = [];
 
-        sortedAppList.forEach(function(app) {
+        return runAppGridInBatches(sortedAppList, 3, function(app) {
           // Keep healthy cards untouched. A card showing the error artwork is retried
           // on the next differential refresh after its cached source was invalidated.
           var existingCard = document.getElementById('game-container-' + app.id);
           var existingImage = existingCard && existingCard.querySelector('img[data-artwork-error="true"]');
-          if (preserveExistingAppGrid && existingCard && !existingImage) return;
+          if (preserveExistingAppGrid && existingCard && !existingImage) {
+            // Update metadata in place without replacing the card or its artwork.
+            var existingTitle = existingCard.querySelector('.game-text');
+            if (existingTitle && existingTitle.textContent !== app.title) {
+              existingTitle.textContent = app.title;
+              existingTitle.classList.toggle('disable-animation', app.title.length <= 20);
+              existingCard.setAttribute('aria-label', app.title);
+            }
+            return;
+          }
           if (existingImage) existingImage.remove();
 
           // Double clicking the button will cause multiple box arts to appear.
@@ -5708,7 +6096,7 @@ function showApps(host, options) {
           }) : null;
           var boxArtPromise = new Promise(function(resolveBoxArt, rejectBoxArt) {
             host.getBoxArt(app.id, options && options.forceRefreshBoxArt === true).then(function(resolvedPromise) {
-              // A card is ready only after its actual image has loaded.
+              // Track the card image load independently from the host app-list response.
               boxArtPlaceholderImg.onload = function() {
                 delete boxArtPlaceholderImg.dataset.artworkError;
                 boxArtPlaceholderImg.classList.add('fade-in');
@@ -5775,7 +6163,10 @@ function showApps(host, options) {
 
           $(gameContainer).append(boxArtPlaceholderImg);
           boxArtPromises.push(boxArtPromise);
-        });
+        }, function() {
+          return settled || isOperationCancelled();
+        }).then(function() {
+          if (settled || isOperationCancelled()) return;
 
         if (preserveExistingAppGrid) {
           // Reorder the actual app cards in the computed sequence. Do not use
@@ -5792,75 +6183,67 @@ function showApps(host, options) {
         stylizeBoxArts(host, sortedAppList, options && options.differentialAppIds);
         host._lastRenderedCurrentGame = host.currentGame;
 
+        // Enter Apps mode only after the non-empty grid has been reconciled.
+        // Preserve any interaction lock until the caller completes navigation.
+        showAppsMode(appListInteractionLocked || !!(options && options.keepInteractionLocked));
+
         var settledPromises = boxArtPromises;
 
-        var appToSelect = (host.currentGame != 0) ? host.currentGame : localStorage.getItem('lastOpenedApp_' + host.serverUid);
-        if (appToSelect && window.Views && Views.Apps && Views.Apps.view) {
-          var children = Views.Apps.view.func();
-          for (var i = 0; i < children.length; i++) {
-            if (children[i].id === 'game-container-' + appToSelect) {
-              Views.Apps.view.index = i;
-              break;
-            }
-          }
-        }
+        // The Apps view is complete once the host list has been reconciled into
+        // the DOM. Card artwork and Smart Hub Preview generation continue in the
+        // background and must never turn a successful host response into a
+        // failed app-list operation.
+        finishSuccess(false);
 
-        // Navigate to the Apps view without starting diagnostic audio playback.
-        showAppsMode(ownsAppListLock || !!(options && options.keepInteractionLocked), undefined, false, true);
-
-        // Keep the delayed loading snackbar active until the artwork and Preview work
-        // has settled. Fast app-list operations still cancel it before the one-second
-        // courtesy delay expires.
-        var artworkCompletion = withOperationTimeout(
-          Promise.all(settledPromises).then(function() {
-            if (artworkAbandoned || isOperationCancelled()) return;
-            // Resume background polling now that all box art downloads are complete.
-            beginBackgroundPollingOfHost(host);
-
-            // Wait for all Smart Hub Preview JPEGs to finish encoding and saving to disk.
-            var previewsDone = window.previewPromises || [];
-            return Promise.all(previewsDone).then(function(previewResults) {
-              if (artworkAbandoned || isOperationCancelled()) return;
-              // A failed Preview thumbnail is isolated to its app; it must not
-              // abort the main app grid or prevent other thumbnails from being saved.
-              savePreviewApps();
-              updatePreviewData();
-            });
-          }),
+        // Box-art downloads share the native HTTP worker with host polling, so
+        // resume polling after those requests settle. This timeout only bounds
+        // background work; it cannot change the already displayed Apps view.
+        var backgroundArtworkCompletion = withOperationTimeout(
+          Promise.all(settledPromises),
           120000,
-          'App artwork processing'
+          'Background app artwork processing'
         );
 
-        // Silent refreshes (notably stopGame) retain their original completion boundary:
-        // callers may impose a short timeout and do not own a loading snackbar.
-        if (suppressLoadingSnackbar && !(options && options.waitForArtworkCompletion)) {
-          finishSuccess(true);
-          artworkCompletion.catch(function(error) {
-            artworkAbandoned = true;
-            console.error('%c[index.js, showApps]', 'color: red;', 'Error while finishing background artwork processing:', error);
+        backgroundArtworkCompletion.then(function() {
+          beginBackgroundPollingOfHost(host);
+          return Promise.resolve();
+        }, function(error) {
+          console.error('%c[index.js, showApps]', 'color: red;', 'Background app artwork processing failed independently of the Apps view:', error);
+          beginBackgroundPollingOfHost(host);
+        }).then(function() {
+          // Smart Hub thumbnails are a separate pipeline. Their failures are
+          // logged here and never reject the app-list operation.
+          var previewsDone = window.previewPromises || [];
+          var previewPromiseCount = previewsDone.length;
+          var safePreviewPromises = previewsDone.map(function(previewPromise, index) {
+            return Promise.resolve(previewPromise).catch(function(error) {
+              console.error('%c[index.js, showApps]', 'color: red;', 'Smart Hub Preview thumbnail task ' + (index + 1) + ' failed independently of the Apps view:', error);
+              return false;
+            });
           });
-          return;
-        }
 
-        if (suppressLoadingSnackbar) {
-          // Differential reconciliation must finish creating/updating affected cards
-          // before its caller dismisses the confirmation snackbar and unlocks navigation.
-          return artworkCompletion.then(function() {
-            finishSuccess(true);
+          return Promise.all(safePreviewPromises).then(function() {
+            if (window.previewPromises === previewsDone && previewsDone.length === previewPromiseCount) {
+              window.previewPromises = [];
+            }
+
+            // Persist the latest host app metadata and publish whichever Preview
+            // thumbnails succeeded. Both functions handle their own failures.
+            savePreviewApps();
+            updatePreviewData();
           });
-        }
-
-        return artworkCompletion.then(function() {
-          finishSuccess(false);
+        }).catch(function(error) {
+          console.error('%c[index.js, showApps]', 'color: red;', 'Background Smart Hub Preview update failed independently of the Apps view:', error);
+        });
         });
       }).catch(function(failedAppList) {
         if (settled || isOperationCancelled()) return;
         artworkAbandoned = true;
         console.error('%c[index.js, showApps]', 'color: red;', 'Error while retrieving or processing the app list for ' + (host.hostname || 'the host') + ':', failedAppList);
 
-        // A failed app-list or card-image load is not a completed Apps view.
-        // finishError clears the loading snackbar, releases our lock, and returns
-        // to Hosts so the user can retry the operation.
+        // A failed host query or synchronous Apps-view reconciliation is not a
+        // completed Apps view. Image and Smart Hub Preview failures are handled
+        // independently and must not return the user to Hosts.
         finishError(failedAppList);
       });
       } catch (error) {
@@ -6078,14 +6461,8 @@ function reconcileVisibleAppGrid(host, freshAppList, keepInteractionLockedOnComp
 
   var changedIds = [];
   var hasListChanges = false;
-  // Failed cards are deliberately retried even when the host's app list is unchanged.
-  document.querySelectorAll('#game-grid .game-container').forEach(function(card) {
-    var failedImage = card.querySelector('img[data-artwork-error="true"]');
-    if (!failedImage) return;
-    var appId = Number(card.id.replace('game-container-', ''));
-    if (Number.isFinite(appId) && changedIds.indexOf(appId) === -1) changedIds.push(appId);
-    hasListChanges = true;
-  });
+  // This confirmation compares only host app-list metadata. Artwork retries
+  // are independent background work and must not mutate an identical app grid.
   previousList.forEach(function(app) {
     var next = nextById[String(app.id)];
     if (!next) {
@@ -6104,17 +6481,8 @@ function reconcileVisibleAppGrid(host, freshAppList, keepInteractionLockedOnComp
   });
 
   if (!hasListChanges) {
-    // The server's running-app state is independent of /applist. Update only
-    // the previous and current running cards when that state actually changes.
-    if (host._lastRenderedCurrentGame !== host.currentGame) {
-      var runningIds = [];
-      var previousRunningId = Number(host._lastRenderedCurrentGame);
-      var currentRunningId = Number(host.currentGame);
-      if (previousRunningId) runningIds.push(previousRunningId);
-      if (currentRunningId && runningIds.indexOf(currentRunningId) === -1) runningIds.push(currentRunningId);
-      stylizeBoxArts(host, previousList, runningIds);
-      host._lastRenderedCurrentGame = host.currentGame;
-    }
+    // An identical /applist confirmation is observational only: do not touch
+    // the DOM, card classes, artwork, or running-app presentation here.
     return Promise.resolve();
   }
 
@@ -6237,12 +6605,217 @@ function quitAppDialog() {
   }
 }
 
-// Render the transition starfield directly on a canvas. No video decoder or
-// continuously running animation is kept alive while the transition is hidden.
+// Render the transition starfield with WebGL when available, retaining the
+// existing Canvas 2D renderer as the compatibility and context-loss fallback.
+// No renderer or animation remains active while the transition is hidden.
 var streamTransitionCanvas = null;
 var streamTransitionContext = null;
+var streamTransitionGl = null;
+var streamTransitionGlProgram = null;
+var streamTransitionGlBuffer = null;
+var streamTransitionGlPositionAttribute = -1;
+var streamTransitionGlResolutionUniform = null;
+var streamTransitionGlDepthUniform = null;
+var streamTransitionGlData = null;
+var streamTransitionRenderer = 'none';
 var streamTransitionStars = [];
 var streamTransitionAnimationFrame = null;
+var streamTransitionLastFrameTime = 0;
+
+// Debug-only frame-pacing telemetry for diagnosing transition stutter during
+// connection negotiation and media-track registration. Counters are scalar;
+// the animation loop does not allocate per-frame objects or arrays.
+var streamTransitionFrameMetrics = null;
+var streamTransitionLongTaskObserver = null;
+
+function recordStreamTransitionLongTask(entry) {
+  var metrics = streamTransitionFrameMetrics;
+  if (!metrics || !entry) return;
+
+  metrics.longTaskCount++;
+  if (entry.duration > metrics.maxLongTaskDuration) {
+    metrics.maxLongTaskDuration = entry.duration;
+  }
+
+  // Keep a small bounded sample of the longest tasks. Long-task attribution
+  // is browser-dependent, but when available it can identify the responsible
+  // browsing context (for example, an iframe) rather than merely the delay.
+  var attributionText = '';
+  if (entry.attribution && entry.attribution.length) {
+    for (var i = 0; i < entry.attribution.length; i++) {
+      var attribution = entry.attribution[i];
+      var fields = [];
+      if (attribution.name) fields.push('name=' + attribution.name);
+      if (attribution.containerType) fields.push('containerType=' + attribution.containerType);
+      if (attribution.containerName) fields.push('containerName=' + attribution.containerName);
+      if (attribution.containerId) fields.push('containerId=' + attribution.containerId);
+      if (attribution.containerSrc) fields.push('containerSrc=' + attribution.containerSrc);
+      if (fields.length) attributionText += (attributionText ? ';' : '') + fields.join(',');
+    }
+  }
+
+  var detail = {
+    startOffset: Math.max(0, entry.startTime - metrics.startedAt),
+    duration: entry.duration,
+    name: entry.name || 'unknown',
+    attribution: attributionText || 'unavailable'
+  };
+  var details = metrics.longTaskDetails;
+  details.push(detail);
+  details.sort(function(left, right) { return right.duration - left.duration; });
+  if (details.length > 12) details.length = 12;
+}
+
+function startStreamTransitionFrameMetrics() {
+  if (!DEBUG_MODE || typeof performance === 'undefined' || typeof performance.now !== 'function') {
+    streamTransitionFrameMetrics = null;
+    return;
+  }
+
+  streamTransitionFrameMetrics = {
+    startedAt: performance.now(),
+    previousFrameAt: 0,
+    frameCount: 0,
+    totalFrameInterval: 0,
+    maxFrameInterval: 0,
+    framesOver25Ms: 0,
+    framesOver40Ms: 0,
+    slowFrameDetails: [],
+    frameWorkCount: 0,
+    totalFrameWorkDuration: 0,
+    maxFrameWorkDuration: 0,
+    totalStarUpdateDuration: 0,
+    maxStarUpdateDuration: 0,
+    totalRenderDuration: 0,
+    maxRenderDuration: 0,
+    totalFirstFrameCallbackDuration: 0,
+    maxFirstFrameCallbackDuration: 0,
+    longTaskCount: 0,
+    maxLongTaskDuration: 0,
+    longTaskDetails: [],
+    longTaskObserverSupported: false
+  };
+
+  if (typeof PerformanceObserver === 'function') {
+    try {
+      streamTransitionLongTaskObserver = new PerformanceObserver(function(list) {
+        if (!streamTransitionFrameMetrics) return;
+        var entries = list.getEntries();
+        for (var i = 0; i < entries.length; i++) {
+          recordStreamTransitionLongTask(entries[i]);
+        }
+      });
+      streamTransitionLongTaskObserver.observe({ entryTypes: ['longtask'] });
+      streamTransitionFrameMetrics.longTaskObserverSupported = true;
+    } catch (error) {
+      streamTransitionLongTaskObserver = null;
+    }
+  }
+}
+
+function recordStreamTransitionFrame() {
+  var metrics = streamTransitionFrameMetrics;
+  if (!metrics) return;
+
+  var now = performance.now();
+  if (metrics.previousFrameAt > 0) {
+    var interval = now - metrics.previousFrameAt;
+    metrics.frameCount++;
+    metrics.totalFrameInterval += interval;
+    if (interval > metrics.maxFrameInterval) metrics.maxFrameInterval = interval;
+    if (interval > 25) {
+      metrics.framesOver25Ms++;
+      var slowFrameDetails = metrics.slowFrameDetails;
+      slowFrameDetails.push({
+        startOffset: Math.max(0, metrics.previousFrameAt - metrics.startedAt),
+        interval: interval
+      });
+      slowFrameDetails.sort(function(left, right) { return right.interval - left.interval; });
+      if (slowFrameDetails.length > 12) slowFrameDetails.length = 12;
+    }
+    if (interval > 40) metrics.framesOver40Ms++;
+  }
+  metrics.previousFrameAt = now;
+}
+
+function stopStreamTransitionFrameMetrics() {
+  var metrics = streamTransitionFrameMetrics;
+
+  if (streamTransitionLongTaskObserver) {
+    // Include entries that have been queued but whose observer callback has not
+    // run yet, so the final report does not lose the last long tasks.
+    var pendingEntries = streamTransitionLongTaskObserver.takeRecords();
+    for (var i = 0; i < pendingEntries.length; i++) {
+      recordStreamTransitionLongTask(pendingEntries[i]);
+    }
+    streamTransitionLongTaskObserver.disconnect();
+    streamTransitionLongTaskObserver = null;
+  }
+
+  streamTransitionFrameMetrics = null;
+  if (!metrics) return;
+
+  var elapsed = Math.max(0, performance.now() - metrics.startedAt);
+  var averageFrameInterval = metrics.frameCount
+    ? metrics.totalFrameInterval / metrics.frameCount
+    : 0;
+  var averageFrameWorkDuration = metrics.frameWorkCount
+    ? metrics.totalFrameWorkDuration / metrics.frameWorkCount
+    : 0;
+  var averageStarUpdateDuration = metrics.frameWorkCount
+    ? metrics.totalStarUpdateDuration / metrics.frameWorkCount
+    : 0;
+  var averageRenderDuration = metrics.frameWorkCount
+    ? metrics.totalRenderDuration / metrics.frameWorkCount
+    : 0;
+  var averageFirstFrameCallbackDuration = metrics.frameWorkCount
+    ? metrics.totalFirstFrameCallbackDuration / metrics.frameWorkCount
+    : 0;
+
+  // Emit plain text instead of an expandable object: TV browser consoles
+  // collapse trailing properties and make copied diagnostics incomplete.
+  console.info(
+    '[stream-transition-pacing] ' +
+    'durationMs=' + Math.round(elapsed) +
+    ' frames=' + metrics.frameCount +
+    ' averageFrameIntervalMs=' + Number(averageFrameInterval.toFixed(2)) +
+    ' maxFrameIntervalMs=' + Number(metrics.maxFrameInterval.toFixed(2)) +
+    ' framesOver25Ms=' + metrics.framesOver25Ms +
+    ' framesOver40Ms=' + metrics.framesOver40Ms +
+    ' averageFrameWorkMs=' + Number(averageFrameWorkDuration.toFixed(2)) +
+    ' maxFrameWorkMs=' + Number(metrics.maxFrameWorkDuration.toFixed(2)) +
+    ' averageStarUpdateMs=' + Number(averageStarUpdateDuration.toFixed(2)) +
+    ' maxStarUpdateMs=' + Number(metrics.maxStarUpdateDuration.toFixed(2)) +
+    ' averageRenderMs=' + Number(averageRenderDuration.toFixed(2)) +
+    ' maxRenderMs=' + Number(metrics.maxRenderDuration.toFixed(2)) +
+    ' averageFirstFrameCallbackMs=' + Number(averageFirstFrameCallbackDuration.toFixed(2)) +
+    ' maxFirstFrameCallbackMs=' + Number(metrics.maxFirstFrameCallbackDuration.toFixed(2)) +
+    ' longTaskObserverSupported=' + metrics.longTaskObserverSupported +
+    ' longTasksOver50Ms=' + metrics.longTaskCount +
+    ' maxLongTaskDurationMs=' + Number(metrics.maxLongTaskDuration.toFixed(2))
+  );
+
+  for (var slowFrameIndex = 0; slowFrameIndex < metrics.slowFrameDetails.length; slowFrameIndex++) {
+    var slowFrame = metrics.slowFrameDetails[slowFrameIndex];
+    console.info(
+      '[stream-transition-frame-gap] ' +
+      'startOffsetMs=' + Number(slowFrame.startOffset.toFixed(2)) +
+      ' intervalMs=' + Number(slowFrame.interval.toFixed(2))
+    );
+  }
+
+  for (var detailIndex = 0; detailIndex < metrics.longTaskDetails.length; detailIndex++) {
+    var task = metrics.longTaskDetails[detailIndex];
+    console.info(
+      '[stream-transition-longtask] ' +
+      'startOffsetMs=' + Number(task.startOffset.toFixed(2)) +
+      ' durationMs=' + Number(task.duration.toFixed(2)) +
+      ' name=' + task.name +
+      ' attribution=' + task.attribution
+    );
+  }
+}
+
 var streamTransitionVisible = false;
 var streamTransitionBackgroundEnabled = true;
 const AMBIENT_BACKGROUND_PRESETS = {
@@ -6262,7 +6835,9 @@ var streamTransitionHideLayerTimeout = null;
 var streamTransitionStatusTimeout = null;
 var STREAM_TRANSITION_STAR_COUNT = 2000;
 var STREAM_TRANSITION_MAX_DEPTH = 1500;
-var STREAM_TRANSITION_SPEED = 5;
+var STREAM_TRANSITION_SPEED = 2.5;
+var STREAM_TRANSITION_FRAME_INTERVAL_MS = 1000 / 60;
+var STREAM_TRANSITION_MAX_FRAME_SCALE = 2;
 
 function createStreamTransitionBackground() {
   return document.getElementById('stream-transition-frame');
@@ -6278,6 +6853,201 @@ function resetStreamTransitionStar(star, randomDepth) {
   star.size = (1 - distance / (width / 2)) * 0.1 + 0.5;
 }
 
+function replaceStreamTransitionCanvas(canvas) {
+  if (!canvas || !canvas.parentNode) return null;
+  var replacement = canvas.cloneNode(false);
+  replacement.width = canvas.width;
+  replacement.height = canvas.height;
+  canvas.parentNode.replaceChild(replacement, canvas);
+  streamTransitionCanvas = replacement;
+  return replacement;
+}
+
+function loseStreamTransitionWebGLContext(gl) {
+  if (!gl) return;
+  try {
+    var loseContextExtension = gl.getExtension('WEBGL_lose_context');
+    if (loseContextExtension) loseContextExtension.loseContext();
+  } catch (error) {
+    console.warn('%c[index.js, loseStreamTransitionWebGLContext]', 'color: gray;', 'Could not explicitly lose the WebGL context:', error);
+  }
+}
+
+function releaseStreamTransitionWebGL() {
+  if (streamTransitionGl) {
+    try {
+      if (streamTransitionGlBuffer) streamTransitionGl.deleteBuffer(streamTransitionGlBuffer);
+      if (streamTransitionGlProgram) streamTransitionGl.deleteProgram(streamTransitionGlProgram);
+    } catch (error) {
+      console.warn('%c[index.js, releaseStreamTransitionWebGL]', 'color: gray;', 'Could not delete WebGL objects:', error);
+    }
+    // WebGL objects are not reclaimed by JavaScript GC; release the context too.
+    loseStreamTransitionWebGLContext(streamTransitionGl);
+  }
+  streamTransitionGl = null;
+  streamTransitionGlProgram = null;
+  streamTransitionGlBuffer = null;
+  streamTransitionGlPositionAttribute = -1;
+  streamTransitionGlResolutionUniform = null;
+  streamTransitionGlDepthUniform = null;
+  streamTransitionGlData = null;
+}
+
+function compileStreamTransitionShader(gl, type, source) {
+  var shader = gl.createShader(type);
+  if (!shader) return null;
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    console.warn('%c[index.js, compileStreamTransitionShader]', 'color: gray;', 'WebGL shader compilation failed:', gl.getShaderInfoLog(shader));
+    gl.deleteShader(shader);
+    return null;
+  }
+  return shader;
+}
+
+function createStreamTransitionWebGLProgram(gl) {
+  var vertexShader = compileStreamTransitionShader(gl, gl.VERTEX_SHADER,
+    '#version 300 es\n' +
+    'in vec4 a_star;\n' +
+    'uniform vec2 u_resolution;\n' +
+      'uniform float u_maxDepth;\n' +
+    'out float v_coverage;\n' +
+    'void main() {\n' +
+    '  float depth = max(a_star.z, 1.0);\n' +
+    '  float x = (a_star.x / depth) * u_resolution.x * 0.5 + u_resolution.x * 0.5;\n' +
+    '  float y = (a_star.y / depth) * u_resolution.y * 0.5 + u_resolution.y * 0.5;\n' +
+    '  float radius = (1.0 - depth / u_maxDepth) * a_star.w * 3.0;\n' +
+    '  v_coverage = min(1.0, 3.14159265 * radius * radius);\n' +
+    '  if (radius <= 0.1 || x < -radius || x > u_resolution.x + radius || y < -radius || y > u_resolution.y + radius) {\n' +
+    '    gl_Position = vec4(2.0, 2.0, 0.0, 1.0);\n' +
+    '    gl_PointSize = 1.0;\n' +
+    '  } else {\n' +
+    '    gl_Position = vec4(x / u_resolution.x * 2.0 - 1.0, 1.0 - y / u_resolution.y * 2.0, 0.0, 1.0);\n' +
+    '    gl_PointSize = max(1.0, radius * 2.0);\n' +
+    '  }\n' +
+    '}');
+  if (!vertexShader) return null;
+
+  var fragmentShader = compileStreamTransitionShader(gl, gl.FRAGMENT_SHADER,
+    '#version 300 es\n' +
+    'precision mediump float;\n' +
+    'in float v_coverage;\n' +
+    'out vec4 outColor;\n' +
+    'void main() {\n' +
+    '  float distanceFromCenter = length(gl_PointCoord - vec2(0.5));\n' +
+    '  float edgeWidth = max(fwidth(distanceFromCenter), 0.001);\n' +
+    '  float alpha = (1.0 - smoothstep(0.5 - edgeWidth, 0.5, distanceFromCenter)) * v_coverage;\n' +
+    '  outColor = vec4(1.0, 1.0, 1.0, alpha);\n' +
+    '}');
+  if (!fragmentShader) {
+    gl.deleteShader(vertexShader);
+    return null;
+  }
+
+  var program = gl.createProgram();
+  if (!program) {
+    gl.deleteShader(vertexShader);
+    gl.deleteShader(fragmentShader);
+    return null;
+  }
+  gl.attachShader(program, vertexShader);
+  gl.attachShader(program, fragmentShader);
+  gl.linkProgram(program);
+  gl.deleteShader(vertexShader);
+  gl.deleteShader(fragmentShader);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    console.warn('%c[index.js, createStreamTransitionWebGLProgram]', 'color: gray;', 'WebGL program linking failed:', gl.getProgramInfoLog(program));
+    gl.deleteProgram(program);
+    return null;
+  }
+  return program;
+}
+
+function initializeStreamTransitionRenderer(canvas) {
+  streamTransitionCanvas = canvas;
+  streamTransitionContext = null;
+  streamTransitionRenderer = 'none';
+  releaseStreamTransitionWebGL();
+
+  var gl = null;
+  try {
+    var attributes = {
+      alpha: true,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      preserveDrawingBuffer: false
+    };
+    gl = canvas.getContext('webgl2', attributes);
+  } catch (error) {
+    console.warn('%c[index.js, initializeStreamTransitionRenderer]', 'color: gray;', 'WebGL initialization is unavailable:', error);
+  }
+
+  if (gl) {
+    var program = createStreamTransitionWebGLProgram(gl);
+    var buffer = program ? gl.createBuffer() : null;
+    var positionAttribute = program ? gl.getAttribLocation(program, 'a_star') : -1;
+    var resolutionUniform = program ? gl.getUniformLocation(program, 'u_resolution') : null;
+    var depthUniform = program ? gl.getUniformLocation(program, 'u_maxDepth') : null;
+    if (program && buffer && positionAttribute >= 0 && resolutionUniform !== null && depthUniform !== null) {
+      streamTransitionGl = gl;
+      streamTransitionGlProgram = program;
+      streamTransitionGlBuffer = buffer;
+      streamTransitionGlPositionAttribute = positionAttribute;
+      streamTransitionGlResolutionUniform = resolutionUniform;
+      streamTransitionGlDepthUniform = depthUniform;
+      streamTransitionRenderer = 'webgl2';
+      gl.clearColor(0, 0, 0, 1);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      canvas.removeEventListener('webglcontextlost', handleStreamTransitionWebGLContextLost, false);
+      canvas.addEventListener('webglcontextlost', handleStreamTransitionWebGLContextLost, false);
+      return true;
+    }
+    if (program) gl.deleteProgram(program);
+    if (buffer) gl.deleteBuffer(buffer);
+    loseStreamTransitionWebGLContext(gl);
+
+    // A canvas that has created a WebGL context cannot later acquire a 2D
+    // context. Replace it before activating the Canvas 2D fallback.
+    canvas = replaceStreamTransitionCanvas(canvas);
+    if (!canvas) return false;
+  }
+
+  try {
+    streamTransitionContext = canvas.getContext('2d');
+  } catch (error) {
+    streamTransitionContext = null;
+  }
+  streamTransitionRenderer = streamTransitionContext ? 'canvas2d' : 'none';
+  if (!streamTransitionContext) {
+    console.warn('%c[index.js, initializeStreamTransitionRenderer]', 'color: gray;', 'Neither WebGL nor Canvas 2D could initialize the transition starfield.');
+  }
+  return !!streamTransitionContext;
+}
+
+function handleStreamTransitionWebGLContextLost(event) {
+  if (event && typeof event.preventDefault === 'function') event.preventDefault();
+  if (streamTransitionRenderer !== 'webgl2') return;
+
+  streamTransitionLastFrameTime = 0;
+  if (streamTransitionAnimationFrame !== null) {
+    window.cancelAnimationFrame(streamTransitionAnimationFrame);
+    streamTransitionAnimationFrame = null;
+  }
+  var fallbackCanvas = replaceStreamTransitionCanvas(streamTransitionCanvas);
+  releaseStreamTransitionWebGL();
+  streamTransitionRenderer = 'none';
+  streamTransitionContext = fallbackCanvas ? fallbackCanvas.getContext('2d') : null;
+  if (streamTransitionContext) {
+    streamTransitionRenderer = 'canvas2d';
+    if (streamTransitionVisible && !document.hidden) animateStreamTransitionBackground();
+  } else {
+    console.warn('%c[index.js, handleStreamTransitionWebGLContextLost]', 'color: red;', 'WebGL was lost and the Canvas 2D fallback could not be initialized.');
+  }
+}
+
 function initializeStreamTransitionStars() {
   streamTransitionStars = [];
   if (!streamTransitionCanvas || streamTransitionCanvas.width <= 0) return;
@@ -6286,6 +7056,14 @@ function initializeStreamTransitionStars() {
     var star = {};
     resetStreamTransitionStar(star, true);
     streamTransitionStars.push(star);
+  }
+  streamTransitionGlData = streamTransitionRenderer === 'webgl2'
+    ? new Float32Array(STREAM_TRANSITION_STAR_COUNT * 4)
+    : null;
+  if (streamTransitionGl) {
+    streamTransitionGl.bindBuffer(streamTransitionGl.ARRAY_BUFFER, streamTransitionGlBuffer);
+    streamTransitionGl.bufferData(streamTransitionGl.ARRAY_BUFFER,
+      STREAM_TRANSITION_STAR_COUNT * 4 * Float32Array.BYTES_PER_ELEMENT, streamTransitionGl.DYNAMIC_DRAW);
   }
 }
 
@@ -6297,47 +7075,123 @@ function resizeStreamTransitionBackground() {
   initializeStreamTransitionStars();
 }
 
-function animateStreamTransitionBackground() {
-  if (!streamTransitionVisible || !streamTransitionCanvas || !streamTransitionContext) {
+function renderStreamTransitionWebGL() {
+  var gl = streamTransitionGl;
+  if (!gl || !streamTransitionGlData) return;
+  var canvas = streamTransitionCanvas;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.useProgram(streamTransitionGlProgram);
+  gl.bindBuffer(gl.ARRAY_BUFFER, streamTransitionGlBuffer);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, streamTransitionGlData);
+  gl.enableVertexAttribArray(streamTransitionGlPositionAttribute);
+  gl.vertexAttribPointer(streamTransitionGlPositionAttribute, 4, gl.FLOAT, false, 16, 0);
+  gl.uniform2f(streamTransitionGlResolutionUniform, canvas.width, canvas.height);
+  gl.uniform1f(streamTransitionGlDepthUniform, STREAM_TRANSITION_MAX_DEPTH);
+  gl.drawArrays(gl.POINTS, 0, STREAM_TRANSITION_STAR_COUNT);
+}
+
+function animateStreamTransitionBackground(timestamp) {
+  if (document.hidden) {
+    streamTransitionLastFrameTime = 0;
     streamTransitionAnimationFrame = null;
     return;
   }
+  if (!streamTransitionVisible || !streamTransitionCanvas ||
+      (streamTransitionRenderer !== 'webgl2' && !streamTransitionContext)) {
+    streamTransitionAnimationFrame = null;
+    return;
+  }
+
+  recordStreamTransitionFrame();
+
+  var frameTime = typeof timestamp === 'number'
+    ? timestamp
+    : (typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? performance.now() : Date.now());
+  var frameScale = streamTransitionLastFrameTime > 0
+    ? Math.min(STREAM_TRANSITION_MAX_FRAME_SCALE,
+      Math.max(0, (frameTime - streamTransitionLastFrameTime) / STREAM_TRANSITION_FRAME_INTERVAL_MS))
+    : 1;
+  streamTransitionLastFrameTime = frameTime;
 
   var canvas = streamTransitionCanvas;
   var ctx = streamTransitionContext;
   var width = canvas.width;
   var height = canvas.height;
+  var useWebGL = streamTransitionRenderer === 'webgl2';
 
-  ctx.fillStyle = '#000';
-  ctx.fillRect(0, 0, width, height);
-  ctx.beginPath();
+  var frameMetrics = streamTransitionFrameMetrics;
+  var frameWorkStartedAt = frameMetrics ? performance.now() : 0;
+  var starUpdateStartedAt = frameWorkStartedAt;
+
+  if (!useWebGL) {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, width, height);
+    ctx.beginPath();
+  }
 
   for (var i = 0; i < streamTransitionStars.length; i++) {
     var star = streamTransitionStars[i];
-    star.z -= STREAM_TRANSITION_SPEED * (2 - star.z / STREAM_TRANSITION_MAX_DEPTH);
+    star.z -= STREAM_TRANSITION_SPEED * frameScale * (2 - star.z / STREAM_TRANSITION_MAX_DEPTH);
     if (star.z <= 1) resetStreamTransitionStar(star, false);
 
-    var x = ((star.x / star.z) * width) / 2 + width / 2;
-    var y = ((star.y / star.z) * height) / 2 + height / 2;
-    var radius = (1 - star.z / STREAM_TRANSITION_MAX_DEPTH) * star.size * 3;
+    if (useWebGL) {
+      var offset = i * 4;
+      streamTransitionGlData[offset] = star.x;
+      streamTransitionGlData[offset + 1] = star.y;
+      streamTransitionGlData[offset + 2] = star.z;
+      streamTransitionGlData[offset + 3] = star.size;
+    } else {
+      var x = ((star.x / star.z) * width) / 2 + width / 2;
+      var y = ((star.y / star.z) * height) / 2 + height / 2;
+      var radius = (1 - star.z / STREAM_TRANSITION_MAX_DEPTH) * star.size * 3;
 
-    if (radius > 0.1 && x > -radius && x < width + radius && y > -radius && y < height + radius) {
-      // Append all stars to one path to minimize canvas draw calls on TV hardware.
-      ctx.moveTo(x + radius, y);
-      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      if (radius > 0.1 && x > -radius && x < width + radius && y > -radius && y < height + radius) {
+        // Append all stars to one path to minimize canvas draw calls on TV hardware.
+        ctx.moveTo(x + radius, y);
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+      }
     }
   }
 
-  ctx.fillStyle = '#fff';
-  ctx.fill();
+  var starUpdateFinishedAt = frameMetrics ? performance.now() : 0;
+  var renderStartedAt = starUpdateFinishedAt;
+  if (useWebGL) {
+    renderStreamTransitionWebGL();
+  } else {
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+  }
+  var renderFinishedAt = frameMetrics ? performance.now() : 0;
 
+  var firstFrameCallbackDuration = 0;
   if (streamTransitionFirstFrameCallback) {
     var callback = streamTransitionFirstFrameCallback;
     streamTransitionFirstFrameCallback = null;
+    var callbackStartedAt = frameMetrics ? performance.now() : 0;
     try {
       callback();
     } catch (error) {
       console.warn('%c[index.js, animateStreamTransitionBackground]', 'color: green;', 'Transition visibility callback failed:', error);
+    }
+    if (frameMetrics) firstFrameCallbackDuration = performance.now() - callbackStartedAt;
+  }
+
+  if (frameMetrics) {
+    var starUpdateDuration = starUpdateFinishedAt - starUpdateStartedAt;
+    var renderDuration = renderFinishedAt - renderStartedAt;
+    var frameWorkDuration = performance.now() - frameWorkStartedAt;
+    frameMetrics.frameWorkCount++;
+    frameMetrics.totalFrameWorkDuration += frameWorkDuration;
+    if (frameWorkDuration > frameMetrics.maxFrameWorkDuration) frameMetrics.maxFrameWorkDuration = frameWorkDuration;
+    frameMetrics.totalStarUpdateDuration += starUpdateDuration;
+    if (starUpdateDuration > frameMetrics.maxStarUpdateDuration) frameMetrics.maxStarUpdateDuration = starUpdateDuration;
+    frameMetrics.totalRenderDuration += renderDuration;
+    if (renderDuration > frameMetrics.maxRenderDuration) frameMetrics.maxRenderDuration = renderDuration;
+    frameMetrics.totalFirstFrameCallbackDuration += firstFrameCallbackDuration;
+    if (firstFrameCallbackDuration > frameMetrics.maxFirstFrameCallbackDuration) {
+      frameMetrics.maxFirstFrameCallbackDuration = firstFrameCallbackDuration;
     }
   }
 
@@ -6423,11 +7277,17 @@ function resetStreamEncryptionStatus() {
   });
   ['streamEncryptionIcon', 'performanceStatsEncryptionIcon'].forEach(function(id) {
     var iconElement = document.getElementById(id);
-    if (iconElement) iconElement.innerHTML = '';
+    if (iconElement && iconElement.firstChild && iconElement.firstChild.nodeType === 3 &&
+        iconElement.childNodes.length === 1 && iconElement.firstChild.nodeValue !== '') {
+      iconElement.firstChild.nodeValue = '';
+    }
   });
   ['streamEncryptionMessage', 'performanceStatsEncryptionMessage'].forEach(function(id) {
     var messageElement = document.getElementById(id);
-    if (messageElement) messageElement.textContent = '';
+    if (messageElement && messageElement.firstChild && messageElement.firstChild.nodeType === 3 &&
+        messageElement.childNodes.length === 1 && messageElement.firstChild.nodeValue !== '') {
+      messageElement.firstChild.nodeValue = '';
+    }
   });
 }
 
@@ -6487,13 +7347,21 @@ function renderStreamEncryptionStatus(status, targetIds) {
     message = t('Using an unencrypted connection');
   }
 
+  function updateStableText(element, value) {
+    var textNode = element.firstChild;
+    if (textNode && textNode.nodeType === 3 && element.childNodes.length === 1) {
+      if (textNode.nodeValue !== value) textNode.nodeValue = value;
+    }
+  }
+
   statusTargets.forEach(function(target) {
-    target.status.className = target.className + ' ' + statusClass;
-    target.icon.textContent = iconName;
-    target.message.textContent = message;
+    var nextClassName = target.className + ' ' + statusClass;
+    if (target.status.className !== nextClassName) target.status.className = nextClassName;
+    updateStableText(target.icon, iconName);
+    updateStableText(target.message, message);
 
     if (target.status.id === 'performanceStatsEncryptionStatus') {
-      target.status.style.display = 'flex';
+      if (target.status.style.display !== 'flex') target.status.style.display = 'flex';
       return;
     }
 
@@ -6568,8 +7436,22 @@ function showStreamTransitionBackground(onVisible, showStatusImmediately) {
     streamTransitionRevealTimeout = null;
     if (!streamTransitionVisible || streamTransitionHiding) return;
 
+    // Promote the transition canvas and its animated status only for this
+    // visible interval. The class is removed after the layer is display:none.
+    var transitionLayer = document.getElementById('stream-transition-layer');
+    if (transitionLayer) transitionLayer.classList.add('stream-transition-compositing');
+
     // Keep the normal Web UI behind the transition while its background fades in.
-    showUiLayer('stream-transition-layer');
+    // Once the transition is fully opaque, stop the now-obscured ambient renderer.
+    // This preserves the visual hand-off while limiting the time both WebGL
+    // renderers are animating simultaneously. Closing/direct-launch paths do not
+    // use this startup-only optimization.
+    showUiLayer('stream-transition-layer', function() {
+      if (!showStatusImmediately && !window._directSmartHubLaunch &&
+          typeof updateAmbientBackgroundActivation === 'function') {
+        updateAmbientBackgroundActivation(false);
+      }
+    });
 
     // Closing transitions already have a meaningful status before the layer
     // appears, so reveal it with the background instead of leaving a blank interval.
@@ -6606,21 +7488,27 @@ function showStreamTransitionBackground(onVisible, showStatusImmediately) {
   // The direct Smart Hub launch marks the transition as active as soon as its
   // launch route is recognized. That does not mean this canvas has been prepared:
   // initialize it once here unless the existing canvas/context are already ready.
-  if (streamTransitionVisible && streamTransitionCanvas === canvas && streamTransitionContext) {
+  if (streamTransitionVisible && streamTransitionCanvas === canvas &&
+      (streamTransitionRenderer === 'webgl2' || streamTransitionContext)) {
     revealTransitionContent();
     return;
   }
 
-  streamTransitionCanvas = canvas;
-  streamTransitionCanvas.width = Math.max(1, window.innerWidth);
-  streamTransitionCanvas.height = Math.max(1, window.innerHeight);
-  streamTransitionContext = streamTransitionCanvas.getContext('2d');
+  canvas.width = Math.max(1, window.innerWidth);
+  canvas.height = Math.max(1, window.innerHeight);
   streamTransitionVisible = true;
+  streamTransitionLastFrameTime = 0;
+  startStreamTransitionFrameMetrics();
+  var rendererReady = initializeStreamTransitionRenderer(canvas);
 
   // The opt-out keeps the transition layer but leaves its CSS background solid black.
   if (!streamTransitionBackgroundEnabled) {
     if (streamTransitionContext) {
       streamTransitionContext.clearRect(0, 0, streamTransitionCanvas.width, streamTransitionCanvas.height);
+    } else if (streamTransitionGl) {
+      // Match Canvas 2D clearRect(): preserve transparency when the starfield is disabled.
+      streamTransitionGl.clearColor(0, 0, 0, 0);
+      streamTransitionGl.clear(streamTransitionGl.COLOR_BUFFER_BIT);
     }
     streamTransitionRevealTimeout = window.setTimeout(revealTransitionContent, 16);
     return;
@@ -6634,7 +7522,7 @@ function showStreamTransitionBackground(onVisible, showStatusImmediately) {
     streamTransitionRevealTimeout = window.setTimeout(revealTransitionContent, 16);
   };
 
-  if (!streamTransitionContext) {
+  if (!rendererReady) {
     streamTransitionFirstFrameCallback = null;
     revealTransitionContent();
     return;
@@ -6662,16 +7550,35 @@ function hideStreamTransitionBackground(afterHidden) {
     streamTransitionHideLayerTimeout = null;
     hideUiLayer('stream-transition-layer', function() {
       // The layer is now display:none: stop the animation immediately and release its resources.
+      var hiddenTransitionLayer = document.getElementById('stream-transition-layer');
+      if (hiddenTransitionLayer) hiddenTransitionLayer.classList.remove('stream-transition-compositing');
       streamTransitionVisible = false;
+      stopStreamTransitionFrameMetrics();
       if (streamTransitionAnimationFrame !== null) {
         window.cancelAnimationFrame(streamTransitionAnimationFrame);
         streamTransitionAnimationFrame = null;
       }
       streamTransitionFirstFrameCallback = null;
       streamTransitionStars = [];
+      // A fresh canvas avoids retaining an idle WebGL context between streams.
+      if (streamTransitionRenderer === 'webgl2') {
+        replaceStreamTransitionCanvas(streamTransitionCanvas);
+      }
+      releaseStreamTransitionWebGL();
+      streamTransitionRenderer = 'none';
       streamTransitionContext = null;
+      if (streamTransitionCanvas) {
+        // Drop the Canvas 2D/WebGL drawing buffer before cutting the reference.
+        streamTransitionCanvas.width = 0;
+        streamTransitionCanvas.height = 0;
+      }
       streamTransitionCanvas = null;
       streamTransitionTeardownTimeout = null;
+
+      // Release the transition renderer before restoring the main-screen ambient
+      // renderer. This prevents overlapping WebGL contexts during the hand-off.
+      resumeBackgroundUiResources();
+
       var completedCallbacks = streamTransitionAfterHiddenCallbacks.splice(0);
       completedCallbacks.forEach(function(callback) {
         try { callback(); }
@@ -6705,6 +7612,7 @@ function restoreEmssVideoFocus() {
 function handleNormalStreamVideoReady() {
   if (window._directSmartHubLaunch || !isInGame || window._normalStreamVideoReady) return;
 
+  normalStreamStartupInProgress = false;
   if (window._activeStreamingEngine !== 'ESPLUSPLAYER') clearStreamStartupWatchdog();
   window._normalStreamVideoReady = true;
   $('body, .mdl-layout__container, .mdl-layout, .mdl-layout__content, main, #main-content, #listener').css({
@@ -6764,8 +7672,8 @@ function showStreamMode(streamWidth, streamHeight, startupGeneration) {
         return;
       }
       if (!isDirectLaunch) {
-        // Normal launches also stop the ambient backgrounds and UI animations.
-        updateAmbientBackgroundActivation(false);
+        // Normal launches stop remaining UI animations after the transition has
+        // covered the main screen; its ambient renderer was stopped at that point.
         $('#main-ui-layer').find('*').stop(true, false);
         $('#main-content').addClass('fullscreen');
         handleOnScreenOverlays();
@@ -6888,6 +7796,9 @@ function startGame(host, appID) {
     if (_directSmartHubLaunch) directSmartHubLaunchFailure(t('The selected host is no longer available on Moonlight.'));
     return;
   }
+  // Cover the complete normal startup lifecycle, including host refresh and the
+  // visible transition before isInGame becomes true.
+  if (!_directSmartHubLaunch) normalStreamStartupInProgress = true;
   localStorage.setItem('lastOpenedApp_' + host.serverUid, appID);
 
   if (_directSmartHubLaunch) {
@@ -6963,6 +7874,7 @@ function startGame(host, appID) {
             fadeOutUiElement(quitAppOverlay);
             closeUiDialog(quitAppDialog);
             isDialogOpen = false;
+            normalStreamStartupInProgress = false;
             Navigation.pop();
           });
 
@@ -7033,6 +7945,11 @@ function startGame(host, appID) {
         streamSettings.frameRate = '30';
         persistedPreferences.frameRate = '30';
         requiredPreferenceWrites.push(storeData('frameRate', '30', null));
+      }
+      // A TV capability query is relevant to this stream only when HDR is enabled
+      // in the saved preferences. Do not query AVInfo for an HDR-disabled stream.
+      if (persistedHdrEnabled && isHdrCapable === null) {
+        refreshHdrCapability();
       }
       if ((persistedCodec === 'H264' || isHdrCapable === false) && persistedHdrEnabled) {
         streamSettings.hdrMode = 0;
@@ -7125,9 +8042,9 @@ function startGame(host, appID) {
       '\n Disable connection warnings: ' + disableWarnings + 
       '\n Performance statistics: ' + performanceStats);
 
-      // Hide on-screen overlays until the streaming session begins
-      if ((!_directSmartHubLaunch || performanceStats) &&
-          typeof beginPerformanceStatsStream === 'function') {
+      // Reset all per-session diagnostics state for every launch, including
+      // direct Smart Hub launches with the overlay preference disabled.
+      if (typeof beginPerformanceStatsStream === 'function') {
         beginPerformanceStatsStream();
       }
       $('#connection-warnings, #performance-stats').css('background', 'transparent').text('');
@@ -7554,18 +8471,10 @@ function getStreamMenuOptions() {
       icon: 'query_stats',
       option: {
         id: 'streamMenuToggleStats',
-        text: t(isPerformanceStatsOverlayVisible() ? 'Hide performance stats' : 'Show performance stats'),
+        text: t((performanceStatsCollectionRequested || isPerformanceStatsOverlayVisible()) ? 'Hide performance stats' : 'Show performance stats'),
         action: function() {
-          if (window._activeStreamingEngine === 'ESPLUSPLAYER') {
-            if (window.ESPlusPlayerTransport &&
-                typeof window.ESPlusPlayerTransport.toggleStats === 'function') {
-              window.ESPlusPlayerTransport.toggleStats().catch(function(error) {
-                console.warn('[stream menu] Could not toggle native performance statistics:', error);
-              });
-            }
-          } else {
-            Module.toggleStats();
-          }
+          // The menu and keyboard shortcut share JavaScript's single request path.
+          togglePerformanceStatsOverlay();
         }
       }
     },
@@ -8895,23 +9804,48 @@ function initializeBubbleAnimation() {
 }
 
 function startAmbientBubbleAnimation() {
-  initializeBubbleAnimation();
+  if (!ambientBubbleContainer) {
+    ambientBubbleContainer = document.getElementById('ambient-bubbles');
+  }
   if (!ambientBubbleContainer) return;
-  ambientBubbleContainer.classList.add('ambient-gamepads-active');
+
+  // Prefer WebGL 2.0. The legacy DOM particles are created only if the
+  // renderer cannot initialize, so supported devices never pay their DOM cost.
+  if (window.AmbientBubblesWebGL &&
+      window.AmbientBubblesWebGL.start(ambientBubbleContainer, function() {
+        initializeBubbleAnimation();
+        if (ambientBubbleContainer) {
+          ambientBubbleContainer.classList.add('ambient-gamepads-active');
+        }
+      })) {
+    return;
+  }
+
+  initializeBubbleAnimation();
+  if (ambientBubbleContainer) ambientBubbleContainer.classList.add('ambient-gamepads-active');
 }
 
 function stopAmbientBubbleAnimation() {
+  if (window.AmbientBubblesWebGL) window.AmbientBubblesWebGL.stop();
   if (ambientBubbleContainer) ambientBubbleContainer.classList.remove('ambient-gamepads-active');
 }
 
-function randomAmbientSymbolCell(excludedCells) {
-  var available = [];
-  for (var i = 0; i < AMBIENT_SYMBOL_COUNT; i++) {
-    if (excludedCells.indexOf(i) === -1) available.push(i);
+function randomAmbientSymbolCell(excludedElement) {
+  // Select a free cell without allocating temporary filter/map/available arrays.
+  var start = Math.floor(Math.random() * AMBIENT_SYMBOL_COUNT);
+  for (var offset = 0; offset < AMBIENT_SYMBOL_COUNT; offset++) {
+    var candidate = (start + offset) % AMBIENT_SYMBOL_COUNT;
+    var occupied = false;
+    for (var i = 0; i < ambientSymbolElements.length; i++) {
+      var other = ambientSymbolElements[i];
+      if (other !== excludedElement && Number(other.dataset.cell) === candidate) {
+        occupied = true;
+        break;
+      }
+    }
+    if (!occupied) return candidate;
   }
-  return available.length
-    ? available[Math.floor(Math.random() * available.length)]
-    : Math.floor(Math.random() * AMBIENT_SYMBOL_COUNT);
+  return start;
 }
 
 function configureAmbientSymbol(element, cell, stagger) {
@@ -8933,10 +9867,7 @@ function configureAmbientSymbol(element, cell, stagger) {
 function recycleAmbientSymbol(element) {
   if (!ambientSymbolsContainer || !ambientSymbolsContainer.classList.contains('ambient-symbols-active')) return;
 
-  var occupiedCells = ambientSymbolElements
-    .filter(function(other) { return other !== element; })
-    .map(function(other) { return parseInt(other.dataset.cell, 10); });
-  configureAmbientSymbol(element, randomAmbientSymbolCell(occupiedCells), false);
+  configureAmbientSymbol(element, randomAmbientSymbolCell(element), false);
   element.classList.remove('ambient-symbol-animating');
   void element.offsetWidth;
   element.classList.add('ambient-symbol-animating');
@@ -8972,6 +9903,28 @@ function initializeAmbientSymbols() {
 }
 
 function startAmbientSymbolsAnimation() {
+  if (!ambientSymbolsContainer) {
+    ambientSymbolsContainer = document.getElementById('ambient-symbols');
+  }
+  if (!ambientSymbolsContainer) return;
+
+  // Prefer WebGL 2.0. The legacy symbol spans are created only when the
+  // renderer cannot initialize or when its context is lost.
+  if (window.AmbientSymbolsWebGL &&
+      window.AmbientSymbolsWebGL.start(ambientSymbolsContainer, function() {
+        initializeAmbientSymbols();
+        if (ambientSymbolsContainer) {
+          ambientSymbolsContainer.classList.add('ambient-symbols-active');
+          ambientSymbolElements.forEach(function(element) {
+            if (!element.classList.contains('ambient-symbol-animating')) {
+              element.classList.add('ambient-symbol-animating');
+            }
+          });
+        }
+      })) {
+    return;
+  }
+
   initializeAmbientSymbols();
   if (!ambientSymbolsContainer) return;
   ambientSymbolsContainer.classList.add('ambient-symbols-active');
@@ -8983,11 +9936,13 @@ function startAmbientSymbolsAnimation() {
 }
 
 function stopAmbientSymbolsAnimation() {
+  if (window.AmbientSymbolsWebGL) window.AmbientSymbolsWebGL.stop();
   if (ambientSymbolsContainer) ambientSymbolsContainer.classList.remove('ambient-symbols-active');
 }
 
 function destroyAmbientBackground(preset) {
   if (preset === 'waves') {
+    if (typeof window.stopAmbientWavesWebGL === 'function') window.stopAmbientWavesWebGL();
     var waveSvg = document.getElementById('ambient-wave-svg');
     if (waveSvg) {
       if (!ambientWaveTemplate) ambientWaveTemplate = waveSvg.cloneNode(true);
@@ -9022,8 +9977,15 @@ function destroyAmbientBackground(preset) {
 
 function restoreAmbientWaveBackground() {
   var waveWrapper = document.getElementById('ambient-trails');
-  if (!waveWrapper || document.getElementById('ambient-wave-svg') || !ambientWaveTemplate) return;
-  waveWrapper.appendChild(ambientWaveTemplate.cloneNode(true));
+  if (!waveWrapper) return;
+  if (!document.getElementById('ambient-wave-svg') && ambientWaveTemplate) {
+    // Reattach the detached SVG instead of cloning it, keeping only one copy
+    // of the animated wave tree in memory across hide/show cycles.
+    waveWrapper.appendChild(ambientWaveTemplate);
+  }
+  // Start WebGL whether the original SVG was already present or reattached.
+  // The SVG remains visible if WebGL initialization fails.
+  if (typeof window.startAmbientWavesWebGL === 'function') window.startAmbientWavesWebGL();
 }
 
 function updateAmbientBackgroundActivation(activate) {
@@ -9043,20 +10005,19 @@ function updateAmbientBackgroundActivation(activate) {
     mainUi.classList.add(activeClass);
   }
 
-  if (activate && ambientBackgroundPreferenceLoaded && ambientBackgroundPreset === 'waves') {
-    restoreAmbientWaveBackground();
-  }
-
-  if (activate && ambientBackgroundPreferenceLoaded && ambientBackgroundPreset === 'bubbles') {
-    startAmbientBubbleAnimation();
-  } else {
-    stopAmbientBubbleAnimation();
-  }
-
-  if (activate && ambientBackgroundPreferenceLoaded && ambientBackgroundPreset === 'symbols') {
-    startAmbientSymbolsAnimation();
-  } else {
-    stopAmbientSymbolsAnimation();
+  if (activate && ambientBackgroundPreferenceLoaded) {
+    if (ambientBackgroundPreset === 'waves') {
+      restoreAmbientWaveBackground();
+    } else if (ambientBackgroundPreset === 'bubbles') {
+      startAmbientBubbleAnimation();
+    } else if (ambientBackgroundPreset === 'symbols') {
+      startAmbientSymbolsAnimation();
+    }
+  } else if (!activate && ambientBackgroundPreferenceLoaded) {
+    // Remove the inactive animation subtree entirely. This stops animation
+    // work and releases per-particle DOM nodes while Settings/other screens
+    // are visible; each preset recreates or reattaches its nodes on demand.
+    destroyAmbientBackground(ambientBackgroundPreset);
   }
 }
 
@@ -10080,8 +11041,8 @@ function restoreDefaultsSettingsValues() {
   document.querySelector('#sortAppsByUsageBtn').MaterialSwitch.off();
   storeData('sortAppsByUsage', defaultSortAppsByUsage, null);
 
-  const defaultOptimizeGames = false;
-  document.querySelector('#optimizeGamesBtn').MaterialSwitch.off();
+  const defaultOptimizeGames = true;
+  document.querySelector('#optimizeGamesBtn').MaterialSwitch.on();
   storeData('optimizeGames', defaultOptimizeGames, null);
 
   const defaultQuitAppAfterDisconnect = false;
@@ -10172,8 +11133,8 @@ function restoreDefaultsSettingsValues() {
   document.querySelector('#unlockAllFpsBtn').MaterialSwitch.off();
   storeData('unlockAllFps', defaultUnlockAllFps, null);
 
-  const defaultOptimizeBitrate = false;
-  document.querySelector('#optimizeBitrateBtn').MaterialSwitch.off();
+  const defaultOptimizeBitrate = true;
+  document.querySelector('#optimizeBitrateBtn').MaterialSwitch.on();
   storeData('optimizeBitrate', defaultOptimizeBitrate, null);
 
   const defaultDisableWarnings = false;
@@ -10255,7 +11216,10 @@ function initDirectSamsungKeys() {
   });
 }
 
+var specialKeysInitialized = false;
 function initSpecialKeys() {
+  if (specialKeysInitialized) return;
+  specialKeysInitialized = true;
   console.log('%c[index.js, initSpecialKeys]', 'color: green;', 'Initializing special TV input keys...');
 
   // Recover lost video focus on the first keyboard input without consuming it.
@@ -10426,12 +11390,121 @@ function getSystemInfoNetworkDetails() {
   });
 }
 
+var memoryUsageCallbackRegistered = false;
+
+function formatMemoryLimitFromKb(memoryKb) {
+  if (!Number.isFinite(memoryKb) || memoryKb <= 0) return null;
+  var unit = memoryKb >= 1024 * 1024 ? 'GB' : 'MB';
+  var divisor = unit === 'GB' ? 1024 * 1024 : 1024;
+  return (memoryKb / divisor).toFixed(1) + ' ' + unit;
+}
+
+function unregisterMemoryUsageCallback() {
+  if (window._pmsMemoryCallbackApiSupported !== true || !memoryUsageCallbackRegistered) return;
+  memoryUsageCallbackRegistered = false;
+  try {
+    var pms = window._pmsMemoryCallbackApiSupported === true && typeof webapis !== 'undefined' ? webapis.pms : null;
+    if (pms && typeof pms.unsetMemoryUsageCallback === 'function') {
+      pms.unsetMemoryUsageCallback();
+    }
+  } catch (error) {
+    console.warn('%c[index.js, memory usage]', 'color: gray;', 'Could not unregister the memory usage callback:', error);
+  }
+}
+
+function registerMemoryUsageCallback() {
+  if (window._pmsMemoryCallbackApiSupported !== true || memoryUsageCallbackRegistered) return;
+  try {
+    var pms = window._pmsMemoryCallbackApiSupported === true && typeof webapis !== 'undefined' ? webapis.pms : null;
+    if (!pms || typeof pms.setMemoryUsageCallback !== 'function') return;
+    pms.setMemoryUsageCallback(function(memoryInfo) {
+      if (!memoryInfo) return;
+      // Samsung's current PMS reference names this field allowedPss. Retain
+      // allowedRss as a compatibility fallback for older API implementations.
+      var allowedMemoryKb = Number.isFinite(memoryInfo.allowedPss)
+        ? memoryInfo.allowedPss : memoryInfo.allowedRss;
+      if (!Number.isFinite(allowedMemoryKb) || allowedMemoryKb <= 0) return;
+      var limitText = formatMemoryLimitFromKb(allowedMemoryKb);
+      if (!limitText) return;
+      snackbarLogMemoryLimitExceeded(t('The application has exceeded its maximum memory limit of %1$s.', limitText));
+    });
+    memoryUsageCallbackRegistered = true;
+  } catch (error) {
+    console.warn('%c[index.js, memory usage]', 'color: gray;', 'Could not register the memory usage callback:', error);
+  }
+}
+
+function snackbarLogMemoryLimitExceeded(message) {
+  return Promise.resolve(snackbarTransitionPromise).then(function() {
+    return dismissPersistentSnackbar();
+  }).then(function() {
+    return waitForSnackbarPhaseCourtesy();
+  }).then(function() {
+    clearQueuedSnackbarNotifications();
+    setSnackbarProgress(false);
+    var snackbarElement = document.getElementById('snackbar');
+    if (!snackbarElement) return;
+    snackbarElement.classList.add('is-memory-warning');
+    console.warn('%c[index.js, memory usage]', 'color: #ffbf47;', message);
+    return waitForSnackbarTransform(function() {
+      snackbarElement.MaterialSnackbar.showSnackbar({
+        message: message, timeout: 5000
+      });
+    });
+  });
+}
+
+function probeWebGLContext(contextName) {
+  var probeCanvas = document.createElement('canvas');
+  var probeContext = null;
+  try {
+    probeContext = probeCanvas.getContext(contextName);
+    return !!(probeContext && probeContext.getError() === probeContext.NO_ERROR);
+  } catch (error) {
+    return false;
+  } finally {
+    if (probeContext) {
+      try {
+        var loseContext = probeContext.getExtension('WEBGL_lose_context');
+        if (loseContext) loseContext.loseContext();
+      } catch (error) {}
+    }
+    probeCanvas.width = 0;
+    probeCanvas.height = 0;
+    probeCanvas = null;
+  }
+}
+
+function getWebGLCapabilitySummary() {
+  var ambientWebGLActive = typeof window.isAmbientWavesWebGLActive === 'function' &&
+    window.isAmbientWavesWebGLActive();
+  // Either an active Waves WebGL 2.0 renderer or a successful probe confirms
+  // that this TV can create the WebGL 2.0 context required by the app.
+  var webgl2Supported = ambientWebGLActive || probeWebGLContext('webgl2');
+  return t('WebGL 2.0 compatible:') + ' ' + (webgl2Supported ? t('Yes') : t('No'));
+}
+
 function loadSystemInfo() {
   console.log('%c[index.js, loadSystemInfo]', 'color: green;', 'Loading system information...');
   const systemInfoPlaceholder = document.getElementById('systemInfoBtn');
-  if (!systemInfoPlaceholder) return;
+  const systemInfoText = document.getElementById('systemInfoText') || systemInfoPlaceholder;
+  if (!systemInfoPlaceholder || !systemInfoText) return;
 
-  const buildVer = getBuildVersion(appInfo.version);
+  // These synchronous product-info queries are exclusively for the About view.
+  // Keep them out of startup and stream initialization; this function is entered
+  // from navigateSettingsView() only when Views.AboutSettings is selected.
+  try {
+    var productInfo = typeof webapis !== 'undefined' ? webapis.productinfo : null;
+    if (productInfo) {
+      modelSeries = typeof productInfo.getModel === 'function' ? productInfo.getModel() : null;
+      modelName = typeof productInfo.getRealModel === 'function' ? productInfo.getRealModel() : null;
+      modelGroup = typeof productInfo.getModelCode === 'function' ? productInfo.getModelCode() : null;
+    }
+  } catch (error) {
+    console.warn('%c[index.js, loadSystemInfo]', 'color: gray;', 'Could not read TV model information:', error);
+  }
+
+  const buildVer = getBuildVersion(appInfo && appInfo.version ? appInfo.version : '0');
   var firmwareVersion = t('Unknown');
   var tvIpAddress = t('Unknown');
   try {
@@ -10453,6 +11526,31 @@ function loadSystemInfo() {
       'Could not read TV firmware version:', error);
   }
 
+  var memoryUsageText = null;
+  try {
+    // Samsung's PMS API reports the calling web app's combined PSS, SWAP,
+    // GEM and GPU memory in KB. It is available on supported Tizen 10.0+ TVs.
+    // These methods take no process-name argument: they identify this app.
+    var pms = window._pmsMemoryApiSupported === true && typeof webapis !== 'undefined' ? webapis.pms : null;
+    if (pms &&
+        typeof pms.getWebAppMemoryUsage === 'function' &&
+        typeof pms.getWebAppMemoryLimit === 'function') {
+      var usedMemoryKb = pms.getWebAppMemoryUsage();
+      var memoryLimitKb = pms.getWebAppMemoryLimit();
+      if (Number.isFinite(usedMemoryKb) && usedMemoryKb >= 0 &&
+          Number.isFinite(memoryLimitKb) && memoryLimitKb > 0) {
+        var memoryUnit = memoryLimitKb >= 1024 * 1024 ? 'GB' : 'MB';
+        var memoryDivisor = memoryUnit === 'GB' ? 1024 * 1024 : 1024;
+        memoryUsageText =
+          (usedMemoryKb / memoryDivisor).toFixed(1) + ' ' + memoryUnit +
+          ' / ' + (memoryLimitKb / memoryDivisor).toFixed(1) + ' ' + memoryUnit;
+      }
+    }
+  } catch (error) {
+    console.warn('%c[index.js, loadSystemInfo]', 'color: gray;',
+      'Could not read application memory usage:', error);
+  }
+
   var requestId = (loadSystemInfo.requestId || 0) + 1;
   loadSystemInfo.requestId = requestId;
 
@@ -10468,34 +11566,44 @@ function loadSystemInfo() {
     console.log('%c[index.js, loadSystemInfo]', 'color: green;',
       'Internet access: ' + networkDetails.internet);
 
-    systemInfoPlaceholder.textContent =
-      t('App Version: %1$s v%2$s', appInfo.name, buildVer) + '\n' +
-      t('Platform Version: Tizen %1$s', platformVer ? platformVer : t('Unknown')) + '\n' +
-      t('Firmware Version: %1$s', firmwareVersion) + '\n' +
-      t('TV Model Series: %1$s', modelSeries ? modelSeries : t('Unknown')) + '\n' +
-      t('TV Model Name: %1$s', modelName ? modelName : t('Unknown')) + '\n' +
-      t('TV Model Group: %1$s', modelGroup ? modelGroup : t('Unknown')) + '\n' +
-      t('Developer mode: %1$s', developerDetails.developerInfo) + '\n' +
-      t('TV IP address: %1$s', tvIpAddress) + '\n' +
-      t('Network connection: %1$s', networkDetails.connection) + '\n' +
-      t('Internet access: %1$s', networkDetails.internet);
-
-    if (!OFFICIAL_RELEASE && systemInfoPlaceholder.firstChild) {
-      const versionTextNode = systemInfoPlaceholder.firstChild;
-      const badgeIndex = versionTextNode.nodeValue.indexOf('EXPERIMENTAL');
-      if (badgeIndex !== -1) {
-        const beforeBadge = versionTextNode.nodeValue.slice(0, badgeIndex);
-        const afterBadge = versionTextNode.nodeValue.slice(badgeIndex + 'EXPERIMENTAL'.length);
-        const badge = document.createElement('span');
-        badge.className = 'badge badge-experimental';
-        badge.textContent = 'EXPERIMENTAL';
-        const badgeFragment = document.createDocumentFragment();
-        badgeFragment.appendChild(document.createTextNode(beforeBadge));
-        badgeFragment.appendChild(badge);
-        badgeFragment.appendChild(document.createTextNode(afterBadge));
-        systemInfoPlaceholder.replaceChild(badgeFragment, versionTextNode);
-      }
+    var systemInfoLines = [
+      t('App Version: %1$s v%2$s', appInfo && appInfo.name ? appInfo.name : 'Moonlight', buildVer),
+      t('Platform Version: Tizen %1$s', platformVer ? platformVer : t('Unknown')),
+      t('Firmware Version: %1$s', firmwareVersion),
+      t('TV Model Series: %1$s', modelSeries ? modelSeries : t('Unknown')),
+      t('TV Model Name: %1$s', modelName ? modelName : t('Unknown')),
+      t('TV Model Group: %1$s', modelGroup ? modelGroup : t('Unknown')),
+      t('Developer mode: %1$s', developerDetails.developerInfo),
+      t('TV IP address: %1$s', tvIpAddress),
+      t('Network connection: %1$s', networkDetails.connection),
+      t('Internet access: %1$s', networkDetails.internet)
+    ];
+    if (window._pmsMemoryApiSupported === true && memoryUsageText !== null) {
+      systemInfoLines.push(t('Memory usage: %1$s', memoryUsageText));
     }
+    systemInfoLines.push(getWebGLCapabilitySummary());
+    systemInfoText.textContent = '';
+    systemInfoLines.forEach(function(line, index) {
+      var lineElement = document.createElement('span');
+      lineElement.textContent = line;
+
+      if (index === 0 && !OFFICIAL_RELEASE) {
+        var badgeIndex = line.indexOf('EXPERIMENTAL');
+        if (badgeIndex !== -1) {
+          var beforeBadge = line.slice(0, badgeIndex);
+          var afterBadge = line.slice(badgeIndex + 'EXPERIMENTAL'.length);
+          var badge = document.createElement('span');
+          badge.className = 'badge badge-experimental';
+          badge.textContent = 'EXPERIMENTAL';
+          lineElement.textContent = '';
+          lineElement.appendChild(document.createTextNode(beforeBadge));
+          lineElement.appendChild(badge);
+          lineElement.appendChild(document.createTextNode(afterBadge));
+        }
+      }
+
+      systemInfoText.appendChild(lineElement);
+    });
   }
 
   var initialNetworkDetails = {
@@ -10685,7 +11793,7 @@ function readStreamingSettingsSnapshot() {
     var gameModeDefault = parseFloat(platformVer) >= 9.0 || parseFloat(platformVer) === 5.5 ? false : true;
     var defaults = {
       resolution: '1280:720', frameRate: '60', bitrate: 10,
-      framePacing: true, optimizeGames: false, rumbleFeedback: true,
+      framePacing: true, optimizeGames: true, rumbleFeedback: true,
       mouseEmulation: false, mouseEmulationStick: 'right', selectHoldStreamMenu: true, flipABfaceButtons: false,
       flipXYfaceButtons: false, audioBackend: 'EMSS', audioConfig: 'Stereo',
       ac3AudioMode: false, audioSync: false, audioJitter: 100,
@@ -10693,7 +11801,7 @@ function readStreamingSettingsSnapshot() {
       h264Level: 'Auto', hdrMode: false, fullRange: false, gameMode: gameModeDefault,
       disableWarnings: false, performanceStats: false,
       dolbyChannelLayout: 'Back', dolbyDecodingMode: 'Hardware',
-      streamingEngine: 'EMSS', optimizeBitrate: false,
+      streamingEngine: 'EMSS', optimizeBitrate: true,
       performanceStatsPosition: 'top-left', streamTransitionBackground: true,
       colorTheme: COLOR_THEME_DEFAULT, quitAppAfterDisconnect: false, showConfigSummaryBar: 'bottom',
       ambilightEnabled: false, ambilightWledIp: null, ambilightCaptureBackend: 'video_plane'
@@ -11036,7 +12144,7 @@ function loadUserDataCb() {
   console.log('%c[index.js, loadUserDataCb]', 'color: green;', 'Load stored optimizeGames preferences.');
   getData('optimizeGames', function(previousValue) {
     if (previousValue.optimizeGames == null) {
-      document.querySelector('#optimizeGamesBtn').MaterialSwitch.off(); // Set the default state
+      document.querySelector('#optimizeGamesBtn').MaterialSwitch.on(); // Set the default state
     } else if (previousValue.optimizeGames == false) {
       document.querySelector('#optimizeGamesBtn').MaterialSwitch.off();
     } else {
@@ -11283,7 +12391,7 @@ function loadUserDataCb() {
   console.log('%c[index.js, loadUserDataCb]', 'color: green;', 'Load stored optimizeBitrate preferences.');
   getData('optimizeBitrate', function(previousValue) {
     if (previousValue.optimizeBitrate == null) {
-      document.querySelector('#optimizeBitrateBtn').MaterialSwitch.off(); // Set the default state
+      document.querySelector('#optimizeBitrateBtn').MaterialSwitch.on(); // Set the default state
     } else if (previousValue.optimizeBitrate == false) {
       document.querySelector('#optimizeBitrateBtn').MaterialSwitch.off();
     } else {
@@ -11554,6 +12662,7 @@ function loadHTTPCertsCb() {
             sendMessage('httpInit', [pairingCert.cert, pairingCert.privateKey, myUniqueid]).then(function(ret) {
               isStartupHttpReady = true;
               maybeRestoreUiAfterStartup();
+              tryStartPendingNormalSmartHubLaunch();
             }, function(failedInit) {
               console.error('%c[index.js, loadHTTPCertsCb]', 'color: green;', 'Error: Failed HTTP initialization! Returned error was: ', failedInit + '!');
             });
@@ -11562,6 +12671,7 @@ function loadHTTPCertsCb() {
           sendMessage('httpInit', [pairingCert.cert, pairingCert.privateKey, myUniqueid]).then(function(ret) {
             isStartupHttpReady = true;
             maybeRestoreUiAfterStartup();
+            tryStartPendingNormalSmartHubLaunch();
           }, function(failedInit) {
             console.error('%c[index.js, loadHTTPCertsCb]', 'color: green;', 'Error: Failed HTTP initialization! Returned error was: ', failedInit + '!');
           });
@@ -11656,6 +12766,7 @@ function loadHTTPCertsCb() {
           // The loading snackbar has entered; now it is safe to reveal saved cards.
           for (var hostUID in hosts) addHostToGrid(hosts[hostUID]);
           selectFirstHostAfterAddHost();
+          tryStartPendingNormalSmartHubLaunch();
           return dismissPersistentSnackbar().then(function() {
             maybeRestoreUiAfterStartup();
             return runInitialHostDiscovery(hasConfiguredHosts);
@@ -11751,7 +12862,126 @@ function terminateInvalidSmartHubLaunch() {
   exitApplication();
 }
 
-function handleDeepLink() {
+function isNormalSmartHubLaunchReady() {
+  // A visible WebView is not sufficient. Require every dependency used by the
+  // regular in-app startGame() path, so no half-initialized state is repurposed.
+  return !_directSmartHubLaunch &&
+    isNormalStartupPrepared &&
+    isDeferredStartupStarted &&
+    isStartupUiRestored &&
+    isStartupLocaleReady &&
+    isStartupPreferencesReady &&
+    isStartupUserDataReady &&
+    mainUiListenersAttached &&
+    _wasmModuleDidLoad &&
+    isStartupHttpReady &&
+    isHostsLoaded &&
+    isStartupHostsLoaded;
+}
+
+function isNormalSmartHubInterfaceVisible() {
+  if (document.documentElement.classList.contains('app-starting') || isHostOpening) return false;
+
+  var mainUiLayer = document.getElementById('main-ui-layer');
+  if (!mainUiLayer || getComputedStyle(mainUiLayer).display === 'none' ||
+      (parseFloat(getComputedStyle(mainUiLayer).opacity) || 0) < 0.999 ||
+      uiLayerFadeTimers['main-ui-layer'] || $('#wasmSpinner').is(':visible')) {
+    return false;
+  }
+
+  // Accept only the three stable top-level destinations. During navigation
+  // transitions their panels are hidden/swapped, so no destination qualifies.
+  // The Apps grid's fade-in is also part of entering that destination.
+  if ($('#game-grid').is(':animated')) return false;
+  var visibleScreens = [
+    $('#host-grid').is(':visible'),
+    $('#game-grid').is(':visible'),
+    $('#settings-list').is(':visible')
+  ].filter(Boolean).length;
+  return visibleScreens === 1;
+}
+
+function schedulePendingNormalSmartHubLaunchCheck() {
+  if (!pendingNormalSmartHubLaunch || pendingNormalSmartHubLaunchCheckTimer !== null) return;
+  pendingNormalSmartHubLaunchCheckTimer = window.setTimeout(function() {
+    pendingNormalSmartHubLaunchCheckTimer = null;
+    tryStartPendingNormalSmartHubLaunch();
+  }, 100);
+}
+
+function clearPendingNormalSmartHubLaunchCheck() {
+  if (pendingNormalSmartHubLaunchCheckTimer !== null) {
+    window.clearTimeout(pendingNormalSmartHubLaunchCheckTimer);
+    pendingNormalSmartHubLaunchCheckTimer = null;
+  }
+}
+
+function tryStartPendingNormalSmartHubLaunch() {
+  if (!pendingNormalSmartHubLaunch) return;
+
+  // A stream lifecycle is a terminal rejection, not a reason to hold the
+  // request until the current stream ends.
+  if (normalStreamStartupInProgress || isInGame || streamTransitionVisible || streamTransitionHiding) {
+    console.warn('%c[index.js, Smart Hub]', 'color: gray;', 'Rejecting a Smart Hub launch because a stream is active, starting, or transitioning.');
+    pendingNormalSmartHubLaunch = null;
+    clearPendingNormalSmartHubLaunchCheck();
+    if (pendingNormalSmartHubLaunchTimeout !== null) {
+      window.clearTimeout(pendingNormalSmartHubLaunchTimeout);
+      pendingNormalSmartHubLaunchTimeout = null;
+    }
+    snackbarLog(t('A stream is already active or starting. Close it before launching another app.'));
+    return;
+  }
+
+  if (isDialogOpen) {
+    console.warn('%c[index.js, Smart Hub]', 'color: gray;', 'Rejecting a Smart Hub launch while another dialog is open.');
+    pendingNormalSmartHubLaunch = null;
+    clearPendingNormalSmartHubLaunchCheck();
+    if (pendingNormalSmartHubLaunchTimeout !== null) {
+      window.clearTimeout(pendingNormalSmartHubLaunchTimeout);
+      pendingNormalSmartHubLaunchTimeout = null;
+    }
+    snackbarLog(t('Close the current dialog before launching another app.'));
+    return;
+  }
+
+  // Startup and ordinary screen transitions are non-terminal: retain the
+  // payload briefly and retry until a complete Hosts, Apps or Settings view
+  // is actually visible.
+  if (!isNormalSmartHubLaunchReady() || !isNormalSmartHubInterfaceVisible()) {
+    schedulePendingNormalSmartHubLaunchCheck();
+    return;
+  }
+
+  clearPendingNormalSmartHubLaunchCheck();
+  var actionData = pendingNormalSmartHubLaunch;
+  pendingNormalSmartHubLaunch = null;
+  if (pendingNormalSmartHubLaunchTimeout !== null) {
+    window.clearTimeout(pendingNormalSmartHubLaunchTimeout);
+    pendingNormalSmartHubLaunchTimeout = null;
+  }
+  var host = hosts[String(actionData.serverUid)];
+  if (!host || !host.paired) {
+    console.error('%c[index.js, Smart Hub]', 'color: red;', 'The requested saved host is unavailable or not paired.');
+    snackbarLog(t('The selected host is no longer available on Moonlight.'));
+    return;
+  }
+
+  // Reuse the initialized host and the normal stream lifecycle. In particular,
+  // never set _directSmartHubLaunch: that flag belongs exclusively to cold start.
+  api = host;
+  normalStreamStartupInProgress = true;
+  console.log('%c[index.js, Smart Hub]', 'color: green;', 'Starting the requested app through the initialized Moonlight interface.');
+  try {
+    startGame(host, actionData.appId);
+  } catch (error) {
+    normalStreamStartupInProgress = false;
+    console.error('%c[index.js, Smart Hub]', 'color: red;', 'Could not start the requested app from the active interface:', error);
+    snackbarLog(t('Moonlight could not start the selected app.'));
+  }
+}
+
+function handleDeepLink(event) {
   var hasPayload = false;
   try {
     var reqAppControl = tizen.application.getCurrentApplication().getRequestedAppControl();
@@ -11772,11 +13002,31 @@ function handleDeepLink() {
 
       if (actionData && actionData.serverUid &&
           actionData.appId !== null && actionData.appId !== undefined) {
-        if (!_directSmartHubLaunch) beginDirectSmartHubLaunch(actionData);
+        // index.html has already selected the untouched fast path on cold start.
+        if (_directSmartHubLaunch) return;
+
+        var payloadSignature = JSON.stringify(actionData);
+        // Startup recovery may observe the same AppControl already delivered as
+        // an event. A later event remains valid even for the same selected tile.
+        if (!event && payloadSignature === lastObservedNormalSmartHubPayload) return;
+        lastObservedNormalSmartHubPayload = payloadSignature;
+        pendingNormalSmartHubLaunch = actionData;
+        if (pendingNormalSmartHubLaunchTimeout !== null) {
+          window.clearTimeout(pendingNormalSmartHubLaunchTimeout);
+        }
+        clearPendingNormalSmartHubLaunchCheck();
+        pendingNormalSmartHubLaunchTimeout = window.setTimeout(function() {
+          pendingNormalSmartHubLaunchTimeout = null;
+          if (!pendingNormalSmartHubLaunch) return;
+          pendingNormalSmartHubLaunch = null;
+          clearPendingNormalSmartHubLaunchCheck();
+          console.error('%c[index.js, Smart Hub]', 'color: red;', 'The normal Moonlight interface did not become ready before the queued Smart Hub request expired.');
+          snackbarLog(t('Moonlight could not initialize the streaming interface.'));
+        }, SMART_HUB_NORMAL_STARTUP_WAIT_TIMEOUT);
+        tryStartPendingNormalSmartHubLaunch();
         return;
       }
 
-      // A host-only or incomplete shortcut does not represent an app launch.
       console.error('%c[index.js, handleDeepLink]', 'color: red;', 'Smart Hub shortcut does not identify an app; terminating Moonlight.');
       terminateInvalidSmartHubLaunch();
       return;
@@ -11790,7 +13040,52 @@ function handleDeepLink() {
 // Builds Smart Hub Preview tiles from cached host app lists and sends them
 // directly to the background service. The service performs the Preview API call
 // and reports the operation's result through the AppControl reply.
-function updatePreviewData() {
+var smartHubPreviewRequestSequence = 0;
+// Track attempted and confirmed Preview content separately. A dispatched request
+// is not proof that Samsung accepted the Preview payload.
+var lastSmartHubPreviewSignature = null;
+var lastPublishedSmartHubPreviewSignature = null;
+var pendingSmartHubPreviewSignature = null;
+var pendingSmartHubPreviewRequestId = null;
+var lastSmartHubPreviewAttemptAt = 0;
+var SMART_HUB_PREVIEW_RETRY_DELAY = 60000;
+
+function getSmartHubPreviewSignature(sections) {
+  var comparableSections = sections.map(function(section) {
+    return {
+      title: section.title,
+      tiles: section.tiles.map(function(tile) {
+        var comparableTile = {};
+        Object.keys(tile).forEach(function(key) {
+          if (key === 'txtPath') return;
+          var value = tile[key];
+          if (key === 'image_url' && typeof value === 'string') {
+            // The timestamp cache-buster changes on every Apps visit, but not
+            // the underlying thumbnail or the Smart Hub tile's actual content.
+            value = value.replace(/([?&])v=[^&#]*/g, '$1').replace(/[?&]$/, '');
+            value = value.replace(/\?&/, '?').replace(/&&+/g, '&');
+          }
+          comparableTile[key] = value;
+        });
+        return comparableTile;
+      })
+    };
+  });
+  return JSON.stringify({ sections: comparableSections });
+}
+
+function updatePreviewData(force) {
+  var replyReceived = false;
+  var replyTimedOut = false;
+  var replyTimeout = null;
+  var finishReply = function() {
+    replyReceived = true;
+    if (replyTimeout !== null) {
+      clearTimeout(replyTimeout);
+      replyTimeout = null;
+    }
+  };
+
   try {
     var packageId = tizen.application.getCurrentApplication().appInfo.packageId;
     var serviceId = packageId + '.preview';
@@ -11804,7 +13099,7 @@ function updatePreviewData() {
       var apps = entry.apps.filter(function(app) {
         if (!app || !app.imageUri || !app.txtPath) return false;
         var filename = getSmartHubPreviewFileName(serverUid, app.id);
-        return window.previewImageStatus && window.previewImageStatus[filename] === true;
+        return typeof getPreviewImageStatus === 'function' && getPreviewImageStatus(filename) === true;
       }).slice(0, SMART_HUB_MAX_TILES - totalTiles);
       var tiles = apps.map(function(app, index) {
         var tile = {
@@ -11830,46 +13125,126 @@ function updatePreviewData() {
       console.log('%c[index.js, updatePreviewData]', 'color: green;', 'No preview app data found; sending an empty Preview to clear existing tiles.');
     }
     var previewJson = JSON.stringify({ sections: sections });
-    console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Sending Preview data to service (' + previewJson.length + ' bytes).');
+    var previewSignature = getSmartHubPreviewSignature(sections);
+    var now = Date.now();
+    if (force !== true && previewSignature === lastPublishedSmartHubPreviewSignature) {
+      console.log('%c[index.js, updatePreviewData]', 'color: gray;', 'Preview content is already confirmed as published (' + totalTiles + ' tiles); skipping duplicate publication.');
+      return;
+    }
+    if (force !== true && previewSignature === pendingSmartHubPreviewSignature) {
+      console.log('%c[index.js, updatePreviewData]', 'color: gray;', 'Preview publication is still pending (' + totalTiles + ' tiles); skipping concurrent request.');
+      return;
+    }
+    if (force !== true && previewSignature === lastSmartHubPreviewSignature &&
+        now - lastSmartHubPreviewAttemptAt < SMART_HUB_PREVIEW_RETRY_DELAY) {
+      var retryInSeconds = Math.ceil((SMART_HUB_PREVIEW_RETRY_DELAY - (now - lastSmartHubPreviewAttemptAt)) / 1000);
+      console.log('%c[index.js, updatePreviewData]', 'color: gray;', 'Previous Preview attempt was not confirmed; retry deferred for ' + retryInSeconds + ' seconds.');
+      return;
+    }
 
+    var requestId = Date.now() + '-' + (++smartHubPreviewRequestSequence);
+    console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Sending Preview data to service (' + previewJson.length + ' bytes, ' + totalTiles + ' tiles, requestId=' + requestId + ').');
+
+    // A service crash or a missing reply must also be visible in the main
+    // application's log. This watchdog never affects the Apps view or stream.
+    replyTimeout = setTimeout(function() {
+      if (replyReceived) return;
+      replyTimedOut = true;
+      replyTimeout = null;
+      if (pendingSmartHubPreviewRequestId === requestId) {
+        pendingSmartHubPreviewSignature = null;
+        pendingSmartHubPreviewRequestId = null;
+      }
+      console.error('%c[index.js, updatePreviewData]', 'color: red;', 'No reply from Smart Hub Preview service within 20000 ms (requestId=' + requestId + ', serviceId=' + serviceId + ').');
+    }, 20000);
+
+    // Mark this payload as pending, not published. If no result arrives, it
+    // becomes eligible for a controlled retry after SMART_HUB_PREVIEW_RETRY_DELAY.
+    lastSmartHubPreviewSignature = previewSignature;
+    lastSmartHubPreviewAttemptAt = now;
+    pendingSmartHubPreviewSignature = previewSignature;
+    pendingSmartHubPreviewRequestId = requestId;
     tizen.application.launchAppControl(
       new tizen.ApplicationControl(
         'http://tizen.org/appcontrol/operation/pick',
         null,
         'image/jpeg',
         null,
-        [new tizen.ApplicationControlData('preview', [previewJson])]
+        [
+          new tizen.ApplicationControlData('preview', [previewJson]),
+          new tizen.ApplicationControlData('requestId', [requestId])
+        ]
       ),
       serviceId,
       function() {
-        console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Preview request dispatched to service: ' + serviceId);
+        console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Preview request dispatched to service: ' + serviceId + ' (requestId=' + requestId + ').');
       },
       function(err) {
-        console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Failed to launch Smart Hub service: ' + (err && err.message ? err.message : err));
+        finishReply();
+        if (pendingSmartHubPreviewRequestId === requestId) {
+          pendingSmartHubPreviewSignature = null;
+          pendingSmartHubPreviewRequestId = null;
+        }
+        console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Failed to launch Smart Hub service (requestId=' + requestId + '): ' + (err && err.message ? err.message : err));
       },
       {
         onsuccess: function(data) {
           var status = null;
+          var returnedRequestId = null;
           if (data && data.length) {
             for (var i = 0; i < data.length; i++) {
               if (data[i].key === 'status' && data[i].value && data[i].value.length) {
                 status = data[i].value[0];
-                break;
+              } else if (data[i].key === 'requestId' && data[i].value && data[i].value.length) {
+                returnedRequestId = data[i].value[0];
               }
             }
           }
-          if (status === 'ok') {
-            console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Smart Hub Preview published successfully.');
+          if (replyTimedOut) {
+            if (returnedRequestId === requestId && status === 'ok') {
+              lastPublishedSmartHubPreviewSignature = previewSignature;
+              console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Late Smart Hub reply confirms Preview publication (requestId=' + requestId + ').');
+            } else {
+              console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Late Smart Hub service reply (requestId=' + requestId + ', returnedRequestId=' + (returnedRequestId || 'missing') + '): ' + (status || 'empty response'));
+            }
+            if (pendingSmartHubPreviewRequestId === requestId) {
+              pendingSmartHubPreviewSignature = null;
+              pendingSmartHubPreviewRequestId = null;
+            }
+            return;
+          }
+          finishReply();
+          if (returnedRequestId !== requestId) {
+            console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Smart Hub service reply correlation mismatch (expected=' + requestId + ', received=' + (returnedRequestId || 'missing') + ').');
+          }
+          if (pendingSmartHubPreviewRequestId === requestId) {
+              pendingSmartHubPreviewSignature = null;
+              pendingSmartHubPreviewRequestId = null;
+            }
+          if (status === 'ok' && returnedRequestId === requestId) {
+            lastPublishedSmartHubPreviewSignature = previewSignature;
+            console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Smart Hub Preview published successfully (requestId=' + requestId + ').');
           } else {
-            console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Smart Hub Preview service returned: ' + (status || 'empty response'));
+            console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Smart Hub Preview service returned (requestId=' + requestId + ', returnedRequestId=' + (returnedRequestId || 'missing') + '): ' + (status || 'empty response'));
           }
         },
-        onfailure: function() {
-          console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Smart Hub service returned an AppControl failure.');
+        onfailure: function(error) {
+          if (!replyTimedOut) finishReply();
+          if (pendingSmartHubPreviewRequestId === requestId) {
+              pendingSmartHubPreviewSignature = null;
+              pendingSmartHubPreviewRequestId = null;
+            }
+          console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Smart Hub service returned an AppControl failure (requestId=' + requestId + '): ' + (error && error.message ? error.message : error || 'unknown error'));
         }
       }
     );
+
   } catch (e) {
+    finishReply();
+    if (typeof previewSignature !== 'undefined' && pendingSmartHubPreviewRequestId === requestId) {
+      pendingSmartHubPreviewSignature = null;
+      pendingSmartHubPreviewRequestId = null;
+    }
     console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Error while sending Smart Hub Preview data: ' + e.message);
   }
 }
@@ -12001,12 +13376,18 @@ function directSmartHubLaunchFailure(message) {
     } catch (error) {
       console.error('%c[index.js, directSmartHubLaunchFailure]', 'color: red;', 'Could not reveal the stream transition while closing:', error);
       var layer = document.getElementById('stream-transition-layer');
-      if (layer) layer.style.display = 'block';
+      if (layer) {
+        layer.classList.add('stream-transition-compositing');
+        layer.style.display = 'block';
+      }
       markErrorVisible();
     }
   } else {
     var layer = document.getElementById('stream-transition-layer');
-    if (layer) layer.style.display = 'block';
+    if (layer) {
+      layer.classList.add('stream-transition-compositing');
+      layer.style.display = 'block';
+    }
     markErrorVisible();
   }
 
@@ -12020,7 +13401,10 @@ function directSmartHubLaunchFailure(message) {
       fadeInUiElement('loadingSpinner', 'inline-block');
     } catch (error) {
       var fallbackLayer = document.getElementById('stream-transition-layer');
-      if (fallbackLayer) fallbackLayer.style.display = 'block';
+      if (fallbackLayer) {
+        fallbackLayer.classList.add('stream-transition-compositing');
+        fallbackLayer.style.display = 'block';
+      }
       var fallbackSpinner = document.getElementById('loadingSpinner');
       if (fallbackSpinner) {
         fallbackSpinner.style.display = 'inline-block';
@@ -12380,9 +13764,13 @@ function onWindowLoad() {
     return;
   }
 
-  var buildVer = getBuildVersion(appInfo.version);
-  console.log('%c[index.js, onWindowLoad]', 'color: green;', 'App Version: ' + appInfo.name + ' v' + buildVer);
   if (!_directSmartHubLaunch) {
+    // These APIs support normal UI features only. Keep them out of the direct
+    // Smart Hub path, which proceeds straight to the requested stream.
+    initializeStartupDeviceInfo();
+
+    var buildVer = getBuildVersion(appInfo && appInfo.version ? appInfo.version : '0');
+    console.log('%c[index.js, onWindowLoad]', 'color: green;', 'App Version: ' + (appInfo && appInfo.name ? appInfo.name : 'Moonlight') + ' v' + buildVer);
     initSamsungKeys();
     initSpecialKeys();
   }
@@ -12415,6 +13803,9 @@ function onWindowLoad() {
     return;
   }
 
+  // Install the listener as soon as the normal document is active, before
+  // preference/WASM/host restoration can leave an AppControl waiting unobserved.
+  window.addEventListener('appcontrol', handleDeepLink);
   isStartupWindowLoaded = true;
   ensurePersistedPreferencesLoaded().then(function() {
     isStartupPreferencesReady = true;
@@ -12431,6 +13822,8 @@ function onWindowLoad() {
 }
 
 window.onload = onWindowLoad;
+window.addEventListener('pagehide', unregisterMemoryUsageCallback);
+window.addEventListener('beforeunload', unregisterMemoryUsageCallback);
 
 // Gamepad connected events
 window.addEventListener('gamepadconnected', function(e) {

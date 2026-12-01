@@ -46,6 +46,7 @@ static uint64_t syntheticPtsBaseUs;
 static uint16_t frameHostProcessingLatency;
 static uint64_t firstPacketReceiveTimeUs;
 static uint64_t firstPacketPresentationTime;
+static uint64_t firstPacketHostCaptureTimeUs;
 static uint32_t firstPacketRtpTimestamp;
 static bool dropStatePending;
 static atomic_bool idrFrameProcessed;
@@ -100,6 +101,7 @@ void initializeVideoDepacketizer(int pktSize) {
     frameHostProcessingLatency = 0;
     firstPacketReceiveTimeUs = 0;
     firstPacketPresentationTime = 0;
+    firstPacketHostCaptureTimeUs = 0;
     firstPacketRtpTimestamp = 0;
     lastPacketPayloadLength = 0;
     dropStatePending = false;
@@ -128,6 +130,9 @@ static void cleanupFrameState(void) {
 static void dropFrameState(void) {
     // This may only be called at frame boundaries
     LC_ASSERT(!decodingFrame);
+
+    // Do not retain capture metadata when the corresponding frame state is discarded.
+    firstPacketHostCaptureTimeUs = 0;
 
     // We're dropping frame state now
     dropStatePending = false;
@@ -513,11 +518,17 @@ static void reassembleFrame(int frameNumber, bool frameIsLTR) {
             qdu->decodeUnit.fullLength = nalChainDataLength;
             qdu->decodeUnit.frameType = frameType;
             qdu->decodeUnit.frameNumber = frameNumber;
-            qdu->decodeUnit.frameHostProcessingLatency = frameHostProcessingLatency;
-            qdu->decodeUnit.receiveTimeUs = firstPacketReceiveTimeUs;
+            const bool collectPerformanceStats = LiIsPerformanceStatsEnabled();
+            qdu->decodeUnit.frameHostProcessingLatency =
+                collectPerformanceStats ? frameHostProcessingLatency : 0;
+            qdu->decodeUnit.receiveTimeUs =
+                collectPerformanceStats ? firstPacketReceiveTimeUs : 0;
+            qdu->decodeUnit.hostCaptureTimeUs =
+                collectPerformanceStats ? firstPacketHostCaptureTimeUs : 0;
             qdu->decodeUnit.presentationTimeUs = firstPacketPresentationTime;
             qdu->decodeUnit.rtpTimestamp = firstPacketRtpTimestamp;
-            qdu->decodeUnit.enqueueTimeUs = PltGetMicroseconds();
+            qdu->decodeUnit.enqueueTimeUs =
+                collectPerformanceStats ? PltGetMicroseconds() : 0;
 
             // These might be wrong for a few frames during a transition between SDR and HDR,
             // but the effects shouldn't very noticable since that's an infrequent operation.
@@ -932,6 +943,7 @@ static void processRtpPayloadLocked(PNV_VIDEO_PACKET videoPacket, int length,
         // We're now decoding a frame
         decodingFrame = true;
         frameType = FRAME_TYPE_PFRAME;
+        frameHostProcessingLatency = 0;
         firstPacketReceiveTimeUs = receiveTimeUs;
 
         // Some versions of Sunshine don't send a valid PTS, so we will
@@ -948,6 +960,7 @@ static void processRtpPayloadLocked(PNV_VIDEO_PACKET videoPacket, int length,
         }
 
         firstPacketRtpTimestamp = rtpTimestamp;
+        firstPacketHostCaptureTimeUs = 0;
     }
 
     lastPacketInStream = streamPacketIndex;
@@ -1002,8 +1015,10 @@ static void processRtpPayloadLocked(PNV_VIDEO_PACKET videoPacket, int length,
         LC_ASSERT_VT(currentPos.length >= 3);
         if (IS_SUNSHINE() && currentPos.length >= 3) {
             BYTE_BUFFER bb;
-            BbInitializeWrappedBuffer(&bb, currentPos.data, currentPos.offset + 1, 2, BYTE_ORDER_LITTLE);
-            BbGet16(&bb, &frameHostProcessingLatency);
+            if (LiIsPerformanceStatsEnabled()) {
+                BbInitializeWrappedBuffer(&bb, currentPos.data, currentPos.offset + 1, 2, BYTE_ORDER_LITTLE);
+                BbGet16(&bb, &frameHostProcessingLatency);
+            }
         }
 
         // Codecs like H.264 and HEVC handle the FEC trailing zero padding just fine, but other
@@ -1066,6 +1081,31 @@ static void processRtpPayloadLocked(PNV_VIDEO_PACKET videoPacket, int length,
         else {
             // Other versions don't have a frame header at all
             frameHeaderSize = 0;
+        }
+
+        // The negotiated host format uses the 8-byte short frame header (0x01)
+        // followed by an 8-byte host-monotonic timestamp. Do not apply this
+        // extension to legacy long headers: their layout is different.
+        if (atomic_load_explicit(&CaptureTimingSupported, memory_order_acquire)) {
+            const uint32_t shortFrameHeaderSize = 8;
+            const uint32_t captureTimestampSize = sizeof(uint64_t);
+            BYTE_BUFFER bb;
+
+            if (frameHeaderSize != shortFrameHeaderSize ||
+                    currentPos.data[currentPos.offset] != 0x01 ||
+                    currentPos.length < shortFrameHeaderSize + captureTimestampSize) {
+                Limelog("Invalid negotiated capture timestamp header in frame %u\n", frameIndex);
+                goto corruptFrame;
+            }
+
+            BbInitializeWrappedBuffer(&bb, currentPos.data,
+                                      currentPos.offset + shortFrameHeaderSize,
+                                      captureTimestampSize, BYTE_ORDER_LITTLE);
+            if (LiIsPerformanceStatsEnabled()) {
+                BbGet64(&bb, &firstPacketHostCaptureTimeUs);
+            }
+
+            frameHeaderSize = shortFrameHeaderSize + captureTimestampSize;
         }
 
         LC_ASSERT_VT(currentPos.length >= frameHeaderSize);

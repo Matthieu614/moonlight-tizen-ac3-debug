@@ -51,6 +51,14 @@ extern SS_PING VideoPingPayload;
 extern uint32_t ControlConnectData;
 
 extern uint32_t SunshineFeatureFlags;
+#define CAPTURE_TIMING_SYNC_VALIDITY_US 2000000ULL
+
+extern atomic_bool CaptureTimingSupported;
+
+void LiSetCaptureTimingSupported(bool supported);
+void LiResetCaptureTimingSyncState(void);
+void LiUpdateCaptureTimingSyncState(bool valid, int64_t clockOffsetUs,
+                                    uint64_t clockRttUs, uint64_t sampleTimeUs);
 
 // Encryption flags shared by Sunshine and Moonlight in RTSP
 #define SS_ENC_CONTROL_V2 0x01

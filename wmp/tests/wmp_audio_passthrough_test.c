@@ -25,11 +25,11 @@ int opus_eac3_transcoder_init(const void *configuration, int channels)
     ++g_transcoder_init_calls;
     return g_transcoder_init_result;
 }
-int opus_eac3_transcoder_process(const uint8_t *data, int size,
+int opus_eac3_transcoder_process(const uint8_t *data, int size, int collect_stats,
     const uint8_t **packet_data, int *packet_sizes,
     int packet_capacity, int *packet_count)
 {
-    (void)data; (void)size;
+    (void)data; (void)size; (void)collect_stats;
     if (!packet_data || !packet_sizes || !packet_count || packet_capacity < 1)
         return -1;
     packet_data[0] = g_fake_eac3_packet;
@@ -211,7 +211,11 @@ static void test_opus_to_eac3_when_dd_is_requested(void)
     assert(g_audio_info.codec_data == NULL && g_audio_info.codec_data_size == 0);
 
     g_clock_pts_ns = 765432100ull;
+    /* This assertion verifies the overlay-only transcode metric, so enable
+     * performance-stat collection explicitly for this sample. */
+    __atomic_store_n(&esplus_performance_stats_enabled, 1, __ATOMIC_RELEASE);
     callbacks.decodeAndPlaySample((char *)frame, sizeof(frame));
+    __atomic_store_n(&esplus_performance_stats_enabled, 0, __ATOMIC_RELEASE);
     assert(g_submit_count == 1);
     assert(g_last_packet.data == g_fake_eac3_packet);
     assert(g_last_packet.size == sizeof(g_fake_eac3_packet));

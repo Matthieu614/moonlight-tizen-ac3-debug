@@ -198,10 +198,31 @@ function createEnvironment(platformVersion) {
   assert.strictEqual(await noService.api.checkPlatformCompatibility(), true);
   assert.deepStrictEqual(noService.commands, [],
     'compatibility detection must not inspect or launch the service');
-  assert.strictEqual(await noService.api.shutdown(), false,
-    'shutdown must be a no-op unless this app instance started the service');
+  assert.strictEqual(await noService.api.shutdown(), true,
+    'shutdown must verify that no orphaned service is running even when this page instance did not start it');
   assert.deepStrictEqual(noService.killed, [],
-    'shutdown must never kill a service that this app instance did not start');
+    'shutdown must not terminate anything when no Ambilight process is running');
+
+  const orphanedService = createEnvironment('6.5');
+  orphanedService.addStaleService();
+  assert.strictEqual(orphanedService.api.isActive(), false,
+    'a process orphaned by a previous page instance must not be reflected in the local active flag');
+  assert.strictEqual(await orphanedService.api.shutdown(), true,
+    'shutdown must clean up an orphaned process even when the local active flag is false');
+  assert.deepStrictEqual(orphanedService.killed, ['stale-ambilight'],
+    'shutdown must terminate the stale Ambilight process discovered through Tizen');
+  assert.strictEqual(orphanedService.running().length, 0,
+    'orphan cleanup must verify that the Ambilight process has exited');
+
+  const restartSource = platformSource.slice(
+    platformSource.indexOf('function restartApplication()'),
+    platformSource.indexOf('// Show the Restart Moonlight dialog')
+  );
+  assert(restartSource.includes('ambilight.shutdown()') &&
+    restartSource.includes('wmp.abortPreparedStartup()') &&
+    restartSource.includes('Promise.all(cleanupTasks)') &&
+    restartSource.includes('window.location.reload()'),
+    'the restart action must clean both native services before reloading the full application page');
 
   console.log('Ambilight service lifecycle tests passed.');
 })().catch(error => {

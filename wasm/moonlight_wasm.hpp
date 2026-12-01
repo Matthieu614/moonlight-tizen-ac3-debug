@@ -70,6 +70,10 @@ typedef struct _VIDEO_STATS {
   uint16_t maxHostProcessingLatency;
   uint32_t totalHostProcessingLatency;
   uint32_t framesWithHostProcessingLatency;
+  uint64_t minCaptureTimingLatencyUs;
+  uint64_t maxCaptureTimingLatencyUs;
+  uint64_t totalCaptureTimingLatencyUs;
+  uint32_t framesWithCaptureTimingLatency;
   uint32_t totalReassemblyTime;
   uint32_t totalDecodeTime;
   uint32_t totalPacerTime;
@@ -85,6 +89,16 @@ typedef struct _VIDEO_STATS {
   float receivedAudioOutputBitrateKbps;
   uint32_t measurementStartTimestamp;
 } VIDEO_STATS, *PVIDEO_STATS;
+
+struct PerformanceStatsSnapshot {
+  VIDEO_STATS previousWindow{};
+  VIDEO_STATS activeWindow{};
+  uint32_t intervalMs{0};
+  uint32_t videoBytes{0};
+  uint64_t audioBytesReceived{0};
+  uint64_t audioBytesOutput{0};
+  uint32_t generation{0};
+};
 
 enum class LoadResult {
   Success, CertErr, PrivateKeyErr
@@ -180,8 +194,15 @@ class MoonlightInstance {
   static void VidDecCleanup(void);
   static int VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
   static void AddVideoStats(VIDEO_STATS& src, VIDEO_STATS& dst);
+  static void FormatVideoSessionInfo(char* output, int length);
   static void FormatVideoStats(VIDEO_STATS& stats, char* output, int length);
+  bool TryBeginPerformanceStatsCallback();
+  void EndPerformanceStatsCallback();
+  void DisableAndDrainPerformanceStatsCallbacks();
   void TogglePerformanceStats();
+  bool StartPerformanceStatsThread();
+  void StopPerformanceStatsThread();
+  static void* PerformanceStatsThreadFunc(void* context);
   bool IsAudioBackendEnabled() const { return m_AudioBackend != AudioBackend::Disabled; }
 
   static int AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusConfig, void* context, int arFlags);
@@ -283,6 +304,25 @@ class MoonlightInstance {
   bool m_GameModeEnabled;
   bool m_DisableWarningsEnabled;
   std::atomic<bool> m_PerformanceStatsEnabled {false};
+  // High bit enables callback-side collection; low bits count callbacks that
+  // have entered the statistics section and must drain before hide completes.
+  std::atomic<uint32_t> m_PerformanceStatsCallbackState{0};
+  std::mutex m_PerformanceStatsCallbackDrainMutex;
+  std::condition_variable m_PerformanceStatsCallbacksDrained;
+  std::atomic<uint32_t> m_PerformanceStatsGeneration{0};
+  std::atomic<bool> m_PerformanceStatsSessionInfoSent{false};
+  pthread_t m_PerformanceStatsThread{0};
+  bool m_PerformanceStatsThreadStarted{false};
+  bool m_PerformanceStatsThreadStop{false};
+  bool m_PerformanceStatsSnapshotPending{false};
+  PerformanceStatsSnapshot m_PerformanceStatsSnapshot{};
+  std::mutex m_PerformanceStatsMutex;
+  // Serializes worker-only statistics calculations against enable/disable transitions.
+  std::mutex m_PerformanceStatsWorkerMutex;
+  // Serializes user-initiated visibility toggles without delaying the disable flag.
+  std::mutex m_PerformanceStatsToggleMutex;
+  std::mutex m_PerformanceStatsDispatchMutex;
+  std::condition_variable m_PerformanceStatsChanged;
 
   STREAM_CONFIGURATION m_StreamConfig;
   bool m_Running;

@@ -22,7 +22,7 @@ public:
   bool Initialize(const void* opusConfiguration, int outputChannels,
     bool useBackSurround, bool eac3);
   bool Transcode(const uint8_t* data, int size,
-    std::vector<std::vector<uint8_t>>& encodedPackets);
+    std::vector<std::vector<uint8_t>>& encodedPackets, bool collectStats);
   void Cleanup();
   double GetAverageProcessingLatencyMs() const;
   int GetOutputFrameSamples() const;
@@ -50,7 +50,7 @@ private:
 extern "C" {
 #endif
 int opus_eac3_transcoder_init(const void* opus_configuration, int channels);
-int opus_eac3_transcoder_process(const uint8_t* data, int size,
+int opus_eac3_transcoder_process(const uint8_t* data, int size, int collect_stats,
     const uint8_t** packet_data, int* packet_sizes,
     int packet_capacity, int* packet_count);
 int opus_eac3_transcoder_frame_samples(void);

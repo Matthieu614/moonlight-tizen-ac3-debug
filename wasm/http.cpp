@@ -87,21 +87,37 @@ MessageResult MoonlightInstance::HttpInit(std::string cert, std::string privateK
   return MessageResult::Resolve();
 }
 
+static std::string GetHttpPathForLog(const std::string& url) {
+  size_t schemeEnd = url.find("://");
+  size_t pathStart = schemeEnd == std::string::npos
+    ? url.find('/')
+    : url.find('/', schemeEnd + 3);
+  if (pathStart == std::string::npos) return "/";
+  size_t queryStart = url.find_first_of("?#", pathStart);
+  return url.substr(pathStart, queryStart == std::string::npos ? std::string::npos : queryStart - pathStart);
+}
+
 void MoonlightInstance::OpenUrl_private(int callbackId, std::string url, std::string ppk, bool binaryResponse) {
   // For launch/resume requests, append the additional query parameters
   if (url.find("/launch?") != std::string::npos || url.find("/resume?") != std::string::npos) {
     url += LiGetLaunchUrlQueryParameters();
   }
 
+  const std::string requestPath = GetHttpPathForLog(url);
+  ClLogMessage("[http] Worker started callback=%d path=%s\n", callbackId, requestPath.c_str());
   PHTTP_DATA data = http_create_data();
   int err;
 
   if (data == NULL) {
+    ClLogMessage("[http] Buffer allocation failed callback=%d path=%s\n", callbackId, requestPath.c_str());
     PostPromiseMessage(callbackId, "reject", "Error when creating data buffer.");
     return;
   }
 
+  ClLogMessage("[http] Request started callback=%d path=%s\n", callbackId, requestPath.c_str());
   err = http_request(url.c_str(), ppk.empty() ? NULL : ppk.c_str(), data);
+  ClLogMessage("[http] Request finished callback=%d path=%s result=%d responseBytes=%zu\n",
+               callbackId, requestPath.c_str(), err, data->size);
   if (err) {
     http_free_data(data);
     PostPromiseMessage(callbackId, "reject", std::to_string(err));
@@ -122,7 +138,12 @@ void MoonlightInstance::OpenUrl_private(int callbackId, std::string url, std::st
 }
 
 void MoonlightInstance::OpenUrl(int callbackId, std::string url, std::string ppk, bool binaryResponse) {
-  m_Dispatcher.post_job(std::bind(&MoonlightInstance::OpenUrl_private, this, callbackId, url, ppk, binaryResponse), false);
+  const std::string requestPath = GetHttpPathForLog(url);
+  ClLogMessage("[http] Request queued callback=%d path=%s\n", callbackId, requestPath.c_str());
+  if (!m_Dispatcher.post_job(std::bind(&MoonlightInstance::OpenUrl_private, this, callbackId, url, ppk, binaryResponse), false)) {
+    ClLogMessage("[http] Worker queue rejected callback=%d path=%s\n", callbackId, requestPath.c_str());
+    PostPromiseMessage(callbackId, "reject", "HTTP worker queue is full");
+  }
 }
 
 MessageResult makeCert() {

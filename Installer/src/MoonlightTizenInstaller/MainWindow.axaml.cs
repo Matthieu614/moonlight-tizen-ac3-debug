@@ -32,6 +32,7 @@ public sealed partial class MainWindow : Window
     private DiscoveredTelevision? _selectedTelevision;
     private bool _discoveryInProgress;
     private bool _televisionDiscoveryFailed;
+    private bool _useSdbDiscoveryOnRetry;
     private bool _tvStoreHandoff;
     private bool _tvStoreDeclined;
     private bool _tvStoreChosen;
@@ -242,7 +243,7 @@ public sealed partial class MainWindow : Window
             // Returning from the device-selection page starts a fresh discovery pass;
             // step 2 must never be left showing the completed results of the old scan.
             SetWizardStep(2);
-            await DiscoverTelevisionsAsync();
+            await DiscoverTelevisionsAsync(_useSdbDiscoveryOnRetry);
             return;
         }
 
@@ -325,10 +326,10 @@ public sealed partial class MainWindow : Window
     private async void OnDiscoverTelevisionsClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         SetWizardStep(2);
-        await DiscoverTelevisionsAsync();
+        await DiscoverTelevisionsAsync(_useSdbDiscoveryOnRetry);
     }
 
-    private async Task DiscoverTelevisionsAsync()
+    private async Task DiscoverTelevisionsAsync(bool includeSdbFallback = false)
     {
         if (_discoveryInProgress)
             return;
@@ -405,11 +406,15 @@ public sealed partial class MainWindow : Window
                 });
                 foundList.Children.Add(row);
             });
-            var devices = await _discovery.DiscoverAsync(progress, discoveredProgress: discoveredProgress);
+            var devices = await _discovery.DiscoverAsync(
+                progress,
+                discoveredProgress: discoveredProgress,
+                includeSdbFallback: includeSdbFallback);
 
             if (devices.Count == 0)
             {
                 _televisionDiscoveryFailed = true;
+                _useSdbDiscoveryOnRetry = true;
                 if (this.FindControl<TextBlock>("TelevisionPageTitle") is { } resultPageTitle)
                     resultPageTitle.Text = InstallerLocalization.T("No TV was found on the network");
                 ShowDeveloperModeInstructions(
@@ -468,15 +473,16 @@ public sealed partial class MainWindow : Window
             devices = devices.Select(device =>
             {
                 var hasDeveloperIp = !string.IsNullOrWhiteSpace(device.DeveloperIp);
-                var isValid = hasDeveloperIp &&
-                    (device.UsesTvStoreRelay ||
+                var isValid = device.IsSdbOnlyDiscovery ||
+                    (hasDeveloperIp && (device.UsesTvStoreRelay ||
                      (IPAddress.TryParse(device.DeveloperIp!.Trim(), out var developerIp) &&
-                      IPAddress.TryParse(localHostIp, out var localAddress) && developerIp.Equals(localAddress)));
+                      IPAddress.TryParse(localHostIp, out var localAddress) && developerIp.Equals(localAddress))));
 
                 return device with
                 {
                     IsDeveloperModeIpValid = isValid,
-                    StatusText = InstallerLocalization.T(isValid ? "Ready" : "Not available")
+                    StatusText = InstallerLocalization.T(isValid ? "Ready" : "Not available"),
+                    RelayLabel = InstallerLocalization.T("Using TV-Store relay")
                 };
             }).ToArray();
 

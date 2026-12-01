@@ -32,8 +32,8 @@ extern uint32_t AudEsplus_TakeOpusSoftwareDecodeAverageUs(void);
 
 static int g_dolby_passthrough_enabled;
 static int g_audio_enabled = 1;
-static int g_avoc_stream_modes_request_sent;
 static volatile int g_running;   /* 1 while a session is up */
+static volatile int g_video_ready_latched; /* 1 once ESPlus readiness is confirmed */
 static volatile int g_started;   /* 1 once LiStartConnection succeeded (needs LiStop) */
 
 /* The .NET host does not drive ml_engine_wait() as a blocking session loop. */
@@ -169,6 +169,7 @@ static void cl_stageComplete(int stage) {
 /* Shared tail of both start paths: callbacks, LiStartConnection, input.
    Uses g_sc/g_si. Returns 0 or 1 (LiStartConnection failed). */
 static int start_connection(int game_mode) {
+  __atomic_store_n(&g_video_ready_latched, 0, __ATOMIC_RELEASE);
   g_stream_info_last_time_ms = 0;  /* First poll establishes the post-handshake baseline. */
   g_stream_info_last_video_bytes = 0;
   g_stream_info_last_audio_bytes = 0;
@@ -220,6 +221,10 @@ static int start_connection(int game_mode) {
   __atomic_store_n(&esplus_stats.host_latency_window_count, 0, __ATOMIC_RELAXED);
   __atomic_store_n(&esplus_stats.host_latency_window_min, UINT32_MAX, __ATOMIC_RELAXED);
   __atomic_store_n(&esplus_stats.host_latency_window_max, 0, __ATOMIC_RELAXED);
+  __atomic_store_n(&esplus_stats.capture_timing_window_total_us, 0, __ATOMIC_RELAXED);
+  __atomic_store_n(&esplus_stats.capture_timing_window_count, 0, __ATOMIC_RELAXED);
+  __atomic_store_n(&esplus_stats.capture_timing_window_min_us, UINT64_MAX, __ATOMIC_RELAXED);
+  __atomic_store_n(&esplus_stats.capture_timing_window_max_us, 0, __ATOMIC_RELAXED);
   AudEsplus_SetDolbyPassthroughEnabled(g_audio_enabled && g_dolby_passthrough_enabled);
   esplus_set_audio_enabled(g_audio_enabled);
   DECODER_RENDERER_CALLBACKS dr; VidEsplus_FillCallbacks(&dr);
@@ -255,6 +260,9 @@ static int start_connection(int game_mode) {
                     (const unsigned char *)g_sc.remoteInputAesKey, 0, rtspscheme };
   { unsigned id; memcpy(&id, g_sc.remoteInputAesIv, 4); dc.rikeyid = (int)ntohl(id); }   /* rikeyid is the IV's first 4 bytes, big-endian */
   mldiag_reset(&dc);
+  /* Initialize AVOC session state before Common C can start renderer callbacks. */
+  ml_avoc_cloud_game_mode_session_begin(game_mode);
+
   /* Publish the active state before Common C starts its worker threads.
    * connectionTerminated may be called from a renderer callback as soon as
    * LiStartConnectionEx starts processing. Setting g_running after the call
@@ -264,22 +272,13 @@ static int start_connection(int game_mode) {
                                 g_audio_enabled);
   if (err != 0) {
     __atomic_store_n(&g_running, 0, __ATOMIC_RELEASE);
+    ml_avoc_cloud_game_mode_session_end();
     fprintf(stderr, "[ml] LiStartConnectionEx failed: %d\n", err);
     MLT("start_connection -> 1 (LiStartConnectionEx %d)", err);
     return 1;
   }
   MLT("LiStartConnection -> 0");
   g_started = 1;
-  /* Apply Game Mode only after LiStartConnectionEx has succeeded. */
-  if (game_mode && __atomic_load_n(&g_running, __ATOMIC_ACQUIRE)) {
-    __atomic_store_n(&g_avoc_stream_modes_request_sent, 1, __ATOMIC_RELEASE);
-
-    MLT("TV AVOC: activating Game Mode after LiStartConnectionEx");
-    int game_mode_rc = ml_avoc_set_game_mode_with_retry(1, 1, 3);
-    (void)game_mode_rc;
-    MLT("TV AVOC: Game Mode activation completed with raw ret=%d", game_mode_rc);
-  }
-
   int in = input_init();
   MLT("input_init -> %d", in);
   if (in != 0) fprintf(stderr, "[ml] evdev input unavailable; browser input bridge remains active\n");
@@ -295,7 +294,6 @@ int ml_engine_start(const char *host, int appId, const char *pin,
       bitrate_kbps, datadir ? datadir : "(null)");
   if (g_running) { MLT("ml_engine_start -> 0 (already streaming)"); return 0; }
   if (g_started) ml_engine_stop();  /* previous session ended by host drop but was never stopped */
-  __atomic_store_n(&g_avoc_stream_modes_request_sent, 0, __ATOMIC_RELEASE);
   g_audio_enabled = 1;
   mldiag_reset(NULL);   /* an early failure must not report the previous session */
   if (!host) { MLT("ml_engine_start -> 2 (no host)"); return 2; }
@@ -336,6 +334,7 @@ int ml_engine_start(const char *host, int appId, const char *pin,
 
 void ml_engine_set_performance_stats_enabled(int enabled) {
   esplus_set_performance_stats_enabled(enabled);
+  LiSetPerformanceStatsEnabled(enabled != 0);
   g_stream_info_last_time_ms = 0;
   g_stream_info_last_video_bytes = 0;
   g_stream_info_last_audio_bytes = 0;
@@ -370,7 +369,15 @@ uint32_t ml_engine_take_opus_software_decode_average_us(void) {
 }
 
 int ml_engine_video_ready(void) {
-  return esplus_video_ready();
+  int ready = __atomic_load_n(&g_video_ready_latched, __ATOMIC_ACQUIRE);
+  if (!ready) {
+    ready = esplus_video_ready();
+    if (ready)
+      __atomic_store_n(&g_video_ready_latched, 1, __ATOMIC_RELEASE);
+  }
+  if (ready)
+    ml_avoc_cloud_game_mode_on_video_ready_tick();
+  return ready;
 }
 
 int ml_engine_get_encryption_status(void) {
@@ -409,21 +416,6 @@ int ml_engine_get_stream_info(ml_engine_stream_info *out) {
   RTP_AUDIO_FEC_STATS audio_fec = {0};
   if (!out || out->struct_size < (int32_t)sizeof *out) return GS_INVALID;
 
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  now_ms = (uint64_t)ts.tv_sec * 1000ull + (uint64_t)ts.tv_nsec / 1000000ull;
-  video_bytes = __atomic_load_n(&esplus_stats.video_bytes_received, __ATOMIC_RELAXED);
-  audio_bytes = __atomic_load_n(&esplus_stats.audio_bytes_received, __ATOMIC_RELAXED);
-  received = __atomic_load_n(&esplus_stats.video_frames_received, __ATOMIC_RELAXED);
-  decoded = __atomic_load_n(&esplus_stats.video_frames_decoded, __ATOMIC_RELAXED);
-  rendered = __atomic_load_n(&esplus_stats.video_frames_rendered, __ATOMIC_RELAXED);
-  total_frames = __atomic_load_n(&esplus_stats.video_total_frames, __ATOMIC_RELAXED);
-  dropped_frames = __atomic_load_n(&esplus_stats.video_network_dropped_frames, __ATOMIC_RELAXED);
-  reassembly_us = __atomic_load_n(&esplus_stats.total_reassembly_us, __ATOMIC_RELAXED);
-  decode_us = __atomic_load_n(&esplus_stats.total_decode_us, __ATOMIC_RELAXED);
-  render_us = __atomic_load_n(&esplus_stats.total_render_us, __ATOMIC_RELAXED);
-
-  /* Common C owns transport RTT and RTP audio FEC, independently of the renderer. */
-  if (g_audio_enabled) LiGetRTPAudioFecStats(&audio_fec);
   out->encryption_status = LiGetEncryptionStatus();
   out->video_hdr_active = LiGetCurrentHostDisplayHdrMode() ? 1u : 0u;
   out->video_format = __atomic_load_n(&esplus_stats.video_format, __ATOMIC_RELAXED);
@@ -435,7 +427,7 @@ int ml_engine_get_stream_info(ml_engine_stream_info *out) {
   out->audio_channels = __atomic_load_n(&esplus_stats.audio_channels, __ATOMIC_RELAXED);
   out->audio_sample_rate = __atomic_load_n(&esplus_stats.audio_sample_rate, __ATOMIC_RELAXED);
   out->audio_input_channels = __atomic_load_n(&esplus_stats.audio_input_channels, __ATOMIC_RELAXED);
-  out->audio_transcode_latency_us = __atomic_load_n(&esplus_stats.audio_transcode_latency_us, __ATOMIC_RELAXED);
+  out->audio_transcode_latency_us = 0;
   out->video_bitrate_kbps = 0;
   out->audio_bitrate_kbps = 0;
   out->audio_output_bitrate_kbps = 0;
@@ -450,6 +442,36 @@ int ml_engine_get_stream_info(ml_engine_stream_info *out) {
   out->average_decode_us = 0;
   out->average_render_us = 0;
   out->video_dropped_frames_interval = 0;
+  out->audio_fec_recovered = 0;
+  out->audio_fec_failed = 0;
+  out->audio_fec_out_of_order = 0;
+  out->host_latency_min_tenths_ms = 0;
+  out->host_latency_max_tenths_ms = 0;
+  out->host_latency_avg_tenths_ms = 0;
+
+  // Ambilight and other session consumers need the immutable stream metadata
+  // above even when the statistics overlay is disabled. Skip all overlay-only
+  // sampling and rolling calculations unless the overlay is currently requested.
+  if (!__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
+    return 0;
+
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  now_ms = (uint64_t)ts.tv_sec * 1000ull + (uint64_t)ts.tv_nsec / 1000000ull;
+  video_bytes = __atomic_load_n(&esplus_stats.video_bytes_received, __ATOMIC_RELAXED);
+  audio_bytes = __atomic_load_n(&esplus_stats.audio_bytes_received, __ATOMIC_RELAXED);
+  received = __atomic_load_n(&esplus_stats.video_frames_received, __ATOMIC_RELAXED);
+  decoded = __atomic_load_n(&esplus_stats.video_frames_decoded, __ATOMIC_RELAXED);
+  rendered = __atomic_load_n(&esplus_stats.video_frames_rendered, __ATOMIC_RELAXED);
+  total_frames = __atomic_load_n(&esplus_stats.video_total_frames, __ATOMIC_RELAXED);
+  dropped_frames = __atomic_load_n(&esplus_stats.video_network_dropped_frames, __ATOMIC_RELAXED);
+  reassembly_us = __atomic_load_n(&esplus_stats.total_reassembly_us, __ATOMIC_RELAXED);
+  decode_us = __atomic_load_n(&esplus_stats.total_decode_us, __ATOMIC_RELAXED);
+  render_us = __atomic_load_n(&esplus_stats.total_render_us, __ATOMIC_RELAXED);
+  out->audio_transcode_latency_us =
+      __atomic_load_n(&esplus_stats.audio_transcode_latency_us, __ATOMIC_RELAXED);
+
+  /* Common C owns transport RTT and RTP audio FEC, independently of the renderer. */
+  if (g_audio_enabled) LiGetRTPAudioFecStats(&audio_fec);
 
   if (g_stream_info_fec_baseline_valid) {
     out->audio_fec_recovered = audio_fec.recoveredPackets >= g_stream_info_last_fec_recovered
@@ -525,6 +547,21 @@ int ml_engine_get_stream_info(ml_engine_stream_info *out) {
   out->average_render_us = combined_rendered
       ? (uint32_t)(combined_render_us / combined_rendered) : 0;
 
+#ifdef MLT_TRACE
+  /*
+   * Compare actual ESPlus pipeline behaviour with the accepted Cloud Game
+   * Mode state. These rolling averages come from total_decode_us /
+   * total_render_us deltas; depth_ms is the current playback-queue depth.
+   */
+  MLT("ESPlus pipeline: game_mode=%d depth_ms=%d avg_decode_us=%u avg_render_us=%u decoded=%llu rendered=%llu window_ms=%llu",
+      ml_avoc_cloud_game_mode_status(),
+      __atomic_load_n(&esplus_stats.depth_ms, __ATOMIC_RELAXED),
+      out->average_decode_us, out->average_render_us,
+      (unsigned long long)combined_decoded,
+      (unsigned long long)combined_rendered,
+      (unsigned long long)combined_elapsed);
+#endif
+
   /* Host latency is windowed and combined over two polls, like EMSS's two windows. */
   host_total = __atomic_exchange_n(&esplus_stats.host_latency_window_total, 0, __ATOMIC_RELAXED);
   host_count = __atomic_exchange_n(&esplus_stats.host_latency_window_count, 0, __ATOMIC_RELAXED);
@@ -579,7 +616,36 @@ int ml_engine_get_stream_info(ml_engine_stream_info *out) {
   return 0;
 }
 
+int ml_engine_get_capture_timing_info(ml_engine_capture_timing_info *out) {
+  CAPTURE_TIMING_INFO timing = {0};
+  uint64_t total_us, min_us, max_us;
+  uint32_t count;
+  if (!out || out->struct_size < (int32_t)sizeof(*out)) return GS_INVALID;
+  out->supported = out->synchronized = out->sample_count = 0;
+  out->min_latency_us = out->max_latency_us = out->average_latency_us = 0;
+  if (!__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
+    return 0;
+  if (!LiGetCaptureTimingInfo(&timing) || !timing.supported) return 0;
+  out->supported = 1;
+  out->synchronized = timing.synchronized ? 1u : 0u;
+  total_us = __atomic_exchange_n(&esplus_stats.capture_timing_window_total_us, 0, __ATOMIC_RELAXED);
+  count = __atomic_exchange_n(&esplus_stats.capture_timing_window_count, 0, __ATOMIC_RELAXED);
+  min_us = __atomic_exchange_n(&esplus_stats.capture_timing_window_min_us, UINT64_MAX, __ATOMIC_RELAXED);
+  max_us = __atomic_exchange_n(&esplus_stats.capture_timing_window_max_us, 0, __ATOMIC_RELAXED);
+  if (timing.synchronized && count != 0 && min_us != UINT64_MAX) {
+    out->sample_count = count;
+    out->min_latency_us = min_us;
+    out->max_latency_us = max_us;
+    out->average_latency_us = total_us / count;
+  }
+  return 0;
+}
+
 int ml_engine_last_error(char *buf, int len) { return mldiag_last(buf, len); }
+
+int ml_engine_get_cloud_game_mode_status(void) {
+  return ml_avoc_cloud_game_mode_status();
+}
 
 int ml_engine_running(void) {   /* polled every 500 ms by the host: trace only changes */
   static int last = -1; int r = __atomic_load_n(&g_running, __ATOMIC_ACQUIRE);
@@ -597,6 +663,8 @@ void ml_engine_wait(void) {
 }
 
 void ml_engine_stop(void) {
+  __atomic_store_n(&g_video_ready_latched, 0, __ATOMIC_RELEASE);
+  ml_engine_set_performance_stats_enabled(0);
   MLT("ml_engine_stop started=%d", g_started);
   g_running = 0;
   if (g_started) {
@@ -608,14 +676,10 @@ void ml_engine_stop(void) {
     MLT("ml_engine_stop -> no active connection to tear down");
   }
   /*
-   * Full off is deliberately performed after ESPlus releases the player.
-   * Clear both the active source scope and the global AVOC scope; the latter
-   * is a safety net for a global Game Mode state left by another path.
+   * End the AVOC session only after ESPlus releases the player. The AVOC
+   * module serializes this OFF against any in-flight activation or rollback.
    */
-  if (__atomic_exchange_n(&g_avoc_stream_modes_request_sent, 0, __ATOMIC_ACQ_REL)) {
-    int game_mode_rc = ml_avoc_force_game_mode_off(3);
-    MLT("TV AVOC: full Game Mode off completed with aggregate ret=%d", game_mode_rc);
-  }
+  ml_avoc_cloud_game_mode_session_end();
   MLT("ml_engine_stop -> done");
 }
 
@@ -657,7 +721,6 @@ static int start_session_impl(const char *host, int width, int height, int fps, 
       hdr, audio_config ? audio_config : "(null)", full_range, audio_enabled != 0);
   if (g_running) { MLT("ml_engine_start_session -> 0 (already streaming)"); return 0; }
   if (g_started) ml_engine_stop();
-  __atomic_store_n(&g_avoc_stream_modes_request_sent, 0, __ATOMIC_RELEASE);
   g_audio_enabled = audio_enabled != 0;
   mldiag_reset(NULL);   /* an early failure must not report the previous session */
   if (!host || !rikey_hex || strlen(rikey_hex) != 32)

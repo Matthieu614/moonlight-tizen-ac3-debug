@@ -15,7 +15,7 @@ Moonlight Tizen with AC-3 support is a port of [Moonlight ChromeOS](https://gith
 <p align="center">
   <br>
   <a href="https://fidoboy.github.io/moonlight-tizen-ac3/" target="_blank">
-    <img src="docs/assets/visit-website-button.svg" alt="Visit app website" height="56">
+    <img src="docs/assets/visit-website-button.svg" alt="Visit official web site" height="56">
   </a>
   <br><br>
 </p>
@@ -83,7 +83,11 @@ Although Tizen is primarily associated with Samsung TVs, Samsung also licenses i
 
 ## 📦 Installation
 
-The best option—since it’s the simplest—is to install Moonlight using the installation wizard on your desktop computer; you can [download it here](https://github.com/fidoboy/moonlight-tizen-ac3/releases/latest). You can also do this very easily from the Apps2Samsung app catalog by selecting the [fidoboy · Enhanced · Dolby] version from the available options. This way, you’ll always have the latest version. You can also download `Moonlight.wgt` (or `Moonlight-ForceGM.wgt` if your TV model requires it to enable game mode) from the [latest stable release](https://github.com/fidoboy/moonlight-tizen-ac3/releases/latest) and install it via [Apps2Samsung](https://apps2samsung.com/#download), using the “Browse” button to select a custom WGT file, or through Tizen Studio. All of these methods require enabling developer mode on your TV. See the [Installation Guide](https://fidoboy.github.io/moonlight-tizen-ac3/Installation-Guide.html) for step-by-step instructions.
+![Moonlight Tizen installer](res/moonlight_installer.png)
+
+The best option—since it’s the simplest—is to install Moonlight using the installation wizard on your desktop computer; you can [download it here](https://github.com/fidoboy/moonlight-tizen-ac3/releases/latest). You can also do this very easily from the [Apps2Samsung](https://apps2samsung.com/#download) app catalog by selecting the `[fidoboy · Enhanced · Dolby]` version from the available options. This way, you’ll always have the latest version.
+
+You can also download `Moonlight.wgt` (or `Moonlight-ForceGM.wgt` if your TV model requires it to enable game mode) from the [latest stable release](https://github.com/fidoboy/moonlight-tizen-ac3/releases/latest) and install it via [Apps2Samsung](https://apps2samsung.com/#download), using the “Browse” button to select a custom WGT file, or through Tizen Studio. All of these methods require enabling developer mode on your TV. See the [Installation Guide](https://fidoboy.github.io/moonlight-tizen-ac3/Installation-Guide.html) for step-by-step instructions.
 
 
 ---

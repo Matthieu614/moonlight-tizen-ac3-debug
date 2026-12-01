@@ -103,7 +103,7 @@
     </div>
       <div id="streamEncryptionStatus" class="stream-encryption-status" aria-live="polite">
         <i id="streamEncryptionIcon" class="stream-encryption-icon material-icons" aria-hidden="true">lock</i>
-        <span id="streamEncryptionMessage"></span>
+        <span id="streamEncryptionMessage"> </span>
       </div>
   </div>
   <div id="main-ui-layer" class="ui-inactive" aria-hidden="true">
@@ -288,7 +288,7 @@
               <i class="settings-category-icons material-icons">layers</i>
               <label data-i18n="Advanced Settings">Advanced Settings</label>
             </div>
-            <div class="settings-category" data-category="aboutSettings" onclick="handleSettingsView('aboutSettings')">
+            <div class="settings-category" data-category="aboutSettings" onclick="handleSettingsView('aboutSettings', event)">
               <i class="settings-category-icons material-icons">info</i>
               <label data-i18n="About">About</label>
             </div>
@@ -1000,7 +1000,10 @@
               <label data-i18n="System information">System information</label>
               <span class="mdl-list__item-text-body"></span>
               <div id="systemInfoMenu">
-                <button type="button" id="systemInfoBtn" class="mdl-button mdl-js-button mdl-js-ripple-effect" aria-label="System Information">Loading system information...</button>
+                <button type="button" id="systemInfoBtn" class="mdl-button mdl-js-button mdl-js-ripple-effect" aria-label="System Information">
+                  <span id="systemInfoText">Loading system information...</span>
+                  <span id="systemInfoWebGLPreview" class="system-info-webgl-preview" aria-hidden="true"></span>
+                </button>
               </div>
             </div>
             <div class="setting-option">
@@ -1087,6 +1090,9 @@
   <script type="text/javascript" src="platform/gamepad.js"></script>
   <script type="text/javascript" src="platform/audio.js"></script>
   <script type="text/javascript" src="platform/wmp_transport.js"></script>
+  <script type="text/javascript" src="platform/ambient_waves_webgl.js"></script>
+  <script type="text/javascript" src="platform/ambient_bubbles_webgl.js"></script>
+  <script type="text/javascript" src="platform/ambient_symbols_webgl.js"></script>
   <script type="text/javascript" src="platform/index.js"></script>
   <script type="text/javascript" src="platform/screensaver.js"></script>
   <script type="text/javascript" src="platform/navigation.js"></script>

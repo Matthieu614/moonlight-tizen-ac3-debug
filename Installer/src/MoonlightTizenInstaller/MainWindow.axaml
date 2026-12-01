@@ -40,7 +40,7 @@
           </TextBlock>
           <TextBlock Text="Enhanced version · with Dolby Digital audio support"
                      FontFamily="Inter" FontSize="12" Foreground="#ACBAD0"
-                     HorizontalAlignment="Right" Margin="0,-15,0,0" />
+                     HorizontalAlignment="Right" />
         </StackPanel>
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top"
                     HorizontalAlignment="Right" Spacing="2" Margin="0,-12,-16,0">
@@ -276,6 +276,18 @@
                         </StackPanel>
                       </StackPanel>
                     </StackPanel>
+                    <Border Grid.Column="1" IsVisible="{Binding ShowRelayBadgeGreen}"
+                            BorderBrush="#35C978" BorderThickness="1" CornerRadius="10" Padding="8,2"
+                            HorizontalAlignment="Right" VerticalAlignment="Top">
+                      <TextBlock Text="{Binding RelayLabel}" FontSize="11" Foreground="#35C978"
+                                 VerticalAlignment="Center" />
+                    </Border>
+                    <Border Grid.Column="1" IsVisible="{Binding ShowRelayBadgeRed}"
+                            BorderBrush="#EF5350" BorderThickness="1" CornerRadius="10" Padding="8,2"
+                            HorizontalAlignment="Right" VerticalAlignment="Top">
+                      <TextBlock Text="{Binding RelayLabel}" FontSize="11" Foreground="#EF5350"
+                                 VerticalAlignment="Center" />
+                    </Border>
                   </Grid>
                 </Border>
               </DataTemplate>

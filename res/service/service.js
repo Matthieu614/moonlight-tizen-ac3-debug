@@ -32,22 +32,36 @@ try {
 var tvIp = '127.0.0.1';
 var localServer = null;
 var localServerStartPromise = null;
-var routeMap = {};
+// Keep only routes referenced by the currently published Preview payload.
+// The publisher limits the payload to SMART_HUB_MAX_TILES, so this map stays bounded.
+var routeMap = Object.create(null);
+
+// Serialize Preview API publications. Keep only the newest waiting payload.
+var previewPublicationInProgress = false;
+var pendingPreviewPublication = null;
 
 function log(message) {
   console.log('[SmartHub Service] ' + message);
 }
 
-function finish(req, status, shouldExit) {
+function finish(req, status, shouldExit, requestId) {
   try {
     if (req) {
-      req.replyResult([new tizen.ApplicationControlData('status', [status])]);
+      var replyData = [new tizen.ApplicationControlData('status', [status])];
+      if (requestId) replyData.push(new tizen.ApplicationControlData('requestId', [requestId]));
+      log('Replying to AppControl: status=' + status + (requestId ? ', requestId=' + requestId : ''));
+      req.replyResult(replyData);
+    } else {
+      log('Cannot reply to AppControl because no request handle is available: ' + status);
     }
   } catch (e) {
-    log('Could not reply to AppControl: ' + e.message);
+    log('Could not reply to AppControl: ' + e.message + (requestId ? ', requestId=' + requestId : ''));
   }
   if (shouldExit !== false) {
     setTimeout(function() {
+      // A malformed/irrelevant request must not terminate the service while
+      // a valid publication is active or waiting in the queue.
+      if (previewPublicationInProgress || pendingPreviewPublication) return;
       try { tizen.application.getCurrentApplication().exit(); } catch (e) {}
     }, 500);
   }
@@ -138,37 +152,110 @@ function startLocalServer() {
   return localServerStartPromise;
 }
 
+/**
+ * Completes one publication and advances the queue.
+ * A failed publication does not prevent the newest waiting payload from running.
+ */
+function completePreviewPublication(job, status, succeeded) {
+  if (succeeded) {
+    // Keep serving the previous routes until Samsung accepts the new payload.
+    routeMap = job.nextRouteMap;
+    log('Preview set successfully. Service remains alive to serve HTTP requests.');
+  }
+
+  finish(job.req, status, false, job.requestId);
+  previewPublicationInProgress = false;
+  processNextPreviewPublication();
+}
+
+/**
+ * Runs at most one Samsung Preview API call at a time.
+ */
+function processNextPreviewPublication() {
+  if (previewPublicationInProgress || !pendingPreviewPublication) return;
+
+  var job = pendingPreviewPublication;
+  pendingPreviewPublication = null;
+  previewPublicationInProgress = true;
+
+  var publishPreview = function() {
+    try {
+      webapis.preview.setPreviewData(JSON.stringify(job.previewData), function() {
+        completePreviewPublication(job, 'ok', true);
+      }, function(error) {
+        var message = error && error.message ? error.message : String(error || 'unknown error');
+        log('Preview data setting failed: ' + message);
+        completePreviewPublication(job, 'preview API failed: ' + message, false);
+      });
+    } catch (apiError) {
+      var message = apiError && apiError.message ? apiError.message : String(apiError);
+      log('Preview API threw an exception: ' + message);
+      completePreviewPublication(job, 'preview API exception: ' + message, false);
+    }
+  };
+
+  // Only local artwork requires the HTTP server.
+  if (job.hasLocalImageRoutes) {
+    startLocalServer().then(publishPreview, function(serverError) {
+      var message = serverError && serverError.message ? serverError.message : String(serverError);
+      log('Could not start local HTTP server: ' + message);
+      completePreviewPublication(job, 'HTTP server failed: ' + message, false);
+    });
+  } else {
+    publishPreview();
+  }
+}
+
+/**
+ * Enqueues a publication. If another payload is already waiting, replace it:
+ * Smart Hub only needs the latest state, not obsolete intermediate states.
+ */
+function enqueuePreviewPublication(job) {
+  if (pendingPreviewPublication) {
+    var supersededJob = pendingPreviewPublication;
+    log('Replacing queued Preview request' + (supersededJob.requestId ? ' requestId=' + supersededJob.requestId : '') + ' with a newer request.');
+    finish(supersededJob.req, 'superseded by a newer preview request', false, supersededJob.requestId);
+  }
+
+  pendingPreviewPublication = job;
+  processNextPreviewPublication();
+}
+
 function handleDataInRequest() {
   var req = null;
+  var requestId = null;
   try {
     req = tizen.application.getCurrentApplication().getRequestedAppControl();
     if (!req || !req.appControl || !req.appControl.data) {
       log('No AppControl data received.');
-      finish(req, 'nothing to process');
+      finish(req, 'nothing to process', true, requestId);
       return;
     }
 
     var previewJson = null;
     req.appControl.data.forEach(function(entry) {
       if (entry.key === 'preview' || entry.key === 'Preview') previewJson = entry.value && entry.value[0];
+      if (entry.key === 'requestId') requestId = entry.value && entry.value[0];
     });
+    log('Processing AppControl request' + (requestId ? ' requestId=' + requestId : '') + '.');
     if (!previewJson) {
-      finish(req, 'nothing to publish');
+      finish(req, 'nothing to publish', true, requestId);
       return;
     }
     if (!webapis || !webapis.preview || typeof webapis.preview.setPreviewData !== 'function') {
-      finish(req, 'preview API unavailable' + (loadError ? ': ' + loadError : ''));
+      finish(req, 'preview API unavailable' + (loadError ? ': ' + loadError : ''), true, requestId);
       return;
     }
 
     var parsedPreviewData = JSON.parse(previewJson);
     if (!parsedPreviewData || !Array.isArray(parsedPreviewData.sections)) {
-      finish(req, 'invalid preview payload');
+      finish(req, 'invalid preview payload', true, requestId);
       return;
     }
     log('Preview data received. Size: ' + previewJson.length + ' bytes');
 
     var hasLocalImageRoutes = false;
+    var nextRouteMap = Object.create(null);
     parsedPreviewData.sections.forEach(function(section) {
       if (!section || !Array.isArray(section.tiles)) return;
       section.tiles.forEach(function(tile) {
@@ -177,7 +264,7 @@ function handleDataInRequest() {
         var route = parsedUrl.pathname;
         if (!route) return;
         hasLocalImageRoutes = true;
-        routeMap[route] = tile.txtPath;
+        nextRouteMap[route] = tile.txtPath;
 
         if (tvIp === '127.0.0.1' && webapis.network && typeof webapis.network.getIp === 'function') {
           try {
@@ -192,37 +279,16 @@ function handleDataInRequest() {
       });
     });
 
-    var publishPreview = function() {
-      try {
-        webapis.preview.setPreviewData(JSON.stringify(parsedPreviewData), function() {
-          log('Preview set successfully. Service remains alive to serve HTTP requests.');
-          finish(req, 'ok', false);
-        }, function(error) {
-          var message = error && error.message ? error.message : String(error || 'unknown error');
-          log('Preview data setting failed: ' + message);
-          finish(req, 'preview API failed: ' + message);
-        });
-      } catch (apiError) {
-        var message = apiError && apiError.message ? apiError.message : String(apiError);
-        log('Preview API threw an exception: ' + message);
-        finish(req, 'preview API exception: ' + message);
-      }
-    };
-
-    // Only local artwork requires the HTTP server. Do not let an unavailable
-    // server prevent an empty payload or remote-image-only payload from publishing.
-    if (hasLocalImageRoutes) {
-      startLocalServer().then(publishPreview, function(serverError) {
-        var message = serverError && serverError.message ? serverError.message : String(serverError);
-        log('Could not start local HTTP server: ' + message);
-        finish(req, 'HTTP server failed: ' + message);
-      });
-    } else {
-      publishPreview();
-    }
+    enqueuePreviewPublication({
+      req: req,
+      requestId: requestId,
+      previewData: parsedPreviewData,
+      nextRouteMap: nextRouteMap,
+      hasLocalImageRoutes: hasLocalImageRoutes
+    });
   } catch (e) {
     log('Error handling AppControl request: ' + e.message);
-    finish(req, 'exception: ' + e.message);
+    finish(req, 'exception: ' + e.message, true, requestId);
   }
 }
 

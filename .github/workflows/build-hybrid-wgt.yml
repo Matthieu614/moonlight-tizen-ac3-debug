@@ -90,7 +90,7 @@ jobs:
 
       - name: Prepare persistent ccache directory
         shell: bash
-        run: mkdir -p "$RUNNER_TEMP/moonlight-home/.cache/ccache"
+        run: mkdir -p "$RUNNER_TEMP/moonlight-home/.cache/ccache" "$RUNNER_TEMP/moonlight-home/.emscripten_cache"
 
       - name: Restore Moonlight Web compiler cache
         uses: actions/cache/restore@v6
@@ -114,6 +114,13 @@ jobs:
       - name: Pull Tizen build image from GHCR
         shell: bash
         run: docker pull "ghcr.io/${GITHUB_REPOSITORY_OWNER}/moonlight-tizen-build-env:6.1-v5"
+
+      - name: Restore native ARM32 FFmpeg build cache
+        id: restore-ffmpeg-arm-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/ffmpeg-arm-install
+          key: ffmpeg-arm-9.0.2-${{ runner.os }}-tizen-6.1-v5-${{ hashFiles('ffmpeg/**', 'scripts/build-ffmpeg-arm.sh') }}
 
       - name: Build WMP engine and .NET ServiceApp inside optimized v5 image
         shell: bash
@@ -170,6 +177,13 @@ jobs:
               cp /runner-temp/wmp-engine-build/libmlengine.so wmp/dotnet-host/lib/libmlengine.so
               echo "WMP native engine built. The managed host will be compiled and packaged by its Tizen Core dependency project."
             '
+      - name: Save native ARM32 FFmpeg build cache
+        if: success() && steps.restore-ffmpeg-arm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/ffmpeg-arm-install
+          key: ffmpeg-arm-9.0.2-${{ runner.os }}-tizen-6.1-v5-${{ hashFiles('ffmpeg/**', 'scripts/build-ffmpeg-arm.sh') }}
+
       - name: Restore compiler cache ownership after WMP build
         if: always()
         shell: bash
@@ -183,6 +197,15 @@ jobs:
         with:
           path: ffmpeg-install
           key: ffmpeg-wasm-9.0.2-${{ runner.os }}-emsdk-6.1-v5-${{ hashFiles('ffmpeg/**', '!ffmpeg-build/**', '!ffmpeg-install/**', 'scripts/build-ffmpeg.sh', 'scripts/build-moonlight-web.sh') }}
+      - name: Restore Emscripten compiler cache
+        id: restore-emscripten-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/moonlight-home/.emscripten_cache
+          key: emscripten-${{ runner.os }}-emsdk-6.1-v5-${{ matrix.variant }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            emscripten-${{ runner.os }}-emsdk-6.1-v5-${{ matrix.variant }}-
+            emscripten-${{ runner.os }}-emsdk-6.1-v5-
       - name: Build the ${{ matrix.variant }} Moonlight Web payload inside optimized v5 image
         shell: bash
         run: |
@@ -195,6 +218,7 @@ jobs:
             -w /workspace \
             -e HOME=/runner-temp/moonlight-home \
             -e CCACHE_DIR=/runner-temp/moonlight-home/.cache/ccache \
+            -e EM_CACHE=/runner-temp/moonlight-home/.emscripten_cache \
             -e EMSDK=/opt/emscripten-release-bundle/emsdk \
             -e BUILD_TYPE=release \
             -e DEBUG_MODE=${{ matrix.debug_mode }} \
@@ -204,6 +228,12 @@ jobs:
             -e REPO_NAME="${GITHUB_REPOSITORY#*/}" \
             "$image" bash scripts/build-moonlight-web.sh /runner-temp/moonlight-web
 
+      - name: Save Emscripten compiler cache
+        if: success()
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/moonlight-home/.emscripten_cache
+          key: emscripten-${{ runner.os }}-emsdk-6.1-v5-${{ matrix.variant }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Save FFmpeg WebAssembly build cache
         if: success() && steps.restore-ffmpeg-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
@@ -238,6 +268,16 @@ jobs:
             test -s "$project/service/service.js"
           done
 
+      - name: Restore Tizen .NET NuGet packages
+        id: restore-tizen-nuget-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/nuget/packages
+          key: tizen-nuget-${{ runner.os }}-tizen-6.1-v5-${{ matrix.variant }}-${{ hashFiles('wmp/dotnet-host/*.csproj', 'ambilight-service/*.csproj') }}
+          restore-keys: |
+            tizen-nuget-${{ runner.os }}-tizen-6.1-v5-${{ matrix.variant }}-
+            tizen-nuget-${{ runner.os }}-tizen-6.1-v5-
+
       - name: Package the Tizen Core hybrid workspaces
         shell: bash
         env:
@@ -251,12 +291,19 @@ jobs:
             -v "$GITHUB_WORKSPACE:/workspace" \
             -v "$RUNNER_TEMP:/runner-temp" \
             -w /workspace \
-            -e RUNNER_TEMP=/runner-temp \
+            -e RUNNER_TEMP=/runner-temp -e NUGET_PACKAGES=/runner-temp/nuget/packages \
             -e GITHUB_SHA="$GITHUB_SHA" \
             -e BUILD_OUTPUT_NAME="$BUILD_OUTPUT_NAME" \
             -e BASE_WGT_NAME="$BASE_WGT_NAME" \
             -e DOTNET_BUILD_CONFIGURATION="$DOTNET_BUILD_CONFIGURATION" \
             "$image" bash /workspace/scripts/package-hybrid-wgt.sh
+      - name: Save Tizen .NET NuGet packages
+        if: success() && steps.restore-tizen-nuget-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/nuget/packages
+          key: tizen-nuget-${{ runner.os }}-tizen-6.1-v5-${{ matrix.variant }}-${{ hashFiles('wmp/dotnet-host/*.csproj', 'ambilight-service/*.csproj') }}
+
       - name: Show packaging diagnostics on failure
         if: failure()
         shell: bash

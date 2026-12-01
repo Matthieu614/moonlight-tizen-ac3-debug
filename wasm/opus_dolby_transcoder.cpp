@@ -164,10 +164,13 @@ bool OpusDolbyTranscoder::Initialize(
 bool OpusDolbyTranscoder::Transcode(
   const uint8_t* data,
   int size,
-  std::vector<std::vector<uint8_t>>& encodedPackets
+  std::vector<std::vector<uint8_t>>& encodedPackets,
+  bool measurePerformance
 ) {
   encodedPackets.clear();
-  const auto processingStart = std::chrono::steady_clock::now();
+  const auto processingStart = measurePerformance
+    ? std::chrono::steady_clock::now()
+    : std::chrono::steady_clock::time_point{};
   if (m_DecoderContext == nullptr || m_EncoderContext == nullptr ||
       m_DecodedFrame == nullptr || m_AudioFifo == nullptr ||
       data == nullptr || size <= 0) {
@@ -294,11 +297,13 @@ bool OpusDolbyTranscoder::Transcode(
     }
   }
 
-  const auto processingElapsed = std::chrono::steady_clock::now() - processingStart;
-  const uint64_t processingTimeNs = static_cast<uint64_t>(
-    std::chrono::duration_cast<std::chrono::nanoseconds>(processingElapsed).count());
-  m_ProcessingTimeNs.fetch_add(processingTimeNs, std::memory_order_relaxed);
-  m_ProcessedPackets.fetch_add(1, std::memory_order_relaxed);
+  if (measurePerformance) {
+    const auto processingElapsed = std::chrono::steady_clock::now() - processingStart;
+    const uint64_t processingTimeNs = static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(processingElapsed).count());
+    m_ProcessingTimeNs.fetch_add(processingTimeNs, std::memory_order_relaxed);
+    m_ProcessedPackets.fetch_add(1, std::memory_order_relaxed);
+  }
   return true;
 }
 

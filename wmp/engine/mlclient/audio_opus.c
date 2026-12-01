@@ -394,9 +394,11 @@ static void ar_decodePlay(char *data, int len)
         int encoded_count = 0;
         int frame_samples;
         int i;
+        int collect_transcode_stats =
+            __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE);
         if (s_opus_eac3_failed) return;
         if (opus_eac3_transcoder_process((const uint8_t *)data, len,
-                encoded_data, encoded_sizes, 8, &encoded_count) != 0) {
+                collect_transcode_stats, encoded_data, encoded_sizes, 8, &encoded_count) != 0) {
             s_opus_eac3_failed = 1;
             ALOG("FFmpeg OPUS -> E-AC-3 transcode failed; terminating the audio renderer\n");
             LiReportVideoRendererError();
@@ -409,8 +411,10 @@ static void ar_decodePlay(char *data, int len)
             LiReportVideoRendererError();
             return;
         }
-        __atomic_store_n(&esplus_stats.audio_transcode_latency_us,
-            opus_eac3_transcoder_average_latency_us(), __ATOMIC_RELAXED);
+        if (collect_transcode_stats &&
+            __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
+            __atomic_store_n(&esplus_stats.audio_transcode_latency_us,
+                opus_eac3_transcoder_average_latency_us(), __ATOMIC_RELAXED);
         for (i = 0; i < encoded_count; ++i) {
             memset(&packet, 0, sizeof(packet));
             packet.type = WMP_ESPLUS_STREAM_AUDIO;

@@ -9,6 +9,7 @@
 namespace {
 std::map<uint32_t, char> forwardedKeys;
 bool forwardedMouseButtons[3] = {};
+bool statsShortcutKeyDown = false;
 std::atomic<bool> mouseMovementResetPending{false};
 }
 
@@ -18,6 +19,7 @@ void ResetStreamInputState() {
     LiSendKeyboardEvent(KEY_PREFIX << 8 | key.first, KEY_ACTION_UP, key.second);
   }
   forwardedKeys.clear();
+  statsShortcutKeyDown = false;
 
   // Mouse buttons can also be held by gamepad mouse emulation, so release all
   // three regardless of which input path originally pressed them.
@@ -139,8 +141,12 @@ EM_BOOL MoonlightInstance::HandleKeyDown(const EmscriptenKeyboardEvent &event) {
       stopStream();
       return EM_TRUE;
     } else if (keyCode == 0x53) { // S key
-      // Toggle performance stats overlay
-      toggleStats();
+      // A held key generates repeated keydown events on some keyboards. Treat
+      // the shortcut as one request per physical press, not as a repeated toggle.
+      if (!statsShortcutKeyDown) {
+        statsShortcutKeyDown = true;
+        PostToJs("toggleStatsRequest");
+      }
       return EM_TRUE;
     } else {
       // Wait until these keys come up to unlock the mouse
@@ -154,6 +160,8 @@ EM_BOOL MoonlightInstance::HandleKeyDown(const EmscriptenKeyboardEvent &event) {
 }
 
 EM_BOOL MoonlightInstance::HandleKeyUp(const EmscriptenKeyboardEvent &event) {
+  // Clear the shortcut latch even if the menu currently owns keyboard input.
+  if (event.keyCode == 0x53) statsShortcutKeyDown = false;
   if (streamMenuInputBlocked.load(std::memory_order_acquire)) return EM_TRUE;
   if (!m_MouseLocked) {
     return EM_FALSE;

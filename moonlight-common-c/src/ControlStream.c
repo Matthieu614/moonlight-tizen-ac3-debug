@@ -25,6 +25,25 @@ typedef struct _NVCTL_ENET_PACKET_HEADER_V2 {
 } NVCTL_ENET_PACKET_HEADER_V2, *PNVCTL_ENET_PACKET_HEADER_V2;
 
 #define AES_GCM_TAG_LENGTH 16
+#define CAPTURE_TIMING_REQUEST_PTYPE 0x5510
+#define CAPTURE_TIMING_REPLY_PTYPE 0x5511
+#define CAPTURE_TIMING_REQUEST_INTERVAL_US 100000ULL
+#define CAPTURE_TIMING_REQUEST_TIMEOUT_US 2000000ULL
+#define CAPTURE_TIMING_REQUEST_HISTORY_SIZE 32
+#define CAPTURE_TIMING_SAMPLE_WINDOW_US CAPTURE_TIMING_SYNC_VALIDITY_US
+#define CAPTURE_TIMING_SAMPLE_HISTORY_SIZE 32
+typedef struct _CAPTURE_TIMING_REQUEST {
+    uint64_t clientSendTimeUs;
+    bool pending;
+} CAPTURE_TIMING_REQUEST;
+
+typedef struct _CAPTURE_TIMING_SAMPLE {
+    uint64_t receivedTimeUs;
+    uint64_t roundTripUs;
+    int64_t clockOffsetUs;
+    bool valid;
+} CAPTURE_TIMING_SAMPLE;
+
 typedef struct _NVCTL_ENCRYPTED_PACKET_HEADER {
     unsigned short encryptedHeaderType; // Always LE 0x0001
     unsigned short length; // sizeof(seq) + 16 byte tag + secondary header and data
@@ -125,6 +144,15 @@ static uint64_t intervalStartTimeMs;
 static int lastIntervalLossPercentage;
 static int lastConnectionStatusUpdate;
 static uint32_t currentEnetSequenceNumber;
+static uint64_t lastCaptureTimingRequestUs;
+static PLT_MUTEX captureTimingMutex;
+static PLT_MUTEX captureTimingSendMutex;
+static atomic_bool performanceStatsEnabled;
+static atomic_bool captureTimingMutexesInitialized;
+static CAPTURE_TIMING_REQUEST captureTimingRequests[CAPTURE_TIMING_REQUEST_HISTORY_SIZE];
+static unsigned int nextCaptureTimingRequest;
+static CAPTURE_TIMING_SAMPLE captureTimingSamples[CAPTURE_TIMING_SAMPLE_HISTORY_SIZE];
+static unsigned int nextCaptureTimingSample;
 static uint64_t firstFrameTimeMs;
 
 static atomic_uint lastEnetRtt;
@@ -326,6 +354,8 @@ int initializeControlStream(void) {
     LbqInitializeLinkedBlockingQueue(&asyncCallbackQueue, 30);
     PltCreateMutex(&enetMutex);
     PltCreateMutex(&hdrMutex);
+    PltCreateMutex(&captureTimingMutex);
+    PltCreateMutex(&captureTimingSendMutex);
 
     encryptedControlStream = APP_VERSION_AT_LEAST(7, 1, 431);
 
@@ -375,11 +405,18 @@ int initializeControlStream(void) {
     lastConnectionStatusUpdate = CONN_STATUS_OKAY;
     firstFrameTimeMs = 0;
     currentEnetSequenceNumber = 0;
+    lastCaptureTimingRequestUs = 0;
+    memset(captureTimingRequests, 0, sizeof(captureTimingRequests));
+    memset(captureTimingSamples, 0, sizeof(captureTimingSamples));
+    nextCaptureTimingRequest = 0;
+    nextCaptureTimingSample = 0;
+    LiResetCaptureTimingSyncState();
     usePeriodicPing = APP_VERSION_AT_LEAST(7, 1, 415);
     encryptionCtx = PltCreateCryptoContext(0);
     decryptionCtx = PltCreateCryptoContext(CTRL_CHANNEL_COUNT);
     atomic_store_explicit(&hdrEnabled, false, memory_order_relaxed);
     memset(&hdrMetadata, 0, sizeof(hdrMetadata));
+    atomic_store_explicit(&captureTimingMutexesInitialized, true, memory_order_release);
 
     return 0;
 }
@@ -404,6 +441,10 @@ void destroyControlStream(void) {
     freeBasicLbqList(LbqDestroyLinkedBlockingQueue(&frameFecStatusQueue));
     freeBasicLbqList(LbqDestroyLinkedBlockingQueue(&asyncCallbackQueue));
 
+    LiSetPerformanceStatsEnabled(false);
+    atomic_store_explicit(&captureTimingMutexesInitialized, false, memory_order_release);
+    PltDeleteMutex(&captureTimingSendMutex);
+    PltDeleteMutex(&captureTimingMutex);
     PltDeleteMutex(&hdrMutex);
     PltDeleteMutex(&enetMutex);
 }
@@ -829,8 +870,8 @@ static bool sendMessageEnet(short ptype, unsigned int paylen, const void* payloa
         return false;
     }
 
-    // Only send reliable packets to GFE
-    if (!IS_SUNSHINE()) {
+    // Only send reliable packets to GFE, except the negotiated capture clock probe.
+    if (!IS_SUNSHINE() && ptype != CAPTURE_TIMING_REQUEST_PTYPE) {
         flags = ENET_PACKET_FLAG_RELIABLE;
     }
 
@@ -987,6 +1028,62 @@ static bool sendMessageEnet(short ptype, unsigned int paylen, const void* payloa
     }
 
     return true;
+}
+
+// Send an unsequenced clock probe only after the host explicitly negotiated capture timing.
+static bool registerCaptureTimingRequest(uint64_t clientSendTimeUs);
+static void cancelCaptureTimingRequest(uint64_t clientSendTimeUs);
+
+static void sendCaptureTimingRequest(void) {
+    char payload[sizeof(uint64_t)];
+    BYTE_BUFFER byteBuffer;
+    uint64_t sendTimeUs;
+
+    // Serialize the enable/disable transition with probe generation and delivery.
+    PltLockMutex(&captureTimingSendMutex);
+    if (!atomic_load_explicit(&performanceStatsEnabled, memory_order_acquire) ||
+            !atomic_load_explicit(&CaptureTimingSupported, memory_order_acquire) ||
+            AppVersionQuad[0] < 5 || peer == NULL) {
+        PltUnlockMutex(&captureTimingSendMutex);
+        return;
+    }
+
+    sendTimeUs = PltGetMicroseconds();
+    if (lastCaptureTimingRequestUs != 0 &&
+            sendTimeUs - lastCaptureTimingRequestUs < CAPTURE_TIMING_REQUEST_INTERVAL_US) {
+        PltUnlockMutex(&captureTimingSendMutex);
+        return;
+    }
+
+    BbInitializeWrappedBuffer(&byteBuffer, payload, 0, sizeof(payload), BYTE_ORDER_LITTLE);
+    BbPut64(&byteBuffer, sendTimeUs);
+
+    // Invalidate a stale synchronization estimate even if the host stops replying.
+    PltLockMutex(&captureTimingMutex);
+    {
+        CAPTURE_TIMING_INFO syncInfo;
+        LiGetCaptureTimingInfo(&syncInfo);
+        if (!syncInfo.synchronized) {
+            LiResetCaptureTimingSyncState();
+            memset(captureTimingSamples, 0, sizeof(captureTimingSamples));
+        }
+    }
+    PltUnlockMutex(&captureTimingMutex);
+
+    if (!registerCaptureTimingRequest(sendTimeUs)) {
+        PltUnlockMutex(&captureTimingSendMutex);
+        return;
+    }
+
+    if (sendMessageEnet(CAPTURE_TIMING_REQUEST_PTYPE, sizeof(payload), payload,
+                        CTRL_CHANNEL_GENERIC, ENET_PACKET_FLAG_UNSEQUENCED, false)) {
+        lastCaptureTimingRequestUs = sendTimeUs;
+    }
+    else {
+        cancelCaptureTimingRequest(sendTimeUs);
+        Limelog("Capture timing: failed to send clock synchronization request\n");
+    }
+    PltUnlockMutex(&captureTimingSendMutex);
 }
 
 static bool sendMessageTcp(short ptype, unsigned short paylen, const void* payload) {
@@ -1309,6 +1406,190 @@ static void queueAsyncCallback(PNVCTL_ENET_PACKET_HEADER_V1 ctlHdr, int packetLe
     }
 }
 
+// Register a request before sending it so a very fast reply cannot race registration.
+static bool registerCaptureTimingRequest(uint64_t clientSendTimeUs) {
+    unsigned int i;
+    uint64_t nowUs = clientSendTimeUs;
+
+    PltLockMutex(&captureTimingMutex);
+
+    // Expire old requests and reject a timestamp that is already in the history.
+    for (i = 0; i < CAPTURE_TIMING_REQUEST_HISTORY_SIZE; i++) {
+        if (captureTimingRequests[i].pending &&
+                (nowUs < captureTimingRequests[i].clientSendTimeUs ||
+                 nowUs - captureTimingRequests[i].clientSendTimeUs > CAPTURE_TIMING_REQUEST_TIMEOUT_US)) {
+            captureTimingRequests[i].pending = false;
+        }
+        if (captureTimingRequests[i].pending &&
+                captureTimingRequests[i].clientSendTimeUs == clientSendTimeUs) {
+            PltUnlockMutex(&captureTimingMutex);
+            return false;
+        }
+    }
+
+    // Reuse a free/oldest slot in the bounded request history.
+    for (i = 0; i < CAPTURE_TIMING_REQUEST_HISTORY_SIZE; i++) {
+        unsigned int slot = (nextCaptureTimingRequest + i) % CAPTURE_TIMING_REQUEST_HISTORY_SIZE;
+        if (!captureTimingRequests[slot].pending) {
+            captureTimingRequests[slot].clientSendTimeUs = clientSendTimeUs;
+            captureTimingRequests[slot].pending = true;
+            nextCaptureTimingRequest = (slot + 1) % CAPTURE_TIMING_REQUEST_HISTORY_SIZE;
+            PltUnlockMutex(&captureTimingMutex);
+            return true;
+        }
+    }
+
+    // The history is full: replace the oldest outstanding request.
+    captureTimingRequests[nextCaptureTimingRequest].clientSendTimeUs = clientSendTimeUs;
+    captureTimingRequests[nextCaptureTimingRequest].pending = true;
+    nextCaptureTimingRequest = (nextCaptureTimingRequest + 1) % CAPTURE_TIMING_REQUEST_HISTORY_SIZE;
+    PltUnlockMutex(&captureTimingMutex);
+    return true;
+}
+
+static void cancelCaptureTimingRequest(uint64_t clientSendTimeUs) {
+    unsigned int i;
+
+    PltLockMutex(&captureTimingMutex);
+    for (i = 0; i < CAPTURE_TIMING_REQUEST_HISTORY_SIZE; i++) {
+        if (captureTimingRequests[i].pending &&
+                captureTimingRequests[i].clientSendTimeUs == clientSendTimeUs) {
+            captureTimingRequests[i].pending = false;
+            break;
+        }
+    }
+    PltUnlockMutex(&captureTimingMutex);
+}
+
+
+void LiSetPerformanceStatsEnabled(bool enabled) {
+    atomic_store_explicit(&performanceStatsEnabled, enabled, memory_order_release);
+    if (!atomic_load_explicit(&captureTimingMutexesInitialized, memory_order_acquire)) {
+        return;
+    }
+
+    PltLockMutex(&captureTimingSendMutex);
+    atomic_store_explicit(&performanceStatsEnabled, enabled, memory_order_release);
+    if (!enabled) {
+        PltLockMutex(&captureTimingMutex);
+        memset(captureTimingRequests, 0, sizeof(captureTimingRequests));
+        memset(captureTimingSamples, 0, sizeof(captureTimingSamples));
+        nextCaptureTimingRequest = 0;
+        nextCaptureTimingSample = 0;
+        lastCaptureTimingRequestUs = 0;
+        LiResetCaptureTimingSyncState();
+        PltUnlockMutex(&captureTimingMutex);
+    }
+    PltUnlockMutex(&captureTimingSendMutex);
+}
+
+// Process a 0x5511 reply. All timestamps are unsigned little-endian microseconds.
+bool LiIsPerformanceStatsEnabled(void) {
+    return atomic_load_explicit(&performanceStatsEnabled, memory_order_acquire);
+}
+
+
+static void processCaptureTimingReplyLocked(PNVCTL_ENET_PACKET_HEADER_V1 ctlHdr, int packetLength) {
+    BYTE_BUFFER byteBuffer;
+    uint64_t clientSendTimeUs;
+    uint64_t hostReceiveTimeUs;
+    uint64_t hostSendTimeUs;
+    uint64_t clientReceiveTimeUs;
+    uint64_t clientElapsedUs;
+    uint64_t hostElapsedUs;
+    uint64_t roundTripUs;
+    int64_t clockOffsetUs;
+    uint64_t bestRoundTripUs = UINT64_MAX;
+    int64_t bestClockOffsetUs = 0;
+    unsigned int i;
+    bool matchedRequest = false;
+
+    if (!atomic_load_explicit(&CaptureTimingSupported, memory_order_acquire) ||
+            packetLength != (int)(sizeof(*ctlHdr) + 3 * sizeof(uint64_t))) {
+        return;
+    }
+
+    BbInitializeWrappedBuffer(&byteBuffer, (char*)ctlHdr, sizeof(*ctlHdr),
+                              packetLength - sizeof(*ctlHdr), BYTE_ORDER_LITTLE);
+    BbGet64(&byteBuffer, &clientSendTimeUs);
+    BbGet64(&byteBuffer, &hostReceiveTimeUs);
+    BbGet64(&byteBuffer, &hostSendTimeUs);
+
+    clientReceiveTimeUs = PltGetMicroseconds();
+
+    if (clientSendTimeUs == 0 || hostReceiveTimeUs == 0 ||
+            clientReceiveTimeUs < clientSendTimeUs ||
+            clientReceiveTimeUs - clientSendTimeUs > CAPTURE_TIMING_REQUEST_TIMEOUT_US ||
+            hostSendTimeUs < hostReceiveTimeUs) {
+        return;
+    }
+
+    // A reply is accepted only once and only if its echoed timestamp is outstanding.
+    PltLockMutex(&captureTimingMutex);
+    for (i = 0; i < CAPTURE_TIMING_REQUEST_HISTORY_SIZE; i++) {
+        if (captureTimingRequests[i].pending &&
+                captureTimingRequests[i].clientSendTimeUs == clientSendTimeUs) {
+            captureTimingRequests[i].pending = false;
+            matchedRequest = true;
+            break;
+        }
+    }
+    if (!matchedRequest) {
+        PltUnlockMutex(&captureTimingMutex);
+        return;
+    }
+
+    clientElapsedUs = clientReceiveTimeUs - clientSendTimeUs;
+    hostElapsedUs = hostSendTimeUs - hostReceiveTimeUs;
+    if (hostElapsedUs > clientElapsedUs) {
+        PltUnlockMutex(&captureTimingMutex);
+        return;
+    }
+
+    roundTripUs = clientElapsedUs - hostElapsedUs;
+
+    // Positive values mean the host monotonic clock is ahead of the client clock.
+    clockOffsetUs = (((int64_t)hostReceiveTimeUs - (int64_t)clientSendTimeUs) +
+                     ((int64_t)hostSendTimeUs - (int64_t)clientReceiveTimeUs)) / 2;
+
+    // Add this sample to a bounded time window, then select its lowest-RTT sample.
+    captureTimingSamples[nextCaptureTimingSample].receivedTimeUs = clientReceiveTimeUs;
+    captureTimingSamples[nextCaptureTimingSample].roundTripUs = roundTripUs;
+    captureTimingSamples[nextCaptureTimingSample].clockOffsetUs = clockOffsetUs;
+    captureTimingSamples[nextCaptureTimingSample].valid = true;
+    nextCaptureTimingSample = (nextCaptureTimingSample + 1) % CAPTURE_TIMING_SAMPLE_HISTORY_SIZE;
+
+    for (i = 0; i < CAPTURE_TIMING_SAMPLE_HISTORY_SIZE; i++) {
+        CAPTURE_TIMING_SAMPLE* sample = &captureTimingSamples[i];
+        if (sample->valid &&
+                (clientReceiveTimeUs < sample->receivedTimeUs ||
+                 clientReceiveTimeUs - sample->receivedTimeUs > CAPTURE_TIMING_SAMPLE_WINDOW_US)) {
+            sample->valid = false;
+        }
+        if (sample->valid && sample->roundTripUs < bestRoundTripUs) {
+            bestRoundTripUs = sample->roundTripUs;
+            bestClockOffsetUs = sample->clockOffsetUs;
+        }
+    }
+
+    if (bestRoundTripUs != UINT64_MAX) {
+        LiUpdateCaptureTimingSyncState(true, bestClockOffsetUs, bestRoundTripUs, clientReceiveTimeUs);
+    }
+    else {
+        LiResetCaptureTimingSyncState();
+    }
+    PltUnlockMutex(&captureTimingMutex);
+}
+
+static void processCaptureTimingReply(PNVCTL_ENET_PACKET_HEADER_V1 ctlHdr, int packetLength) {
+    PltLockMutex(&captureTimingSendMutex);
+    if (atomic_load_explicit(&performanceStatsEnabled, memory_order_acquire)) {
+        processCaptureTimingReplyLocked(ctlHdr, packetLength);
+    }
+    PltUnlockMutex(&captureTimingSendMutex);
+}
+
+
 static void controlReceiveThreadFunc(void* context) {
     int err;
 
@@ -1498,6 +1779,14 @@ static void controlReceiveThreadFunc(void* context) {
 
             // All below codepaths must free ctlHdr!!!
 
+            // Capture clock replies are unsequenced auxiliary packets, not normal control messages.
+            // Consume them here so they never reach the regular callback/termination dispatch.
+            if (ctlHdr->type == CAPTURE_TIMING_REPLY_PTYPE) {
+                processCaptureTimingReply(ctlHdr, packetLength);
+                free(ctlHdr);
+                continue;
+            }
+
             // Process HDR data immediately to update global HDR enabled state and HDR metadata.
             // The actual client callback will be invoked in the async callback thread.
             if (ctlHdr->type == packetTypes[IDX_HDR_INFO]) {
@@ -1636,6 +1925,10 @@ static void lossStatsThreadFunc(void* context) {
         BbPut32(&byteBuffer, 0); // Timestamp?
 
         while (!PltIsThreadInterrupted(&lossStatsThread)) {
+            if (atomic_load_explicit(&performanceStatsEnabled, memory_order_acquire)) {
+                sendCaptureTimingRequest();
+            }
+
             // For Sunshine servers, send the more detailed per-frame FEC messages
             if (IS_SUNSHINE()) {
                 PQUEUED_FRAME_FEC_STATUS queuedFrameStatus;
@@ -1696,6 +1989,10 @@ static void lossStatsThreadFunc(void* context) {
         }
 
         while (!PltIsThreadInterrupted(&lossStatsThread)) {
+            if (atomic_load_explicit(&performanceStatsEnabled, memory_order_acquire)) {
+                sendCaptureTimingRequest();
+            }
+
             // Construct the payload
             BbInitializeWrappedBuffer(&byteBuffer, lossStatsPayload, 0, payloadLengths[IDX_LOSS_STATS], BYTE_ORDER_LITTLE);
             BbPut32(&byteBuffer, 0);

@@ -19,9 +19,14 @@ namespace MoonlightWmpHost
         private const string ControlPortName = "MoonlightWmpControl";
         private const string SupervisorAppId = "MoonLightS.WmpSupervisor";
         private const string SupervisorControlPortName = "MoonlightWmpSupervisorControl";
-        private const int StartupTimeoutSeconds = 30;
+        private const int StartupTimeoutSeconds = 15;
 
         private static readonly object Gate = new object();
+        // Ensures an in-flight overlay sampling pass completes before a hide
+        // transition is published to the WebApp.
+        private static readonly object StatsCollectionGate = new object();
+        private static readonly object StatsToggleGate = new object();
+        private static readonly AutoResetEvent StatsStateChanged = new AutoResetEvent(false);
         // Native libgamestream HTTP state is process-global. Serialize HTTP
         // operations, while allowing cancel_request to interrupt an active call.
         private static readonly object NativeHttpGate = new object();
@@ -441,7 +446,7 @@ namespace MoonlightWmpHost
             return "\"" + value.Replace("\\", "\\\\")
                 .Replace("\"", "\\\"")
                 .Replace("\r", "\\r")
-                .Replace("\n", "\\n") + "\"";
+                .Replace("\n", "\n") + "\"";
         }
 
         private static void Send(Bundle message, string appId, string remotePort)
@@ -1143,17 +1148,50 @@ namespace MoonlightWmpHost
         private static void ToggleStats(string appId, string remotePort, string id)
         {
             bool enabled;
-            lock (Gate)
+            lock (StatsToggleGate)
             {
-                _statsEnabled = !_statsEnabled;
-                enabled = _statsEnabled;
-                _statsSnapshotPending = enabled;
-                if (_engine != null) _engine.SetPerformanceStatsEnabled(enabled ? 1 : 0);
+                lock (Gate) enabled = !_statsEnabled;
 
-                // Publish the authoritative state before any data event. The client uses
-                // it to reject statistics that belong to an earlier visibility state.
-                Event(appId, remotePort, "StatsStateMsg: " + (enabled ? "1" : "0"), null);
-                Event(appId, remotePort, enabled ? "StatMsg: " : "NoStatMsg: ", null);
+                if (enabled)
+                {
+                    // Keep the worker out until the enabled state and its initial
+                    // notification have been published in order.
+                    lock (StatsCollectionGate)
+                    {
+                        lock (Gate)
+                        {
+                            _statsEnabled = true;
+                            _statsSnapshotPending = true;
+                            StatsStateChanged.Set();
+                            if (_engine != null) _engine.SetPerformanceStatsEnabled(1);
+
+                            Event(appId, remotePort, "StatsStateMsg: 1", null);
+                        }
+                    }
+                }
+                else
+                {
+                    // Publish the disabled flag immediately. The sampling loop and
+                    // every event sender check it before doing further overlay work.
+                    lock (Gate)
+                    {
+                        _statsEnabled = false;
+                        _statsSnapshotPending = false;
+                        StatsStateChanged.Set();
+                    }
+                    if (_engine != null) _engine.SetPerformanceStatsEnabled(0);
+
+                    // Drain any sampling pass that was already in progress before
+                    // publishing the hide transition to the WebApp.
+                    lock (StatsCollectionGate)
+                    {
+                        lock (Gate)
+                        {
+                            Event(appId, remotePort, "StatsStateMsg: 0", null);
+                            Event(appId, remotePort, "NoStatMsg: ", null);
+                        }
+                    }
+                }
             }
             Respond(appId, remotePort, id, "ok",
                 "{\"enabled\":" + (enabled ? "true" : "false") + "}");
@@ -1185,15 +1223,12 @@ namespace MoonlightWmpHost
             }
         }
 
-        private static string FormatStats(StartRequest request, EngineApi.Stats stats,
-                                          EngineApi.StreamInfo stream, uint opusSoftwareDecodeAverageUs,
-                                          int requestedAudioQuality, int hostReportedAudioQuality)
+        private static string FormatSessionInfo(StartRequest request, EngineApi.StreamInfo stream,
+                                                int requestedAudioQuality, int hostReportedAudioQuality)
         {
-            var text = new System.Text.StringBuilder(768);
+            var text = new System.Text.StringBuilder(256);
             uint width = stream.VideoWidth != 0 ? stream.VideoWidth : (uint)request.Width;
             uint height = stream.VideoHeight != 0 ? stream.VideoHeight : (uint)request.Height;
-            uint targetFps = stream.VideoFps != 0 ? stream.VideoFps : (uint)request.Fps;
-            uint displayedFps = stream.VideoFpsTotal != 0 ? stream.VideoFpsTotal : targetFps;
             string codec;
             if ((stream.VideoFormat & 0x000Fu) != 0)
             {
@@ -1214,47 +1249,60 @@ namespace MoonlightWmpHost
                 codec = String.IsNullOrEmpty(request.VideoCodec) ? "UNKNOWN" : request.VideoCodec;
 
             text.Append("Video stream: ").Append(width.ToString(CultureInfo.InvariantCulture)).Append('x')
-                .Append(height.ToString(CultureInfo.InvariantCulture)).Append(' ')
-                .Append(displayedFps.ToString("0.00", CultureInfo.InvariantCulture)).Append(" FPS (Codec: ")
+                .Append(height.ToString(CultureInfo.InvariantCulture)).Append(" (Codec: ")
                 .Append(codec).Append(")\n");
 
             if (request.AudioEnabled == 0 || stream.AudioCodec == 0)
             {
                 text.Append("Audio stream: -\n");
-            }
-            else
-            {
-                string audioCodec = stream.AudioCodec == 3 || stream.AudioCodec == 5 ? "E-AC-3" :
-                    stream.AudioCodec == 2 ? "AC-3" : "OPUS";
-                string audioMode = stream.AudioCodec == 4 || stream.AudioCodec == 5 ? "[Software]" : "[Hardware]";
-                uint displayedAudioBitrate = stream.AudioCodec == 5
-                    ? stream.AudioOutputBitrateKbps : stream.AudioBitrateKbps;
-                string layout = stream.AudioChannels == 2 ? "Stereo" :
-                    stream.AudioChannels == 6 ? "5.1" :
-                    stream.AudioChannels == 8 ? "7.1" : "-";
-                string audioQualityMarker = requestedAudioQuality == 1
-                    ? (hostReportedAudioQuality == 1 ? "|HQG" :
-                       (hostReportedAudioQuality < 0 ? "|HQ" : String.Empty))
-                    : String.Empty;
-                text.Append("Audio stream: ").Append(audioCodec).Append(audioQualityMarker)
-                    .Append(' ').Append(audioMode).Append(" (").Append(layout)
-                    .Append(", ").Append(stream.AudioChannels.ToString(CultureInfo.InvariantCulture))
-                    .Append(" channels, ").Append(displayedAudioBitrate != 0
-                    ? displayedAudioBitrate.ToString(CultureInfo.InvariantCulture) : "-")
-                    .Append(" kbps)\n");
+                return text.ToString();
             }
 
-            // Keep the ESPlusPlayer OPUS -> E-AC-3 overlay identical to EMSS.
-            if (stream.AudioCodec == 5)
+            string audioCodec = stream.AudioCodec == 3 || stream.AudioCodec == 5 ? "E-AC-3" :
+                stream.AudioCodec == 2 ? "AC-3" : "OPUS";
+            string audioMode = stream.AudioCodec == 4 || stream.AudioCodec == 5 ? "[Software]" : "[Hardware]";
+            string layout = stream.AudioChannels == 2 ? "Stereo" :
+                stream.AudioChannels == 6 ? "5.1" :
+                stream.AudioChannels == 8 ? "7.1" : "-";
+            string audioQualityMarker = requestedAudioQuality == 1
+                ? (hostReportedAudioQuality == 1 ? "|HQG" :
+                   (hostReportedAudioQuality < 0 ? "|HQ" : String.Empty))
+                : String.Empty;
+            text.Append("Audio stream: ").Append(audioCodec).Append(audioQualityMarker)
+                .Append(' ').Append(audioMode).Append(" (").Append(layout)
+                .Append(", ").Append(stream.AudioChannels.ToString(CultureInfo.InvariantCulture))
+                .Append(" channels)\n");
+
+            if (stream.AudioCodec == 4 || stream.AudioCodec == 5)
+                text.Append("Audio input: OPUS\n");
+            return text.ToString();
+        }
+
+        private static string FormatStats(StartRequest request, EngineApi.StreamInfo stream,
+                                          uint opusSoftwareDecodeAverageUs)
+        {
+            var text = new System.Text.StringBuilder(512);
+            uint displayedFps = stream.VideoFpsTotal != 0 ? stream.VideoFpsTotal : (uint)request.Fps;
+            text.Append("Video FPS: ").Append(displayedFps.ToString("0.00", CultureInfo.InvariantCulture))
+                .Append("\n");
+
+            if (request.AudioEnabled != 0 && stream.AudioCodec != 0)
             {
-                text.Append("Audio input: OPUS (")
-                    .Append(stream.AudioBitrateKbps != 0
+                uint displayedAudioBitrate = stream.AudioCodec == 5
+                    ? stream.AudioOutputBitrateKbps : stream.AudioBitrateKbps;
+                text.Append("Audio bitrate: ").Append(displayedAudioBitrate != 0
+                    ? displayedAudioBitrate.ToString(CultureInfo.InvariantCulture) : "-")
+                    .Append(" kbps\n");
+                if (stream.AudioCodec == 5)
+                    text.Append("Audio input bitrate: ").Append(stream.AudioBitrateKbps != 0
                         ? stream.AudioBitrateKbps.ToString(CultureInfo.InvariantCulture) : "-")
-                    .Append(" kbps)\n");
+                        .Append(" kbps\n");
+            }
+
+            if (stream.AudioCodec == 5)
                 text.Append("Audio transcode: ")
                     .Append((stream.AudioTranscodeLatencyUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
                     .Append(" ms avg\n");
-            }
             else if (stream.AudioCodec == 4)
                 text.Append("Audio delay: ")
                     .Append((opusSoftwareDecodeAverageUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
@@ -1292,7 +1340,6 @@ namespace MoonlightWmpHost
             else
                 text.Append("N/A\n");
 
-            // Time from decode-unit enqueue through packet reassembly/preparation, before native renderer submission.
             text.Append("Average processing time: ")
                 .Append(stream.AverageDecodeUs != 0
                     ? (stream.AverageDecodeUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + " ms"
@@ -1360,7 +1407,7 @@ namespace MoonlightWmpHost
             string value = Arg(bundle, name);
             if (value == null) return "<missing>";
             if (sensitive) return "<redacted>";
-            return value.Replace("\r", "\\r").Replace("\n", "\\n");
+            return value.Replace("\r", "\\r").Replace("\n", "\n");
         }
 
         private static void LogStartArguments(Bundle bundle)
@@ -1446,11 +1493,11 @@ namespace MoonlightWmpHost
 
                 _workerActive = true;
                 _stopRequested = false;
-                _statsEnabled = request.PerformanceStats != 0;
-                _statsSnapshotPending = _statsEnabled;
+                _statsEnabled = false;
+                _statsSnapshotPending = false;
                 ConnectionStatusMessages.Clear();
                 _connectionStatusDispatchScheduled = false;
-                Event(appId, remotePort, "StatsStateMsg: " + (_statsEnabled ? "1" : "0"), null);
+                Event(appId, remotePort, "StatsStateMsg: " + (request.PerformanceStats != 0 ? "1" : "0"), null);
                 _stageAppId = appId;
                 _stageRemotePort = remotePort;
                 StageMessages.Clear();
@@ -1566,6 +1613,136 @@ namespace MoonlightWmpHost
             lock (Gate) return _stopRequested;
         }
 
+        // Performance sampling, formatting and MessagePort delivery run independently
+        // from the session lifecycle worker. No engine statistics are queried while the
+        // overlay is disabled; the native ESPlus playback-clock sampler remains untouched.
+        private static void RunPerformanceStatsLoop(StartRequest request, string appId,
+                                                    string remotePort, ManualResetEvent stop)
+        {
+            DateTime nextStatsMessage = DateTime.UtcNow;
+            uint lastReportedPlayerErrors = 0;
+            bool sessionInfoSent = false;
+            WaitHandle[] waitHandles = new WaitHandle[] { stop, StatsStateChanged };
+            while (true)
+            {
+                bool collectStats;
+                lock (Gate) collectStats = _statsEnabled;
+                if (!collectStats)
+                {
+                    if (WaitHandle.WaitAny(waitHandles) == 0)
+                        break;
+                    nextStatsMessage = DateTime.UtcNow;
+                    continue;
+                }
+
+                int waitMilliseconds = (int)Math.Max(0,
+                    Math.Min(Int32.MaxValue, (nextStatsMessage - DateTime.UtcNow).TotalMilliseconds));
+                int waitResult = WaitHandle.WaitAny(waitHandles, waitMilliseconds);
+                if (waitResult == 0)
+                    break;
+                if (waitResult == 1)
+                    continue;
+                try
+                {
+                    lock (StatsCollectionGate)
+                    {
+                    // The loop may have passed its outer enabled check just before
+                    // ToggleStats() acquired StatsCollectionGate and disabled collection.
+                    // Recheck under the gate before querying any overlay-only engine data.
+                    lock (Gate) collectStats = _statsEnabled;
+                    if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
+
+                    if (_engine == null || _engine.Running() == 0) break;
+                    var stats = new EngineApi.Stats();
+                    stats.StructSize = Marshal.SizeOf(typeof(EngineApi.Stats));
+                    if (_engine.GetStats(ref stats) != 0)
+                    {
+                        nextStatsMessage = DateTime.UtcNow.AddSeconds(1);
+                        continue;
+                    }
+                    lock (Gate) collectStats = _statsEnabled;
+                    if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
+
+                    if (stats.Errors > lastReportedPlayerErrors)
+                    {
+                        lastReportedPlayerErrors = stats.Errors;
+                        string playerError = "ESPlus player error 0x" +
+                            stats.LastError.ToString("X", CultureInfo.InvariantCulture);
+                        RecordDiagnostic("player error callback observed: " + playerError +
+                            ", total=" + stats.Errors.ToString(CultureInfo.InvariantCulture));
+                        SendStatsEventIfEnabled(appId, remotePort,
+                            "wmpPlayerError: " + stats.LastError.ToString(CultureInfo.InvariantCulture),
+                            playerError);
+                    }
+
+                    var streamInfo = new EngineApi.StreamInfo();
+                    streamInfo.StructSize = Marshal.SizeOf(typeof(EngineApi.StreamInfo));
+                    if (_engine.GetStreamInfo(ref streamInfo) != 0)
+                        streamInfo = new EngineApi.StreamInfo();
+                    lock (Gate) collectStats = _statsEnabled;
+                    if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
+
+                    uint opusSoftwareDecodeAverageUs = streamInfo.AudioCodec == 4
+                        ? _engine.TakeOpusSoftwareDecodeAverageUs() : 0;
+                    var captureTiming = new EngineApi.CaptureTimingInfo();
+                    captureTiming.StructSize = Marshal.SizeOf(typeof(EngineApi.CaptureTimingInfo));
+                    if (_engine.GetCaptureTimingInfo(ref captureTiming) != 0)
+                        captureTiming = new EngineApi.CaptureTimingInfo();
+
+                    if (!sessionInfoSent &&
+                        (request.AudioEnabled == 0 || streamInfo.AudioCodec != 0))
+                    {
+                        string sessionInfo = "StatsSessionInfoMsg: " +
+                            (captureTiming.Supported != 0 ? "1|0\n" : "0|0\n") +
+                            FormatSessionInfo(request, streamInfo,
+                                _engine.GetRequestedAudioQuality(), _engine.GetHostReportedAudioQuality());
+                        if (SendStatsEventIfEnabled(appId, remotePort, sessionInfo, null))
+                            sessionInfoSent = true;
+                    }
+
+                    lock (Gate) collectStats = _statsEnabled;
+                    if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
+
+                    string formattedStats = FormatStats(request, streamInfo, opusSoftwareDecodeAverageUs);
+                    SendStatsUpdateIfEnabled(appId, remotePort, formattedStats);
+
+                    if (stop.WaitOne(0)) break;
+                    lock (Gate) collectStats = _statsEnabled;
+                    if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
+
+                    string graphMessage = "GraphMsg: " +
+                        streamInfo.NetworkRttMs.ToString(CultureInfo.InvariantCulture) + "," +
+                        streamInfo.NetworkVarianceMs.ToString(CultureInfo.InvariantCulture) + "," +
+                        streamInfo.VideoDroppedFramesInterval.ToString(CultureInfo.InvariantCulture) + "," +
+                        streamInfo.AudioFecRecovered.ToString(CultureInfo.InvariantCulture) + "," +
+                        streamInfo.AudioFecFailed.ToString(CultureInfo.InvariantCulture) + "," +
+                        streamInfo.AudioFecOutOfOrder.ToString(CultureInfo.InvariantCulture) + "," +
+                        captureTiming.SampleCount.ToString(CultureInfo.InvariantCulture) + "," +
+                        captureTiming.MinLatencyUs.ToString(CultureInfo.InvariantCulture) + "," +
+                        captureTiming.MaxLatencyUs.ToString(CultureInfo.InvariantCulture) + "," +
+                        captureTiming.AverageLatencyUs.ToString(CultureInfo.InvariantCulture);
+                    SendStatsEventIfEnabled(appId, remotePort, graphMessage, null);
+                    lock (Gate) collectStats = _statsEnabled;
+                    if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
+
+                    if (streamInfo.HostLatencyMaxTenthsMs != 0)
+                    {
+                        string hostLatency = "HostLatencyMsg: " +
+                            (streamInfo.HostLatencyMinTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "," +
+                            (streamInfo.HostLatencyMaxTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "," +
+                            (streamInfo.HostLatencyAvgTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
+                        SendStatsEventIfEnabled(appId, remotePort, hostLatency, null);
+                    }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("WMP performance statistics worker failed: " + ex.Message);
+                }
+                nextStatsMessage = DateTime.UtcNow.AddSeconds(1);
+            }
+        }
+
         private static void RunSession(StartRequest request, string appId, string remotePort)
         {
             Log.Info("WMP_LIFECYCLE session_worker_enter thread=" +
@@ -1574,6 +1751,7 @@ namespace MoonlightWmpHost
             _activeSessionRemotePort = remotePort;
             int result = -1;
             bool videoReady = false;
+            bool gameModeStatusPublished = false;
             bool startupTimedOut = false;
             DateTime startupDeadline = DateTime.MaxValue;
             int lastAudioCodec = -1;
@@ -1582,7 +1760,8 @@ namespace MoonlightWmpHost
             DateTime nextDiagnosticLog = DateTime.UtcNow.AddSeconds(1);
             DateTime nextStatsMessage = DateTime.UtcNow;
             bool encryptionStatusPublished = false;
-            uint lastReportedPlayerErrors = 0;
+            ManualResetEvent statsStop = new ManualResetEvent(false);
+            Thread statsThread = null;
 
             try
             {
@@ -1597,7 +1776,7 @@ namespace MoonlightWmpHost
                 Environment.SetEnvironmentVariable("MLENGINE_DIAGNOSTICS",
                     request.DebugMode != 0 ? "1" : "0");
                 _engine.SetDolbyPassthrough(request.AudioEnabled != 0 && request.OpticalOutputEnabled != 0 ? 1 : 0);
-                _engine.SetPerformanceStatsEnabled(request.PerformanceStats != 0 ? 1 : 0);
+                _engine.SetPerformanceStatsEnabled(0);
                 _engine.SetConnectionWarningsEnabled(request.DisableWarnings == 0 ? 1 : 0);
                 startupDeadline = DateTime.UtcNow.AddSeconds(StartupTimeoutSeconds);
                 if (!NotifySupervisorStartupWatchdog(StartupTimeoutSeconds))
@@ -1703,10 +1882,8 @@ namespace MoonlightWmpHost
                         lastAudioCodec = audioCodec;
                     }
 
-                    EngineApi.Stats stats = new EngineApi.Stats();
-                    stats.StructSize = Marshal.SizeOf(typeof(EngineApi.Stats));
-                    int statsResult = _engine.GetStats(ref stats);
-                    if (!videoReady && _engine.VideoReady() != 0)
+                    int nativeVideoReady = _engine.VideoReady();
+                    if (!videoReady && nativeVideoReady != 0)
                     {
                         if (!NotifySupervisorStartupReady())
                         {
@@ -1718,8 +1895,7 @@ namespace MoonlightWmpHost
                             break;
                         }
                         videoReady = true;
-                        Log.Info("WMP ESPlus playback clock advanced after video start; submitted=" +
-                            (statsResult == 0 ? stats.Submitted.ToString(CultureInfo.InvariantCulture) : "unknown"));
+                        Log.Info("WMP ESPlus playback clock advanced after video start");
 
                         // Publish the profile only after the native decoder has accepted video.
                         // VideoHdrActive is latched from the actual decode-unit HDR state; the
@@ -1737,22 +1913,28 @@ namespace MoonlightWmpHost
                                 ambilightColorSpace.ToString(CultureInfo.InvariantCulture) + "|" +
                                 (ambilightFullRange ? "1" : "0"), null);
                         }
+                        // Reveal video immediately; the deferred AVOC worker reports
+                        // its setter-confirmed state asynchronously below.
                         Event(appId, remotePort, "displayVideo", null);
+
+                        statsStop.Reset();
+                        statsThread = new Thread(delegate()
+                        {
+                            RunPerformanceStatsLoop(request, appId, remotePort, statsStop);
+                        });
+                        statsThread.IsBackground = true;
+                        statsThread.Name = "WMP-PerformanceStats";
+                        statsThread.Start();
                     }
-                    if (statsResult == 0 && stats.Errors > lastReportedPlayerErrors)
+                    if (videoReady && !gameModeStatusPublished)
                     {
-                        lastReportedPlayerErrors = stats.Errors;
-                        string playerError = "ESPlus player error 0x" +
-                            stats.LastError.ToString("X", CultureInfo.InvariantCulture);
-                        RecordDiagnostic("player error callback observed: " + playerError +
-                            ", total=" + stats.Errors.ToString(CultureInfo.InvariantCulture));
-                        Event(appId, remotePort, "wmpPlayerError: " +
-                            stats.LastError.ToString(CultureInfo.InvariantCulture), playerError);
-                        // Match the reference WMP player lifecycle: a player error callback
-                        // is diagnostic, not a session-termination decision. In particular,
-                        // prepare_async_done may still arrive with ok=0, after which the native
-                        // ESPlus path makes its one permitted start() attempt. Common C remains
-                        // authoritative for session state and termination.
+                        int cloudGameModeStatus = _engine.GetCloudGameModeStatus();
+                        if (cloudGameModeStatus >= 0)
+                        {
+                            Event(appId, remotePort, "GameModeStatus: " +
+                                (cloudGameModeStatus != 0 ? "1" : "0"), null);
+                            gameModeStatusPublished = true;
+                        }
                     }
                     if (DateTime.UtcNow >= nextStatsMessage)
                     {
@@ -1770,39 +1952,7 @@ namespace MoonlightWmpHost
                             }
                         }
 
-                        if (statsResult == 0)
-                        {
-                            bool collectStats;
-                            lock (Gate) collectStats = _statsEnabled;
-                            if (collectStats)
-                            {
-                                var streamInfo = new EngineApi.StreamInfo();
-                                streamInfo.StructSize = Marshal.SizeOf(typeof(EngineApi.StreamInfo));
-                                if (_engine.GetStreamInfo(ref streamInfo) != 0)
-                                    streamInfo = new EngineApi.StreamInfo();
-                                uint opusSoftwareDecodeAverageUs = streamInfo.AudioCodec == 4
-                                    ? _engine.TakeOpusSoftwareDecodeAverageUs() : 0;
-                                SendStatsUpdateIfEnabled(appId, remotePort,
-                                    FormatStats(request, stats, streamInfo, opusSoftwareDecodeAverageUs,
-                                        _engine.GetRequestedAudioQuality(), _engine.GetHostReportedAudioQuality()));
-                                string graphMessage = "GraphMsg: " +
-                                    streamInfo.NetworkRttMs.ToString(CultureInfo.InvariantCulture) + "," +
-                                    streamInfo.NetworkVarianceMs.ToString(CultureInfo.InvariantCulture) + "," +
-                                    streamInfo.VideoDroppedFramesInterval.ToString(CultureInfo.InvariantCulture) + "," +
-                                    streamInfo.AudioFecRecovered.ToString(CultureInfo.InvariantCulture) + "," +
-                                    streamInfo.AudioFecFailed.ToString(CultureInfo.InvariantCulture) + "," +
-                                    streamInfo.AudioFecOutOfOrder.ToString(CultureInfo.InvariantCulture);
-                                SendStatsEventIfEnabled(appId, remotePort, graphMessage, null);
-                                if (streamInfo.HostLatencyMaxTenthsMs != 0)
-                                {
-                                    string hostLatency = "HostLatencyMsg: " +
-                                        (streamInfo.HostLatencyMinTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "," +
-                                        (streamInfo.HostLatencyMaxTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "," +
-                                        (streamInfo.HostLatencyAvgTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
-                                    SendStatsEventIfEnabled(appId, remotePort, hostLatency, null);
-                                }
-                            }
-                        }
+                        // Performance statistics are collected by the dedicated worker.
                         nextStatsMessage = DateTime.UtcNow.AddSeconds(1);
                     }
 
@@ -1836,6 +1986,8 @@ namespace MoonlightWmpHost
                     " diagnostic=" + (diagnostic ?? "<none>"));
                 RecordDiagnostic("host session ended: code=" + terminationCode.ToString(CultureInfo.InvariantCulture) +
                     (String.IsNullOrEmpty(diagnostic) ? String.Empty : ", diagnostic=" + diagnostic));
+                statsStop.Set();
+                if (statsThread != null && statsThread.IsAlive) statsThread.Join();
                 Log.Info("WMP_LIFECYCLE engine_stop_after_loop_begin");
                 _engine.Stop();
                 Log.Info("WMP_LIFECYCLE engine_stop_after_loop_complete");
@@ -1846,6 +1998,8 @@ namespace MoonlightWmpHost
             catch (Exception ex)
             {
                 Log.Error("WMP_LIFECYCLE session_worker_exception " + ex);
+                statsStop.Set();
+                if (statsThread != null) statsThread.Join();
                 try { _engine.Stop(); } catch (Exception stopError) {
                     Log.Error("WMP_LIFECYCLE engine_stop_after_exception_failed " + stopError);
                 }
@@ -1857,6 +2011,8 @@ namespace MoonlightWmpHost
             }
             finally
             {
+                statsStop.Set();
+                if (statsThread != null && statsThread.IsAlive) statsThread.Join();
                 Log.Info("WMP_LIFECYCLE session_worker_finally_begin");
                 lock (Gate)
                 {

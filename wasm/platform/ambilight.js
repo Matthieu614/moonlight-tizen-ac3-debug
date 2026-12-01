@@ -293,7 +293,11 @@
     shutdown: function() {
       if (shutdownPromise) return shutdownPromise;
       shutdownPromise = pending.catch(function() {}).then(function() {
-        if (!serviceStarted) return false;
+        if (!serviceStarted) {
+          // Local ownership can be lost after an unexpected page/runtime failure.
+          // Inspect Tizen's process list so shutdown also removes an orphaned service.
+          return stopExistingService();
+        }
         return launch('shutdown').then(function(result) {
           if (!result.ok) throw new Error(result.error || 'Ambilight service could not be stopped.');
           return waitForServiceStopped(0);

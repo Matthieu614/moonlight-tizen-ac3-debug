@@ -21,7 +21,7 @@ public:
   bool Initialize(const void* opusConfiguration, int outputChannels,
     bool useBackSurround, bool eac3);
   bool Transcode(const uint8_t* data, int size,
-    std::vector<std::vector<uint8_t>>& encodedPackets);
+    std::vector<std::vector<uint8_t>>& encodedPackets, bool measurePerformance);
   void Cleanup();
   double GetAverageProcessingLatencyMs() const;
   int GetOutputFrameSamples() const;

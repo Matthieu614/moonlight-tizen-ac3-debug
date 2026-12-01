@@ -191,6 +191,12 @@ typedef struct _DECODE_UNIT {
     // Note: This is not currently parsed from the actual bitstream, so if your
     // client has access to a bitstream parser, prefer that over this field.
     uint8_t colorspace;
+
+    // Host-provided frame timestamp in microseconds, using the host's monotonic clock.
+    // The host currently supplies its frame processing timestamp when available; zero means absent.
+    // This value is not directly comparable to client timestamps until clock offset is known.
+    // Kept at the end to preserve the offsets of all existing public fields.
+    uint64_t hostCaptureTimeUs;
 } DECODE_UNIT, *PDECODE_UNIT;
 
 // Specifies that the audio stream should be encoded in stereo (default)
@@ -1026,6 +1032,28 @@ void LiCompleteVideoFrame(VIDEO_FRAME_HANDLE handle, int drStatus);
 // Report a fatal native video-renderer failure from an asynchronous renderer callback.
 // The normal connection termination callback is dispatched by Common C on its own thread.
 void LiReportVideoRendererError(void);
+
+// A coherent snapshot of the negotiated host capture-timing synchronization state.
+typedef struct _CAPTURE_TIMING_INFO {
+    // True when the host advertised capture timing and the control transport supports its probes.
+    bool supported;
+    // True when a recent, valid clock synchronization sample is available.
+    bool synchronized;
+    // Host-minus-client monotonic clock offset, in microseconds. Positive means host is ahead.
+    int64_t clockOffsetUs;
+    // Adjusted synchronization round-trip time, in microseconds.
+    uint64_t clockRttUs;
+    // Age of the most recently accepted synchronization sample, in microseconds; zero if none.
+    uint64_t sampleAgeUs;
+} CAPTURE_TIMING_INFO, *PCAPTURE_TIMING_INFO;
+
+// Returns true when capture timing was negotiated. The output is always populated when non-NULL;
+// synchronized is false until a recent valid sample is available.
+bool LiGetCaptureTimingInfo(PCAPTURE_TIMING_INFO info);
+
+// Enables capture-clock synchronization only while performance statistics are requested.
+void LiSetPerformanceStatsEnabled(bool enabled);
+bool LiIsPerformanceStatsEnabled(void);
 
 // This function returns the last reported HDR mode from the host PC.
 // See ConnListenerSetHdrMode() for more details.

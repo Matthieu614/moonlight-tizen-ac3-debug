@@ -407,15 +407,31 @@ int wmp_esplus_adapter_has_seek(const wmp_esplus_adapter_t *adapter)
            adapter->api->seek != NULL;
 }
 
+/*
+ * Normalize the native seek return into an acceptance boolean. SET uses
+ * Samsung's error-code convention (0 accepted); legacy ADD returns bool
+ * (non-zero accepted). seek_done remains the separate async completion event.
+ */
 int wmp_esplus_adapter_seek(
-    wmp_esplus_adapter_t *adapter, uint64_t playing_time_ms)
+    wmp_esplus_adapter_t *adapter, uint64_t playing_time_ms, int *raw_status)
 {
     typedef int (*seek_fn)(void *, uint64_t);
     seek_fn fn;
+    int raw;
+
+    if (raw_status) *raw_status = -1;
     if (!wmp_esplus_adapter_has_seek(adapter))
-        return -1;
+        return 0;
+
     fn = (seek_fn)adapter->api->seek;
-    return fn(adapter->player, playing_time_ms);
+    raw = fn(adapter->player, playing_time_ms);
+    if (raw_status) *raw_status = raw;
+
+    if (adapter->api->selected_family == WMP_ESPLUS_FAMILY_SET)
+        return raw == 0;
+    if (adapter->api->selected_family == WMP_ESPLUS_FAMILY_ADD)
+        return raw != 0;
+    return 0;
 }
 
 typedef const char *(*error_string_fn)(int);

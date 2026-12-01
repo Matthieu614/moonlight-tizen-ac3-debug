@@ -3,6 +3,7 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 #include <pairing.h>
@@ -75,8 +76,66 @@ MoonlightInstance::MoonlightInstance()
       m_Dispatcher.start();
     }
 
-MoonlightInstance::~MoonlightInstance() { 
+MoonlightInstance::~MoonlightInstance() {
+  {
+    std::lock_guard<std::mutex> workerLock(m_PerformanceStatsWorkerMutex);
+    std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
+    std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
+    m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+    m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+    m_PerformanceStatsSnapshotPending = false;
+  }
+  DisableAndDrainPerformanceStatsCallbacks();
+  LiSetPerformanceStatsEnabled(false);
+  StopPerformanceStatsThread();
   m_Dispatcher.stop();
+}
+
+bool MoonlightInstance::StartPerformanceStatsThread() {
+  std::lock_guard<std::mutex> lock(m_PerformanceStatsMutex);
+  if (m_PerformanceStatsThreadStarted) {
+    return true;
+  }
+
+  m_PerformanceStatsThreadStop = false;
+  m_PerformanceStatsSnapshotPending = false;
+  const int result = pthread_create(&m_PerformanceStatsThread, NULL,
+    MoonlightInstance::PerformanceStatsThreadFunc, this);
+  if (result != 0) {
+    m_PerformanceStatsThread = 0;
+    return false;
+  }
+
+  m_PerformanceStatsThreadStarted = true;
+  return true;
+}
+
+void MoonlightInstance::StopPerformanceStatsThread() {
+  pthread_t thread = 0;
+  {
+    std::lock_guard<std::mutex> lock(m_PerformanceStatsMutex);
+    if (!m_PerformanceStatsThreadStarted) {
+      m_PerformanceStatsSnapshotPending = false;
+      m_PerformanceStatsThreadStop = false;
+      return;
+    }
+    m_PerformanceStatsThreadStop = true;
+    m_PerformanceStatsSnapshotPending = false;
+    thread = m_PerformanceStatsThread;
+    m_PerformanceStatsChanged.notify_all();
+  }
+
+  if (!pthread_equal(pthread_self(), thread)) {
+    pthread_join(thread, NULL);
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(m_PerformanceStatsMutex);
+    m_PerformanceStatsThreadStarted = false;
+    m_PerformanceStatsThreadStop = false;
+    m_PerformanceStatsSnapshotPending = false;
+    m_PerformanceStatsThread = 0;
+  }
 }
 
 void MoonlightInstance::SetDolbyAudioOptions(const std::string& channelLayout, const std::string& decodingMode) {
@@ -116,6 +175,18 @@ std::string MoonlightInstance::GetNegotiatedAudioInfo() const {
 }
 
 void MoonlightInstance::OnConnectionStopped(uint32_t error) {
+  // Stop overlay-only collection before the connection teardown worker begins.
+  {
+    std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
+    std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
+    m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+    m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+    m_PerformanceStatsSnapshotPending = false;
+  }
+  DisableAndDrainPerformanceStatsCallbacks();
+  LiSetPerformanceStatsEnabled(false);
+  StopPerformanceStatsThread();
+
   // Not running anymore
   m_Running = false;
 
@@ -289,10 +360,8 @@ void* MoonlightInstance::ConnectionThreadFunc(void* context) {
   MoonlightInstance::s_ArCallbacks.capabilities = CAPABILITY_DIRECT_SUBMIT;
   if (me->m_SlowOpusDecoderActive.load(std::memory_order_relaxed)) {
     MoonlightInstance::s_ArCallbacks.capabilities |= CAPABILITY_SLOW_OPUS_DECODER;
-    PostToJs("SlowOpusDecoderStatus: 1");
     PostToJs("Requesting 10 ms Opus packets because this TV previously rejected hardware Opus passthrough");
   } else {
-    PostToJs("SlowOpusDecoderStatus: 0");
   }
   // Handle setting of the audio renderer capabilities based on the selected audio backend
   if (me->m_AudioBackend == AudioBackend::WebAudio) { // Web Audio
@@ -314,6 +383,17 @@ void* MoonlightInstance::ConnectionThreadFunc(void* context) {
     &MoonlightInstance::s_DrCallbacks, &MoonlightInstance::s_ArCallbacks, NULL, 0, NULL, 0,
     me->m_AudioBackend != AudioBackend::Disabled);
   if (err != 0) {
+    {
+      std::lock_guard<std::mutex> dispatchLock(me->m_PerformanceStatsDispatchMutex);
+      std::lock_guard<std::mutex> stateLock(me->m_PerformanceStatsMutex);
+      me->m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+      me->m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+      me->m_PerformanceStatsSnapshotPending = false;
+    }
+    me->DisableAndDrainPerformanceStatsCallbacks();
+    LiSetPerformanceStatsEnabled(false);
+    me->StopPerformanceStatsThread();
+
     // A failed media setup may leave the source attached. Clean it up before
     // telling JavaScript the stream ended, so the next session can start cleanly.
     if (!me->m_ConnectionCancelled && me->m_SourceAttached) {
@@ -351,10 +431,22 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   std::string videoCodec, bool hdrMode, bool fullRange, bool gameMode, bool disableWarnings, bool performanceStats,
   std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick) {
   
+  DisableAndDrainPerformanceStatsCallbacks();
+  {
+    std::lock_guard<std::mutex> workerLock(m_PerformanceStatsWorkerMutex);
+    std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
+    std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
+    m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+    m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+    m_PerformanceStatsSessionInfoSent.store(false, std::memory_order_relaxed);
+    m_PerformanceStatsSnapshotPending = false;
+  }
+  StopPerformanceStatsThread();
   if (m_StopThread != 0) {
     pthread_join(m_StopThread, NULL);
     m_StopThread = 0;
   }
+  LiSetPerformanceStatsEnabled(false);
   m_ConnectionCancelled = false;
   m_SourceClosed = false;
 
@@ -548,7 +640,19 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   m_FullRangeEnabled = fullRange;
   m_GameModeEnabled = gameMode;
   m_DisableWarningsEnabled = disableWarnings;
-  m_PerformanceStatsEnabled.store(performanceStats, std::memory_order_relaxed);
+  {
+    std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
+    std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
+    m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
+    m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+    m_PerformanceStatsSessionInfoSent.store(false, std::memory_order_relaxed);
+    m_PerformanceStatsSnapshotPending = false;
+  }
+  // The saved preference is only a request for JavaScript to consider after
+  // the startup transition disappears. No EMSS sampling or callbacks start here.
+  m_PerformanceStatsCallbackState.store(0, std::memory_order_release);
+  LiSetPerformanceStatsEnabled(false);
+  PostToJs(std::string("StatsStateMsg: ") + (performanceStats ? "1" : "0"));
 
   // Initialize the rendering surface before starting the connection
   if (InitializeRenderingSurface(m_StreamConfig.width, m_StreamConfig.height)) {
@@ -592,7 +696,9 @@ void MoonlightInstance::STUN_private(int callbackId) {
 }
 
 void MoonlightInstance::STUN(int callbackId) {
-  m_Dispatcher.post_job(std::bind(&MoonlightInstance::STUN_private, this, callbackId), false);
+  if (!m_Dispatcher.post_job(std::bind(&MoonlightInstance::STUN_private, this, callbackId), false)) {
+    PostPromiseMessage(callbackId, "resolve", "");
+  }
 }
 
 void MoonlightInstance::Pair_private(int callbackId, std::string serverMajorVersion, std::string address, int httpPort, std::string randomNumber) {
@@ -610,11 +716,15 @@ void MoonlightInstance::Pair_private(int callbackId, std::string serverMajorVers
 
 void MoonlightInstance::Pair(int callbackId, std::string serverMajorVersion, std::string address, int httpPort, std::string randomNumber) {
   ClLogMessage("%s with host address: %s:%d\n", __func__, address.c_str(), httpPort);
-  m_Dispatcher.post_job(std::bind(&MoonlightInstance::Pair_private, this, callbackId, serverMajorVersion, address, httpPort, randomNumber), false);
+  if (!m_Dispatcher.post_job(std::bind(&MoonlightInstance::Pair_private, this, callbackId, serverMajorVersion, address, httpPort, randomNumber), false)) {
+    PostPromiseMessage(callbackId, "reject", "Background worker queue is full");
+  }
 }
 
 void MoonlightInstance::WakeOnLan(int callbackId, std::string macAddress) {
-  m_Dispatcher.post_job(std::bind(&MoonlightInstance::WakeOnLan_private, this, callbackId, macAddress), false);
+  if (!m_Dispatcher.post_job(std::bind(&MoonlightInstance::WakeOnLan_private, this, callbackId, macAddress), false)) {
+    PostPromiseMessage(callbackId, "reject", "Background worker queue is full");
+  }
 }
 
 void MoonlightInstance::WakeOnLan_private(int callbackId, std::string macAddress) {
@@ -803,10 +913,21 @@ void PostToJs(std::string msg) {
 }
 
 void PostToJsAsync(std::string msg) {
+  // MAIN_THREAD_ASYNC_EM_ASM queues execution on the browser main thread.
+  // Its arguments are copied by value, not by pointee, so msg.c_str() would
+  // become dangling as soon as this function returned. Keep an owned UTF-8
+  // copy alive until the queued JavaScript callback consumes it.
+  char* queuedMessage = static_cast<char*>(malloc(msg.size() + 1));
+  if (queuedMessage == nullptr) {
+    MoonlightInstance::ClLogMessage("Unable to allocate an asynchronous JavaScript message buffer\n");
+    return;
+  }
+  memcpy(queuedMessage, msg.c_str(), msg.size() + 1);
   MAIN_THREAD_ASYNC_EM_ASM({
-    const msg = UTF8ToString($0);
-    handleMessage(msg);
-  }, msg.c_str());
+    const message = UTF8ToString($0);
+    _free($0);
+    handleMessage(message);
+  }, queuedMessage);
 }
 
 void PostPromiseMessage(int callbackId, const std::string& type, const std::string& response) {

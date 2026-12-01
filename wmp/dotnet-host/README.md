@@ -89,7 +89,7 @@ In `HostProtocol.cs`:
 
 - `start_session` validates the request, creates the worker, responds
   `accepted:true`, and starts `RunSession`.
-- `RunSession` arms the independent supervisor's 30-second startup
+- `RunSession` arms the independent supervisor's 15-second startup
   watchdog immediately before entering native `StartSessionV2`. The deadline
   covers that call and the wait for the first video-ready signal.
 - Once `VideoReady()` confirms playback readiness, WMP disarms the supervisor
@@ -144,7 +144,7 @@ In `WmpSupervisor.cs`, the supervisor:
    `ApplicationManager.ApplicationTerminated`.
 2. Accepts only trusted startup-watchdog and orderly-exit control messages
    from `MoonLightS.WmpService`.
-3. Arms a 30-second one-shot timer when WMP enters native startup and cancels
+3. Arms a 15-second one-shot timer when WMP enters native startup and cancels
    it only after video readiness or after WMP has completed its own startup
    failure/stop cleanup.
 4. If the deadline expires, sends the existing
