@@ -12,14 +12,22 @@ static inline uint64_t wmp_video_pts_from_source_us(
 {
     uint64_t delta_us = presentation_time_us >= base_pts_us
         ? presentation_time_us - base_pts_us : 0;
-    int64_t adjusted_us;
+    uint64_t adjusted_us;
 
-    if (delta_us > (uint64_t)INT64_MAX)
+    if (correction_us >= 0) {
+        uint64_t correction = (uint64_t)correction_us;
+        if (delta_us <= correction)
+            return 0;
+        adjusted_us = delta_us - correction;
+    } else {
+        uint64_t correction = (uint64_t)(-(correction_us + 1)) + 1ull;
+        if (delta_us > UINT64_MAX - correction)
+            return UINT64_MAX;
+        adjusted_us = delta_us + correction;
+    }
+    if (adjusted_us > UINT64_MAX / 1000ull)
         return UINT64_MAX;
-    adjusted_us = (int64_t)delta_us - correction_us;
-    if (adjusted_us <= 0)
-        return 0;
-    return (uint64_t)adjusted_us * 1000ull;
+    return adjusted_us * 1000ull;
 }
 
 /* Arrival mode uses the shared nanosecond monotonic stream clock. */
