@@ -4740,8 +4740,7 @@ function updateAboutWebGLPreview(active) {
     updateAboutWebGLPreview.startTimer = null;
   }
 
-  // Let the settings transition finish and the previous renderer release its
-  // context before the first attempt.
+  // Let the button finish its layout transition before measuring its bounds.
   updateAboutWebGLPreview.startTimer = setTimeout(function() {
     startPreviewWhenReady(0);
   }, 350);
@@ -10242,6 +10241,13 @@ function applyAmbientBackgroundPreset(preset, persist) {
     !mainUi.classList.contains('ui-inactive') &&
     mainContent && !mainContent.classList.contains('settings-view-active');
   updateAmbientBackgroundActivation(!!contentScreenActive);
+
+  // If the preference changes while About is visible, replace only its
+  // independent preview instance; the full-screen renderer remains untouched.
+  var aboutPreview = document.getElementById('systemInfoWebGLPreview');
+  if (aboutPreview && aboutPreview.hasAttribute('data-preview-preset')) {
+    updateAboutWebGLPreview(true);
+  }
 
   if (persist) {
     storeData('ambientBackgroundPreset', ambientBackgroundPreset, null);
