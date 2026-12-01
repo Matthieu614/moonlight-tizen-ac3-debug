@@ -250,6 +250,7 @@
     active = false;
     if (frameHandle) cancelAnimationFrame(frameHandle);
     frameHandle = 0;
+    if (canvas) canvas.removeEventListener('webglcontextlost', handleContextLost, false);
     if (gl && !contextLost) {
       if (vertexBuffer) gl.deleteBuffer(vertexBuffer);
       if (texture) gl.deleteTexture(texture);
@@ -277,6 +278,7 @@
 
   function handleContextLost(event) {
     event.preventDefault();
+    if (event.currentTarget !== canvas) return;
     contextLost = true;
     release(false);
     contextLost = false;
