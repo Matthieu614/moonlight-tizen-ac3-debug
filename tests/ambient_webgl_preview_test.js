@@ -25,8 +25,11 @@ assert.match(platform,
   /if\s*\(!isAboutView\)\s*updateAboutWebGLPreview\(false\);[\s\S]*?setTimeout\(\(\)\s*=>\s*\{\s*Navigation\.switch\(\);\s*if\s*\(isAboutView\)\s*updateAboutWebGLPreview\(true\);/,
   'the About WebGL preview must start after Navigation.switch()');
 assert.match(platform,
-  /var lifecycle = AMBIENT_BACKGROUND_LIFECYCLE\[ambientBackgroundPreset\][\s\S]*?lifecycle\.deactivate\(\);[\s\S]*?activateAmbientBackground\(preview\);/,
-  'About preview must manage only the selected ambient renderer');
+  /var lifecycle = AMBIENT_BACKGROUND_LIFECYCLE\[ambientBackgroundPreset\][\s\S]*?lifecycle\.deactivate\(\);[\s\S]*?setTimeout\(function\(\)\s*\{\s*startPreviewWhenReady\(0\);\s*\},\s*100\);/,
+  'About preview must release the selected renderer before scheduling a replacement context');
+assert.match(platform,
+  /function startPreviewWhenReady\(attempt\)[\s\S]*?preview\.getBoundingClientRect\(\)[\s\S]*?activateAmbientBackground\(preview\);/,
+  'About preview must wait for the destination card to have measurable dimensions');
 assert.match(styles,
   /#systemInfoBtn\s*\{[\s\S]*?background-color:\s*var\(--theme-surface\);/,
   'the system information card must retain its surface when the preview is stopped');
