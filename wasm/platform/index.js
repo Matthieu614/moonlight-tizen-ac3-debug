@@ -4667,7 +4667,27 @@ function stopAboutWebGLPreview() {
 }
 
 function createAboutWebGLPreviewRenderer(preset) {
-  if (!ambientWebGL2Supported || !window.WebGL2RenderingContext) return null;
+  // The original three WebGL backgrounds use singleton renderers. The main
+  // background is stopped while Settings is open, so these adapters give the
+  // About card the same renderer lifecycle without touching its DOM container.
+  if (preset === 'waves' && window.AmbientWavesWebGL) {
+    return {
+      start: function(container) { return window.AmbientWavesWebGL.start(container); },
+      stop: function() { window.AmbientWavesWebGL.stop(); }
+    };
+  }
+  if (preset === 'bubbles' && window.AmbientBubblesWebGL) {
+    return {
+      start: function(container) { return window.AmbientBubblesWebGL.start(container); },
+      stop: function() { window.AmbientBubblesWebGL.stop(); }
+    };
+  }
+  if (preset === 'symbols' && window.AmbientSymbolsWebGL) {
+    return {
+      start: function(container) { return window.AmbientSymbolsWebGL.start(container); },
+      stop: function() { window.AmbientSymbolsWebGL.stop(); }
+    };
+  }
   if (preset === 'pipelines' && window.AmbientPipelinesWebGL) {
     return window.AmbientPipelinesWebGL.createInstance();
   }
@@ -4700,8 +4720,7 @@ function updateAboutWebGLPreview(active) {
 
   stopAboutWebGLPreview();
   if (!active || !ambientBackgroundPreferenceLoaded ||
-      !ambientWebGL2Supported || !window.WebGL2RenderingContext ||
-      ['pipelines', 'ground', 'cells'].indexOf(ambientBackgroundPreset) === -1) {
+      ['waves', 'bubbles', 'symbols', 'pipelines', 'ground', 'cells'].indexOf(ambientBackgroundPreset) === -1) {
     return;
   }
 
