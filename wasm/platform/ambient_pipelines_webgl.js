@@ -80,8 +80,9 @@
   }
 
   function colorForPipe(index, alpha) {
-    // Keep the active theme's accent hue, but raise luminance and saturation
-    // enough to remain clearly visible over every dark application background.
+    // Derive two complementary colors from the selected theme accent. Keeping
+    // the same saturation and lightness makes the pair coherent while the
+    // 180-degree hue rotation gives the pipes clear visual separation.
     var max = Math.max(accent[0], accent[1], accent[2]);
     var min = Math.min(accent[0], accent[1], accent[2]);
     var delta = max - min;
@@ -94,10 +95,11 @@
       if (hue < 0) hue += 360;
     }
 
-    // Narrow hue variation preserves the identity of each selected theme.
-    hue = (hue + (index % 5 - 2) * 4 + 360) % 360;
-    var saturation = 0.82 + (index % 3) * 0.06;
-    var lightness = 0.68 + (index % 4) * 0.035;
+    // Achromatic accents use a stable cyan-blue starting hue; the second
+    // color is still derived from it rather than from a fixed theme color.
+    hue = (hue + (index % 2 ? 180 : 0)) % 360;
+    var saturation = 0.86;
+    var lightness = 0.72;
     var c = (1 - Math.abs(2 * lightness - 1)) * saturation;
     var h = hue / 60;
     var x = c * (1 - Math.abs(h % 2 - 1));
