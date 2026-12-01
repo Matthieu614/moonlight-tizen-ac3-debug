@@ -64,24 +64,13 @@
   }
 
   function softenLighting(instance) {
-    if (!instance) return;
+    if (!instance || !instance.scene || !instance.scene.children) return;
 
-    // Keep the theme accent as the surface color while suppressing the strong
-    // white highlights produced by Vanta's default Phong lighting.
-    if (instance.plane && instance.plane.material) {
-      var material = instance.plane.material;
-      material.shininess = 4;
-      if (material.specular && typeof material.specular.setRGB === 'function') {
-        material.specular.setRGB(0.035, 0.035, 0.035);
-      }
-    }
-
-    if (instance.scene && instance.scene.children) {
-      instance.scene.children.forEach(function(light) {
-        if (light.isAmbientLight) light.intensity = 0.35;
-        else if (light.isPointLight) light.intensity = 0.18;
-      });
-    }
+    // Reduce the scene-wide illumination without changing the theme color,
+    // Phong material response, or Vanta's original point-light contribution.
+    instance.scene.children.forEach(function(light) {
+      if (light.isAmbientLight) light.intensity = 0.12;
+    });
   }
 
   function updateThemeColor() {
@@ -114,7 +103,7 @@
         color: readAccentColor(),
         backgroundColor: 0x000000,
         backgroundAlpha: 0,
-        shininess: 4,
+        shininess: 30,
         waveHeight: 12,
         waveSpeed: 0.55,
         zoom: 0.85
