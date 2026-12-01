@@ -2389,7 +2389,7 @@ body[data-color-theme="black-orange"] #background-layer {
 }
 #systemInfoText {
     position: relative;
-    z-index: 1;
+    z-index: 2;
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -2417,14 +2417,24 @@ body[data-color-theme="black-orange"] #background-layer {
     overflow: hidden;
     border-radius: inherit;
     background: transparent;
+    isolation: isolate;
     pointer-events: none;
 }
 #systemInfoWebGLPreview canvas {
     position: absolute;
+    z-index: 0;
     inset: 0;
     display: block;
     width: 100%;
     height: 100%;
+    pointer-events: none;
+}
+#systemInfoWebGLPreview::after {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    background: linear-gradient(135deg, rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.32));
     pointer-events: none;
 }
 #systemInfoBtn {
@@ -2432,7 +2442,7 @@ body[data-color-theme="black-orange"] #background-layer {
     flex-direction: column;
     align-items: stretch;
     color: var(--theme-text-primary);
-    background-color: var(--theme-surface);
+    background-color: transparent;
     width: 100%;
     height: auto;
     min-height: 0;
