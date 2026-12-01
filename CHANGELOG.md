@@ -7,6 +7,7 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 
 ### Added
 - **Native stream Game Mode in WMP:** Added support for the TV's native Game Mode during streaming. Controlled tests on a real TV confirmed a clear reduction in frame queue depth when enabled, resulting in faster control response.
+- **WebGL ambient background animations:** Added a WebGL rendering path for ambient background animations on compatible devices, improving performance while reducing CPU and memory usage.
 
 ### Changed
 - **Default streaming optimizations:** Enabled automatic bitrate optimization and host-side game settings optimization by default for new installations and preferences without a saved value. Existing user choices are preserved, so users who have manually disabled either option keep it disabled.
