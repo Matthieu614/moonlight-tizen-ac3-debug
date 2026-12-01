@@ -2,7 +2,7 @@
 (function(global) {
   'use strict';
 
-  var PIPE_COUNT = 30;
+  var PIPE_COUNT = 24;
   var TAU = Math.PI * 2;
   var TURN_AMOUNT = TAU / 8;
   var pipes = [];
@@ -80,23 +80,24 @@
   }
 
   function colorForPipe(index, alpha) {
-    // Derive the hue family from the active theme accent, then vary lightness
-    // and saturation subtly so all pipes remain within that theme's palette.
+    // Keep the active theme's accent hue, but raise luminance and saturation
+    // enough to remain clearly visible over every dark application background.
     var max = Math.max(accent[0], accent[1], accent[2]);
     var min = Math.min(accent[0], accent[1], accent[2]);
     var delta = max - min;
-    var hue = 0;
-    if (delta > 0) {
+    var hue = 195;
+    if (delta > 0.025) {
       if (max === accent[0]) hue = ((accent[1] - accent[2]) / delta) % 6;
       else if (max === accent[1]) hue = (accent[2] - accent[0]) / delta + 2;
       else hue = (accent[0] - accent[1]) / delta + 4;
       hue *= 60;
       if (hue < 0) hue += 360;
     }
-    var shift = (index % 7 - 3) * 5;
-    hue = (hue + shift + 360) % 360;
-    var saturation = 0.58 + (index % 4) * 0.07;
-    var lightness = 0.43 + (index % 5) * 0.035;
+
+    // Narrow hue variation preserves the identity of each selected theme.
+    hue = (hue + (index % 5 - 2) * 4 + 360) % 360;
+    var saturation = 0.82 + (index % 3) * 0.06;
+    var lightness = 0.68 + (index % 4) * 0.035;
     var c = (1 - Math.abs(2 * lightness - 1)) * saturation;
     var h = hue / 60;
     var x = c * (1 - Math.abs(h % 2 - 1));
@@ -111,10 +112,10 @@
     pipe.x = random(width);
     pipe.y = height * 0.5;
     pipe.direction = Math.random() < 0.5 ? Math.PI * 0.5 : TAU - Math.PI * 0.5;
-    pipe.speed = 0.5 + random(1);
+    pipe.speed = 1.8 + random(2.2);
     pipe.life = 0;
     pipe.ttl = 100 + random(300);
-    pipe.radius = 2 + random(4);
+    pipe.radius = 12 + random(8);
     pipe.colorIndex = Math.floor(random(60));
     pipe.previousX = pipe.x;
     pipe.previousY = pipe.y;
@@ -157,7 +158,7 @@
     var half = pipe.radius * 0.5;
     var nx = -dy / length * half;
     var ny = dx / length * half;
-    var color = colorForPipe(pipe.colorIndex, 0.48);
+    var color = colorForPipe(pipe.colorIndex, 0.9);
     var x0 = pipe.previousX + nx, y0 = pipe.previousY + ny;
     var x1 = pipe.x + nx, y1 = pipe.y + ny;
     var x2 = pipe.x - nx, y2 = pipe.y - ny;
