@@ -150,7 +150,7 @@
     wrapper = targetElement || document.getElementById('ambient-trails');
     // The About card uses a deliberately subdued preview. Apply this in the
     // shader's alpha, not CSS opacity, so it affects the WebGL surface itself.
-    renderOpacity = targetElement ? 0.08 : 1;
+    renderOpacity = targetElement ? 0.35 : 1;
     if (!wrapper || (!targetElement && !document.getElementById('ambient-wave-svg'))) {
       wrapper = null;
       renderOpacity = 1;
