@@ -2671,14 +2671,14 @@ function handleMessage(msg) {
     var nextStatsEnabled = msg.replace('StatsStateMsg: ', '').trim() === '1';
     // The first state event communicates the saved startup preference. Later
     // events merely acknowledge JavaScript's explicit backend start/stop request.
-    if (performanceStatsCollectionRequested && !nextStatsEnabled) {
-      // A failed backend enable must not leave a blank panel request pending.
-      abortPerformanceStatsOverlayRequest();
-    } else if (performanceStatsInitialPreference === null &&
+    if (performanceStatsInitialPreference === null &&
         window._streamTransitionHiddenForSession !== true &&
         !performanceStatsCollectionRequested) {
       performanceStatsInitialPreference = nextStatsEnabled;
     }
+  } else if (msg === 'Performance statistics worker could not be started') {
+    // EMSS reports this explicit failure after rejecting the JS enable request.
+    abortPerformanceStatsOverlayRequest();
   } else if (msg.indexOf('NoStatMsg: ') === 0) {
     // Backend stop acknowledgement only; JavaScript already hid the overlay.
   } else if (msg.indexOf('GameModeStatus: ') === 0) {
