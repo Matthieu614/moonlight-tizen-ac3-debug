@@ -8029,9 +8029,9 @@ function startGame(host, appID) {
       '\n Disable connection warnings: ' + disableWarnings + 
       '\n Performance statistics: ' + performanceStats);
 
-      // Hide on-screen overlays until the streaming session begins
-      if ((!_directSmartHubLaunch || performanceStats) &&
-          typeof beginPerformanceStatsStream === 'function') {
+      // Reset all per-session diagnostics state for every launch, including
+      // direct Smart Hub launches with the overlay preference disabled.
+      if (typeof beginPerformanceStatsStream === 'function') {
         beginPerformanceStatsStream();
       }
       $('#connection-warnings, #performance-stats').css('background', 'transparent').text('');
