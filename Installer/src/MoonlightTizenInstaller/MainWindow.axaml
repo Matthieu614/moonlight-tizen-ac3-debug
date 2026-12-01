@@ -255,20 +255,14 @@
                           StrokeLineCap="Round"
                           VerticalAlignment="Center" />
                     <Border Grid.Column="1" Grid.Row="0"
-                            IsVisible="{Binding UsesTvStoreRelay}" BorderBrush="#35C978"
+                            IsVisible="{Binding ShowRelayBadgeGreen}" BorderBrush="#35C978"
                             BorderThickness="1" CornerRadius="10" Padding="8,2"
                             HorizontalAlignment="Right" VerticalAlignment="Center">
-                      <Border.IsVisible>
-                        <MultiBinding Converter="{x:Static BoolConverters.And}">
-                          <Binding Path="UsesTvStoreRelay" />
-                          <Binding Path="IsDeveloperModeIpValid" />
-                        </MultiBinding>
-                      </Border.IsVisible>
                       <TextBlock Text="{Binding RelayLabel}" FontSize="11" Foreground="#35C978"
                                  VerticalAlignment="Center" />
                     </Border>
                     <Border Grid.Column="1" Grid.Row="0"
-                            IsVisible="{Binding UsesTvStoreRelay}" BorderBrush="#EF5350"
+                            IsVisible="{Binding ShowRelayBadgeRed}" BorderBrush="#EF5350"
                             BorderThickness="1" CornerRadius="10" Padding="8,2"
                             HorizontalAlignment="Right" VerticalAlignment="Center">
                       <TextBlock Text="{Binding RelayLabel}" FontSize="11" Foreground="#EF5350"
