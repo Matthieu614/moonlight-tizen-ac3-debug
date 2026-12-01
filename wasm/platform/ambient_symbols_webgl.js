@@ -2,6 +2,8 @@
 (function(global) {
   'use strict';
 
+  function createInstance() {
+
   var SYMBOLS = ['joystick', 'missing_controller', 'connected_tv'];
   // A 5x5 field adds five symbols while retaining the same horizontal density.
   var COUNT = 25;
@@ -431,9 +433,13 @@
     fallbackCallback = null;
   }
 
-  global.AmbientSymbolsWebGL = {
-    start: start,
-    stop: stop,
-    isActive: function() { return active && !!gl && !lost; }
-  };
+    return {
+      start: start,
+      stop: stop,
+      isActive: function() { return active && !!gl && !lost; }
+    };
+  }
+
+  global.AmbientSymbolsWebGL = createInstance();
+  global.AmbientSymbolsWebGLFactory = { createInstance: createInstance };
 })(window);
