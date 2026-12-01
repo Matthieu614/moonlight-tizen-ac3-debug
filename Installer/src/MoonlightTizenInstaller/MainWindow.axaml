@@ -266,6 +266,12 @@
                                   VerticalAlignment="Center" />
                           <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="#35C978"
                                      VerticalAlignment="Center" />
+                          <Border IsVisible="{Binding UsesTvStoreRelay}" BorderBrush="#35C978"
+                                  BorderThickness="1" CornerRadius="10" Padding="8,2"
+                                  VerticalAlignment="Center">
+                            <TextBlock Text="Using TV-Store relay" FontSize="11" Foreground="#35C978"
+                                       VerticalAlignment="Center" />
+                          </Border>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"
                                     IsVisible="{Binding IsDeveloperModeIpInvalid}">
@@ -273,6 +279,12 @@
                                   VerticalAlignment="Center" />
                           <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="#EF7773"
                                      VerticalAlignment="Center" />
+                          <Border IsVisible="{Binding UsesTvStoreRelay}" BorderBrush="#EF5350"
+                                  BorderThickness="1" CornerRadius="10" Padding="8,2"
+                                  VerticalAlignment="Center">
+                            <TextBlock Text="Using TV-Store relay" FontSize="11" Foreground="#EF5350"
+                                       VerticalAlignment="Center" />
+                          </Border>
                         </StackPanel>
                       </StackPanel>
                     </StackPanel>
