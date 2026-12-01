@@ -151,6 +151,7 @@
 
     stop();
     try {
+      var themeColors = readThemeColors();
       effect = global.VANTA.CELLS({
         el: container,
         THREE: global.THREE,
@@ -161,8 +162,8 @@
         minWidth: 200,
         scale: 1,
         scaleMobile: 1,
-        color1: readThemeColors().color1,
-        color2: readThemeColors().color2,
+        color1: themeColors.color1,
+        color2: themeColors.color2,
         size: 2.5,
         speed: 1.4,
         backgroundColor: 0x000000,
