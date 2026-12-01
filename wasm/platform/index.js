@@ -4646,9 +4646,8 @@ function updateAboutWebGLPreview(active) {
   var preview = document.getElementById('systemInfoWebGLPreview');
   if (!preview) return;
 
-  // Stop every ambient WebGL renderer before replacing or clearing the preview.
-  stopAllAmbientBackgroundRenderers();
-
+  // Preview uses the same lifecycle contract as the main ambient background.
+  deactivateAmbientBackground();
   while (preview.firstChild) preview.removeChild(preview.firstChild);
   preview.removeAttribute('data-preview-preset');
 
@@ -4658,23 +4657,7 @@ function updateAboutWebGLPreview(active) {
   }
 
   preview.setAttribute('data-preview-preset', ambientBackgroundPreset);
-
-  // Resolve the renderer from the preset name. New WebGL backgrounds are
-  // picked up automatically when they follow the Ambient<Name>WebGL API.
-  if (ambientBackgroundPreset === 'waves') {
-    if (typeof window.startAmbientWavesWebGL === 'function') {
-      window.startAmbientWavesWebGL(preview);
-    }
-    return;
-  }
-
-  var rendererName = 'Ambient' +
-    ambientBackgroundPreset.charAt(0).toUpperCase() +
-    ambientBackgroundPreset.slice(1) + 'WebGL';
-  var renderer = window[rendererName];
-  if (renderer && typeof renderer.start === 'function') {
-    renderer.start(preview);
-  }
+  activateAmbientBackground(preview);
 }
 
 function navigateSettingsView(view, allowAboutDiagnostics) {
@@ -9945,103 +9928,142 @@ function stopAmbientSymbolsAnimation() {
   if (ambientSymbolsContainer) ambientSymbolsContainer.classList.remove('ambient-symbols-active');
 }
 
-function stopAllAmbientBackgroundRenderers() {
-  // Renderers use a shared global naming/API convention. Stop all of them,
-  // not just the selected preset, so stale or preview instances cannot survive
-  // a view transition or a future preset addition.
-  Object.keys(window).forEach(function(key) {
-    var renderer = window[key];
-    if (/^Ambient.+WebGL$/.test(key) && renderer &&
-        typeof renderer.stop === 'function') {
-      try {
-        renderer.stop();
-      } catch (error) {
-        console.warn('[ambient] Could not stop renderer ' + key + ':', error);
-      }
-    }
-  });
-
-  // Waves still exposes its original function-based API.
-  if (typeof window.stopAmbientWavesWebGL === 'function') {
-    try {
-      window.stopAmbientWavesWebGL();
-    } catch (error) {
-      console.warn('[ambient] Could not stop Waves renderer:', error);
-    }
-  }
-}
-
-function destroyAmbientBackground(preset) {
-  if (preset === 'pipelines') {
-    if (window.AmbientPipelinesWebGL) window.AmbientPipelinesWebGL.stop();
-    return;
-  }
-  if (preset === 'waves') {
-    if (typeof window.stopAmbientWavesWebGL === 'function') window.stopAmbientWavesWebGL();
-    var waveSvg = document.getElementById('ambient-wave-svg');
-    if (waveSvg) {
-      // Keep only the static markup needed to recreate the fallback later;
-      // do not retain a detached, animated SVG DOM subtree in memory.
-      if (!ambientWaveTemplate) ambientWaveTemplate = waveSvg.outerHTML;
-      if (waveSvg.parentNode) waveSvg.parentNode.removeChild(waveSvg);
-    }
+function activateAmbientWavesBackground(target) {
+  if (target) {
+    if (window.AmbientWavesWebGL) window.AmbientWavesWebGL.start(target);
     return;
   }
 
-  if (preset === 'bubbles') {
-    stopAmbientBubbleAnimation();
-    if (ambientBubbleContainer) {
-      while (ambientBubbleContainer.firstChild) {
-        ambientBubbleContainer.removeChild(ambientBubbleContainer.firstChild);
-      }
-    }
-    ambientBubbleElements.length = 0;
-    ambientBubbleAnimationInitialized = false;
-    return;
-  }
-
-  if (preset === 'symbols') {
-    stopAmbientSymbolsAnimation();
-    if (ambientSymbolsContainer) {
-      while (ambientSymbolsContainer.firstChild) {
-        ambientSymbolsContainer.removeChild(ambientSymbolsContainer.firstChild);
-      }
-    }
-    ambientSymbolElements.length = 0;
-    ambientSymbolsInitialized = false;
-  }
-}
-
-function restoreAmbientWaveBackground() {
   var waveWrapper = document.getElementById('ambient-trails');
   if (!waveWrapper) return;
   if (!document.getElementById('ambient-wave-svg') && ambientWaveTemplate) {
-    // Recreate the fallback from lightweight markup after its previous DOM
-    // subtree was discarded during deactivation.
     var waveTemplate = document.createElement('template');
     waveTemplate.innerHTML = ambientWaveTemplate;
     var waveSvg = waveTemplate.content.firstElementChild;
     if (waveSvg) waveWrapper.appendChild(waveSvg);
     ambientWaveTemplate = null;
   }
-  // Start WebGL whether the original SVG was already present or reattached.
-  // The SVG remains visible if WebGL initialization fails.
-  if (typeof window.startAmbientWavesWebGL === 'function') window.startAmbientWavesWebGL();
+  if (window.AmbientWavesWebGL) window.AmbientWavesWebGL.start(waveWrapper);
+}
+
+function deactivateAmbientWavesBackground() {
+  if (window.AmbientWavesWebGL) window.AmbientWavesWebGL.stop();
+  var waveSvg = document.getElementById('ambient-wave-svg');
+  if (waveSvg) {
+    if (!ambientWaveTemplate) ambientWaveTemplate = waveSvg.outerHTML;
+    if (waveSvg.parentNode) waveSvg.parentNode.removeChild(waveSvg);
+  }
+}
+
+function activateAmbientBubblesBackground(target) {
+  if (!ambientBubbleContainer) ambientBubbleContainer = document.getElementById('ambient-bubbles');
+  if (!ambientBubbleContainer) return;
+
+  // DOM fallback is only meaningful in the main background container.
+  if (target && target !== ambientBubbleContainer) {
+    if (window.AmbientBubblesWebGL) window.AmbientBubblesWebGL.start(target);
+    return;
+  }
+  startAmbientBubbleAnimation();
+}
+
+function deactivateAmbientBubblesBackground() {
+  stopAmbientBubbleAnimation();
+  if (ambientBubbleContainer) {
+    while (ambientBubbleContainer.firstChild) {
+      ambientBubbleContainer.removeChild(ambientBubbleContainer.firstChild);
+    }
+  }
+  ambientBubbleElements.length = 0;
+  ambientBubbleAnimationInitialized = false;
+}
+
+function activateAmbientSymbolsBackground(target) {
+  if (!ambientSymbolsContainer) ambientSymbolsContainer = document.getElementById('ambient-symbols');
+  if (!ambientSymbolsContainer) return;
+
+  if (target && target !== ambientSymbolsContainer) {
+    if (window.AmbientSymbolsWebGL) window.AmbientSymbolsWebGL.start(target);
+    return;
+  }
+  startAmbientSymbolsAnimation();
+}
+
+function deactivateAmbientSymbolsBackground() {
+  stopAmbientSymbolsAnimation();
+  if (ambientSymbolsContainer) {
+    while (ambientSymbolsContainer.firstChild) {
+      ambientSymbolsContainer.removeChild(ambientSymbolsContainer.firstChild);
+    }
+  }
+  ambientSymbolElements.length = 0;
+  ambientSymbolsInitialized = false;
+}
+
+function activateAmbientPipelinesBackground(target) {
+  if (window.AmbientPipelinesWebGL) {
+    window.AmbientPipelinesWebGL.start(target || document.getElementById('ambient-pipelines'));
+  }
+}
+
+function deactivateAmbientPipelinesBackground() {
+  if (window.AmbientPipelinesWebGL) window.AmbientPipelinesWebGL.stop();
+}
+
+// Each background owns its implementation details. The application interacts
+// only with the common activate/deactivate contract below.
+var AMBIENT_BACKGROUND_LIFECYCLE = {
+  waves: {
+    activate: activateAmbientWavesBackground,
+    deactivate: deactivateAmbientWavesBackground
+  },
+  bubbles: {
+    activate: activateAmbientBubblesBackground,
+    deactivate: deactivateAmbientBubblesBackground
+  },
+  symbols: {
+    activate: activateAmbientSymbolsBackground,
+    deactivate: deactivateAmbientSymbolsBackground
+  },
+  pipelines: {
+    activate: activateAmbientPipelinesBackground,
+    deactivate: deactivateAmbientPipelinesBackground
+  },
+  none: {
+    activate: function() {},
+    deactivate: function() {}
+  }
+};
+
+function deactivateAmbientBackground() {
+  Object.keys(AMBIENT_BACKGROUND_LIFECYCLE).forEach(function(name) {
+    try {
+      AMBIENT_BACKGROUND_LIFECYCLE[name].deactivate();
+    } catch (error) {
+      console.warn('[ambient] Could not deactivate ' + name + ' background:', error);
+    }
+  });
+}
+
+function activateAmbientBackground(target) {
+  if (!ambientBackgroundPreferenceLoaded) return;
+  var lifecycle = AMBIENT_BACKGROUND_LIFECYCLE[ambientBackgroundPreset] ||
+    AMBIENT_BACKGROUND_LIFECYCLE.none;
+  try {
+    lifecycle.activate(target || null);
+  } catch (error) {
+    console.warn('[ambient] Could not activate ' + ambientBackgroundPreset + ' background:', error);
+  }
 }
 
 function updateAmbientBackgroundActivation(activate) {
-  // Stop renderers even if the main UI layer is temporarily unavailable.
-  if (!activate) stopAllAmbientBackgroundRenderers();
-
   var mainUi = document.getElementById('main-ui-layer');
   if (!mainUi) {
-    if (!activate && ambientBackgroundPreferenceLoaded) {
-      destroyAmbientBackground(ambientBackgroundPreset);
-    }
+    if (!activate) deactivateAmbientBackground();
     return;
   }
 
-  // Hide ambient backgrounds immediately while entering Settings; restore them on content views.
+  // Visibility is an application concern; renderer lifecycle is delegated.
   mainUi.classList.toggle('ambient-background-hidden', !activate);
   mainUi.setAttribute('data-ambient-background', ambientBackgroundPreset);
   Object.keys(AMBIENT_BACKGROUND_PRESETS).forEach(function(preset) {
@@ -10054,21 +10076,8 @@ function updateAmbientBackgroundActivation(activate) {
     mainUi.classList.add(activeClass);
   }
 
-  if (activate && ambientBackgroundPreferenceLoaded) {
-    if (ambientBackgroundPreset === 'waves') {
-      restoreAmbientWaveBackground();
-    } else if (ambientBackgroundPreset === 'bubbles') {
-      startAmbientBubbleAnimation();
-    } else if (ambientBackgroundPreset === 'symbols') {
-      startAmbientSymbolsAnimation();
-    } else if (ambientBackgroundPreset === 'pipelines') {
-      if (window.AmbientPipelinesWebGL) window.AmbientPipelinesWebGL.start(document.getElementById('ambient-pipelines'));
-    }
-  } else if (!activate && ambientBackgroundPreferenceLoaded) {
-    // Also tear down the selected preset's non-WebGL fallback DOM and state.
-    // WebGL renderers have already been stopped globally above.
-    destroyAmbientBackground(ambientBackgroundPreset);
-  }
+  if (activate) activateAmbientBackground();
+  else deactivateAmbientBackground();
 }
 
 function applyAmbientBackgroundPreset(preset, persist) {
@@ -10079,7 +10088,7 @@ function applyAmbientBackgroundPreset(preset, persist) {
     ambientBackgroundPreset = 'waves';
   }
   if (previousPreset !== ambientBackgroundPreset) {
-    destroyAmbientBackground(previousPreset);
+    deactivateAmbientBackground();
   }
 
   var selector = document.getElementById('selectAmbientBackground');
