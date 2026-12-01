@@ -113,7 +113,7 @@ assert.match(indexSource, /'cells': 'cells-active'/,
   'Cells must be registered as an ambient preset');
 assert.match(indexSource, /cells:\s*\{\s*activate: activateAmbientCellsBackground,\s*deactivate: deactivateAmbientCellsBackground/,
   'Cells must participate in the common renderer lifecycle');
-assert.match(indexSource, /ambientBackgroundPreset === 'cells'\) && !ambientWebGL2Supported/,
+assert.match(indexSource, /ambientBackgroundPreset === 'cells'\) && ambientWebGL2SupportChecked && !ambientWebGL2Supported/,
   'Cells must be unavailable when the required WebGL 2.0 context is unsupported');
 assert.match(indexSource, /AmbientCellsVanta\.updateThemeColors\(\)/,
   'Cells colors must follow the selected Moonlight theme');

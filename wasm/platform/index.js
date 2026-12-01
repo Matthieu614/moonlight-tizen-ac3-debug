@@ -2337,8 +2337,13 @@ function unlockHostListInteraction() {
 
 function finishInitialHostDiscovery() {
   runWhenMainUiActive(function() {
+    // The WebGL capability probe allocates a canvas/context; defer it until
+    // background services, host recovery and initial status checks have finished.
+    initializeAmbientBackgroundSupport();
     unlockHostListInteraction();
-    // Start the ambient background only after startup host discovery and network scanning finish.
+    // This is reached only after background services, saved-host restoration,
+    // initial host status checks and the optional subnet scan have completed.
+    ambientBackgroundStartupReady = true;
     $('#main-ui-layer').addClass('ambient-trails-ready');
     updateAmbientBackgroundActivation(true);
     // Reveal the summary strip only at the same final startup stage as the ambient background.
@@ -6904,6 +6909,10 @@ const AMBIENT_BACKGROUND_PRESETS = {
 };
 var ambientBackgroundPreset = 'waves';
 var ambientBackgroundPreferenceLoaded = false;
+// Keep animated backgrounds stopped until background services, saved hosts and
+// their initial status checks (plus optional network discovery) have completed.
+var ambientBackgroundStartupReady = false;
+var ambientWebGL2SupportChecked = false;
 var ambientWebGL2Supported = false;
 var streamTransitionHiding = false;
 var streamTransitionAfterHiddenCallbacks = [];
@@ -9834,7 +9843,6 @@ function saveConfigSummaryPosition() {
 // Ambient interface background presets are keyed by stable values so additional
 // animations can be registered without changing the persistence mechanism.
 var AMBIENT_GAMEPAD_COUNT = 12;
-var ambientWaveTemplate = null;
 var ambientBubbleContainer = null;
 var ambientBubbleElements = [];
 var ambientBubbleAnimationInitialized = false;
@@ -9890,7 +9898,7 @@ function initializeBubbleAnimation() {
 
 function startAmbientBubbleAnimation() {
   if (!ambientBubbleContainer) {
-    ambientBubbleContainer = document.getElementById('ambient-bubbles');
+    ambientBubbleContainer = ensureAmbientBackgroundElement('bubbles');
   }
   if (!ambientBubbleContainer) return;
 
@@ -9989,7 +9997,7 @@ function initializeAmbientSymbols() {
 
 function startAmbientSymbolsAnimation() {
   if (!ambientSymbolsContainer) {
-    ambientSymbolsContainer = document.getElementById('ambient-symbols');
+    ambientSymbolsContainer = ensureAmbientBackgroundElement('symbols');
   }
   if (!ambientSymbolsContainer) return;
 
@@ -10031,36 +10039,23 @@ function activateAmbientWavesBackground(target) {
     return;
   }
 
-  var waveWrapper = document.getElementById('ambient-trails');
+  var waveWrapper = ensureAmbientBackgroundElement('waves');
   if (!waveWrapper) return;
-  if (!document.getElementById('ambient-wave-svg') && ambientWaveTemplate) {
-    var waveTemplate = document.createElement('template');
-    waveTemplate.innerHTML = ambientWaveTemplate;
-    var waveSvg = waveTemplate.content.firstElementChild;
-    if (waveSvg) waveWrapper.appendChild(waveSvg);
-    ambientWaveTemplate = null;
-  }
   if (window.AmbientWavesWebGL) window.AmbientWavesWebGL.start(waveWrapper);
 }
 
 function deactivateAmbientWavesBackground() {
   if (window.AmbientWavesWebGL) window.AmbientWavesWebGL.stop();
-  var waveSvg = document.getElementById('ambient-wave-svg');
-  if (waveSvg) {
-    if (!ambientWaveTemplate) ambientWaveTemplate = waveSvg.outerHTML;
-    if (waveSvg.parentNode) waveSvg.parentNode.removeChild(waveSvg);
-  }
+  removeAmbientBackgroundElement('waves');
 }
 
 function activateAmbientBubblesBackground(target) {
-  if (!ambientBubbleContainer) ambientBubbleContainer = document.getElementById('ambient-bubbles');
-  if (!ambientBubbleContainer) return;
-
-  // DOM fallback is only meaningful in the main background container.
-  if (target && target !== ambientBubbleContainer) {
+  if (target) {
     if (window.AmbientBubblesWebGL) window.AmbientBubblesWebGL.start(target);
     return;
   }
+  if (!ambientBubbleContainer) ambientBubbleContainer = ensureAmbientBackgroundElement('bubbles');
+  if (!ambientBubbleContainer) return;
   startAmbientBubbleAnimation();
 }
 
@@ -10073,16 +10068,17 @@ function deactivateAmbientBubblesBackground() {
   }
   ambientBubbleElements.length = 0;
   ambientBubbleAnimationInitialized = false;
+  removeAmbientBackgroundElement('bubbles');
+  ambientBubbleContainer = null;
 }
 
 function activateAmbientSymbolsBackground(target) {
-  if (!ambientSymbolsContainer) ambientSymbolsContainer = document.getElementById('ambient-symbols');
-  if (!ambientSymbolsContainer) return;
-
-  if (target && target !== ambientSymbolsContainer) {
+  if (target) {
     if (window.AmbientSymbolsWebGL) window.AmbientSymbolsWebGL.start(target);
     return;
   }
+  if (!ambientSymbolsContainer) ambientSymbolsContainer = ensureAmbientBackgroundElement('symbols');
+  if (!ambientSymbolsContainer) return;
   startAmbientSymbolsAnimation();
 }
 
@@ -10095,33 +10091,72 @@ function deactivateAmbientSymbolsBackground() {
   }
   ambientSymbolElements.length = 0;
   ambientSymbolsInitialized = false;
+  removeAmbientBackgroundElement('symbols');
+  ambientSymbolsContainer = null;
 }
 
 function activateAmbientPipelinesBackground(target) {
-  return !!(window.AmbientPipelinesWebGL &&
-    window.AmbientPipelinesWebGL.start(target || document.getElementById('ambient-pipelines')));
+  var container = target || ensureAmbientBackgroundElement('pipelines');
+  return !!(container && window.AmbientPipelinesWebGL && window.AmbientPipelinesWebGL.start(container));
 }
 
 function deactivateAmbientPipelinesBackground() {
   if (window.AmbientPipelinesWebGL) window.AmbientPipelinesWebGL.stop();
+  removeAmbientBackgroundElement('pipelines');
 }
 
 function activateAmbientGroundBackground(target) {
-  var container = target || document.getElementById('ambient-ground');
+  var container = target || ensureAmbientBackgroundElement('ground');
   return !!(container && window.AmbientGroundVanta && window.AmbientGroundVanta.start(container));
 }
 
 function deactivateAmbientGroundBackground() {
   if (window.AmbientGroundVanta) window.AmbientGroundVanta.stop();
+  removeAmbientBackgroundElement('ground');
 }
 
 function activateAmbientCellsBackground(target) {
-  var container = target || document.getElementById('ambient-cells');
+  var container = target || ensureAmbientBackgroundElement('cells');
   return !!(container && window.AmbientCellsVanta && window.AmbientCellsVanta.start(container));
 }
 
 function deactivateAmbientCellsBackground() {
   if (window.AmbientCellsVanta) window.AmbientCellsVanta.stop();
+  removeAmbientBackgroundElement('cells');
+}
+
+// Keep ambient markup in inert templates until the selected preset is activated.
+// The entire live subtree is removed again when leaving that preset.
+var AMBIENT_BACKGROUND_ELEMENTS = {
+  waves: {id: 'ambient-trails', parent: 'main-content'},
+  bubbles: {id: 'ambient-bubbles', parent: 'main-content'},
+  symbols: {id: 'ambient-symbols', parent: 'main-content'},
+  pipelines: {id: 'ambient-pipelines', parent: 'main-ui-layer'},
+  ground: {id: 'ambient-ground', parent: 'main-ui-layer'},
+  cells: {id: 'ambient-cells', parent: 'main-ui-layer'}
+};
+
+function ensureAmbientBackgroundElement(preset) {
+  var definition = AMBIENT_BACKGROUND_ELEMENTS[preset];
+  if (!definition) return null;
+  var existing = document.getElementById(definition.id);
+  if (existing) return existing;
+  var template = document.getElementById('ambient-template-' + preset);
+  var parent = document.getElementById(definition.parent);
+  if (!template || !template.content || !template.content.firstElementChild || !parent) return null;
+  var element = template.content.firstElementChild.cloneNode(true);
+  var insertionPoint = definition.parent === 'main-ui-layer'
+    ? document.getElementById('background-layer').nextSibling
+    : parent.firstChild;
+  parent.insertBefore(element, insertionPoint || null);
+  return element;
+}
+
+function removeAmbientBackgroundElement(preset) {
+  var definition = AMBIENT_BACKGROUND_ELEMENTS[preset];
+  if (!definition) return;
+  var element = document.getElementById(definition.id);
+  if (element && element.parentNode) element.parentNode.removeChild(element);
 }
 
 // Each background owns its implementation details. The application interacts
@@ -10180,6 +10215,9 @@ function activateAmbientBackground(target) {
 }
 
 function updateAmbientBackgroundActivation(activate) {
+  // Preference restoration and early UI restoration can happen before host
+  // recovery. Never start an ambient renderer until startup explicitly releases it.
+  activate = activate === true && ambientBackgroundStartupReady;
   var mainUi = document.getElementById('main-ui-layer');
   if (!mainUi) {
     if (!activate) deactivateAmbientBackground();
@@ -10208,7 +10246,7 @@ function applyAmbientBackgroundPreset(preset, persist) {
   ambientBackgroundPreset = Object.prototype.hasOwnProperty.call(AMBIENT_BACKGROUND_PRESETS, preset)
     ? preset : 'waves';
   if ((ambientBackgroundPreset === 'pipelines' || ambientBackgroundPreset === 'ground' ||
-      ambientBackgroundPreset === 'cells') && !ambientWebGL2Supported) {
+      ambientBackgroundPreset === 'cells') && ambientWebGL2SupportChecked && !ambientWebGL2Supported) {
     ambientBackgroundPreset = 'waves';
   }
   if (previousPreset !== ambientBackgroundPreset) {
@@ -10254,14 +10292,24 @@ function applyAmbientBackgroundPreset(preset, persist) {
   }
 }
 
-function loadAmbientBackgroundPreference() {
+function initializeAmbientBackgroundSupport() {
+  if (ambientWebGL2SupportChecked) return;
   ambientWebGL2Supported = probeWebGLContext('webgl2');
+  ambientWebGL2SupportChecked = true;
   var pipelinesOption = document.querySelector('.ambientBackgroundMenu .mdl-menu__item[data-value="pipelines"]');
   var groundOption = document.querySelector('.ambientBackgroundMenu .mdl-menu__item[data-value="ground"]');
   var cellsOption = document.querySelector('.ambientBackgroundMenu .mdl-menu__item[data-value="cells"]');
   if (pipelinesOption) pipelinesOption.style.display = ambientWebGL2Supported ? '' : 'none';
   if (groundOption) groundOption.style.display = ambientWebGL2Supported ? '' : 'none';
   if (cellsOption) cellsOption.style.display = ambientWebGL2Supported ? '' : 'none';
+  if (!ambientWebGL2Supported &&
+      (ambientBackgroundPreset === 'pipelines' || ambientBackgroundPreset === 'ground' ||
+       ambientBackgroundPreset === 'cells')) {
+    applyAmbientBackgroundPreset('waves', false);
+  }
+}
+
+function loadAmbientBackgroundPreference() {
   getData('ambientBackgroundPreset', function(previousValue) {
     var storedValue = previousValue && previousValue.ambientBackgroundPreset;
     ambientBackgroundPreferenceLoaded = true;
@@ -10282,7 +10330,9 @@ function loadAmbientBackgroundPreference() {
 function saveAmbientBackgroundPreset() {
   var chosenPreset = $(this).data('value');
   if (!chosenPreset ||
-      ((chosenPreset === 'ground' || chosenPreset === 'cells') && !ambientWebGL2Supported)) return;
+      (ambientWebGL2SupportChecked &&
+       (chosenPreset === 'pipelines' || chosenPreset === 'ground' || chosenPreset === 'cells') &&
+       !ambientWebGL2Supported)) return;
   applyAmbientBackgroundPreset(chosenPreset, true);
 }
 

@@ -108,9 +108,9 @@
   </div>
   <div id="main-ui-layer" class="ui-inactive" aria-hidden="true">
     <div id="background-layer" aria-hidden="true"></div>
-    <div id="ambient-pipelines" class="pipelines-background" aria-hidden="true"></div>
-    <div id="ambient-ground" class="ground-background" aria-hidden="true"></div>
-    <div id="ambient-cells" class="cells-background" aria-hidden="true"></div>
+    <template id="ambient-template-pipelines"><div id="ambient-pipelines" class="pipelines-background" aria-hidden="true"></div></template>
+    <template id="ambient-template-ground"><div id="ambient-ground" class="ground-background" aria-hidden="true"></div></template>
+    <template id="ambient-template-cells"><div id="ambient-cells" class="cells-background" aria-hidden="true"></div></template>
     <div class="mdl-layout mdl-js-layout">
     <header id="main-header" class="mdl-layout__header">
       <div class="mdl-layout__header-row">
@@ -153,7 +153,7 @@
       </div>
     </header>
     <main id="main-content" class="mdl-layout__content">
-  <div id="ambient-trails" class="ambient-wave-wrapper" aria-hidden="true">
+  <template id="ambient-template-waves"><div id="ambient-trails" class="ambient-wave-wrapper" aria-hidden="true">
     <svg width="100%" height="100%" id="ambient-wave-svg" viewBox="0 0 1440 690" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg"><style>
               .path-0{
                 animation:pathAnim-0 4s;
@@ -243,9 +243,9 @@
                   d: path("M 0,700 L 0,525 C 79.3,509.1 208.8,528.1 332,521 C 455.2,513.9 511.6,509.7 635,512 C 758.4,514.3 840.9,546.7 939,536 C 1037.1,525.3 1166.3,540.5 1262,564 C 1309.8,575.7 1374.9,550.4 1440,525 L 1440,700 L 0,700 Z");
                 }
               }</style><style class="darkreader darkreader--sync" media="screen"></style><path d="M 0,700 L 0,525 C 79.3,509.1 208.8,528.1 332,521 C 455.2,513.9 511.6,509.7 635,512 C 758.4,514.3 840.9,546.7 939,536 C 1037.1,525.3 1166.3,540.5 1262,564 C 1309.8,575.7 1374.9,550.4 1440,525 L 1440,700 L 0,700 Z" stroke="none" stroke-width="0" fill="var(--theme-accent)" fill-opacity="1" class="path-3"></path></svg>
-  </div>
-  <div id="ambient-bubbles" class="bubbles-background" aria-hidden="true"></div>
-  <div id="ambient-symbols" class="symbols-background" aria-hidden="true"></div>
+  </div></template>
+  <template id="ambient-template-bubbles"><div id="ambient-bubbles" class="bubbles-background" aria-hidden="true"></div></template>
+  <template id="ambient-template-symbols"><div id="ambient-symbols" class="symbols-background" aria-hidden="true"></div></template>
       <div id="hosts-carousel-viewport" class="hosts-carousel-viewport">
         <div id="hosts-carousel-clip">
           <div id="host-grid">
