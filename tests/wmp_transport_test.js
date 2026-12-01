@@ -70,7 +70,7 @@ const engineStopFunction = engineApi.slice(
   engineApi.indexOf('/* Copy for the session lifetime')
 );
 assert.ok(engineApi.indexOf('ml_avoc_cloud_game_mode_session_begin(game_mode)') <
-  engineApi.indexOf('LiStartConnectionEx') &&
+  engineApi.indexOf('int err = LiStartConnectionEx') &&
   engineStopFunction.indexOf('LiStopConnection();') <
     engineStopFunction.indexOf('ml_avoc_cloud_game_mode_session_end()'),
   'AVOC session state must bracket native connection startup and player teardown');
