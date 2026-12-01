@@ -198,7 +198,7 @@
   global.AmbientCellsVanta = {
     start: defaultInstance.start,
     stop: defaultInstance.stop,
-     
-    createInstance: createInstance, updateThemeColors: defaultInstance.updateThemeColors
+    updateThemeColors: defaultInstance.updateThemeColors,
+    createInstance: createInstance
   };
 })(window);
