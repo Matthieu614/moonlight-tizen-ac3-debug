@@ -10562,9 +10562,9 @@ function setAudioSliderEnabled(selector, enabled) {
 // Keep backend-specific tuning visible only where it applies. Controls that
 // become meaningless with Disabled remain visible but are visibly unavailable.
 function updateFramePacingAvailability(engine) {
-  // Frame pacing is implemented by EMSS only. Keep the setting visible as a
-  // child of the engine selector, but disable it for ESPlusPlayer.
-  var enabled = engine === 'EMSS';
+  // Both streaming engines support frame pacing; the selected engine supplies
+  // its own implementation while sharing this persisted user preference.
+  var enabled = engine === 'EMSS' || engine === 'ESPLUSPLAYER';
   var option = $('#videoFramePacingSubOptions');
   option.toggleClass('is-disabled', !enabled);
 
