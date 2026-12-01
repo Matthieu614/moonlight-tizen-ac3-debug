@@ -88,6 +88,23 @@ assert.strictEqual(first.firstChild, null,
 
 assert.strictEqual(window.AmbientCellsVanta.start(null), false);
 
+// A preview renderer must have isolated state and release only its own GPU
+// resources when the About section is left.
+const mainContainer = createContainer();
+const previewContainer = createContainer();
+assert.strictEqual(window.AmbientCellsVanta.start(mainContainer), true);
+const previewRenderer = window.AmbientCellsVanta.createInstance();
+assert.strictEqual(previewRenderer.start(previewContainer), true);
+assert.strictEqual(calls.created, 3);
+previewRenderer.stop();
+assert.strictEqual(calls.destroyed, 2);
+assert.strictEqual(previewContainer.firstChild, null);
+assert.ok(mainContainer.firstChild,
+  'stopping the About preview must leave the main Cells renderer running');
+window.AmbientCellsVanta.stop();
+assert.strictEqual(calls.destroyed, 3);
+assert.strictEqual(mainContainer.firstChild, null);
+
 assert.match(indexSource, /'cells': 'cells-active'/,
   'Cells must be registered as an ambient preset');
 assert.match(indexSource, /cells:\s*\{\s*activate: activateAmbientCellsBackground,\s*deactivate: deactivateAmbientCellsBackground/,
