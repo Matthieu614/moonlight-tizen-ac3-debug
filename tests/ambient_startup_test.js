@@ -30,7 +30,7 @@ assert.match(discovery[1],
   /startPollingHosts\(\)[\s\S]*?finishInitialHostDiscovery\(\)/,
   'initial host status polling must finish before ambient startup is released');
 
-const cellsVisibility = styles.match(/#main-ui-layer\\[data-ambient-background=\"cells\"\\]\\.cells-active\\.ambient-trails-ready \\.cells-background \\{([\\s\\S]*?)\\n\\}/);
+const cellsVisibility = styles.match(/#main-ui-layer\[data-ambient-background="cells"\]\.cells-active\.ambient-trails-ready \.cells-background \{([\s\S]*?)\n\}/);
 assert.ok(cellsVisibility,
   'Cells must wait for the same ambient startup-ready CSS gate as other backgrounds');
 assert.match(cellsVisibility[1], /opacity:\\s*1;/,
