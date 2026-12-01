@@ -18,6 +18,7 @@
   var buffer = null;
   var frame = 0;
   var tick = 0;
+  var lastRenderTimestamp = 0;
   var active = false;
   var lost = false;
   var width = 1;
@@ -192,8 +193,11 @@
     if (pipe.life > pipe.ttl) initializePipe(pipe);
   }
 
-  function render() {
+  function render(timestamp) {
     if (!active || !gl || lost) return;
+    var now = typeof timestamp === 'number' ? timestamp : performance.now();
+    var elapsed = lastRenderTimestamp > 0 ? Math.max(0, now - lastRenderTimestamp) : (1000 / 60);
+    lastRenderTimestamp = now;
     resize();
     readTheme();
     tick++;
@@ -209,10 +213,11 @@
     gl.uniform2f(resolutionLocation, width, height);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
 
-    // Fade every accumulated pixel a little on every frame. Never clear the
-    // trail buffer on a timer: old pipe marks must disappear continuously,
-    // not vanish together in a visible reset.
-    var fade = [0, 0, 0, 0.0045];
+    // Use elapsed time rather than a fixed per-frame amount, so trails fade
+    // consistently at 30/60/120 Hz and after temporary frame-rate drops.
+    // A 10-second half-life keeps the trails visible without making them permanent.
+    var fadeAlpha = 1 - Math.pow(0.5, elapsed / 10000);
+    var fade = [0, 0, 0, fadeAlpha];
     appendVertex(0, 0, 0, 0, 0, fade);
     appendVertex(8, width * 2, 0, 0, 0, fade);
     appendVertex(16, 0, height * 2, 0, 0, fade);
@@ -226,8 +231,11 @@
     gl.vertexAttribPointer(colorLocation, 4, gl.FLOAT, false, 32, 16);
 
     gl.enable(gl.BLEND);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.colorMask(true, true, true, true);
     gl.uniform1f(renderModeLocation, 0.0);
-    gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
+    // Explicitly decay both stored color and alpha in the retained drawing buffer.
+    gl.blendFuncSeparate(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.uniform1f(renderModeLocation, 1.0);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -239,6 +247,7 @@
     active = false;
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
+    lastRenderTimestamp = 0;
     if (themeObserver) themeObserver.disconnect();
     themeObserver = null;
     if (canvas) canvas.removeEventListener('webglcontextlost', onContextLost, false);
