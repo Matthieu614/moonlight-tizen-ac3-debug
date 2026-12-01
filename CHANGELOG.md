@@ -6,6 +6,7 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 ## v1.3.5
 
 ### Added
+- **Cells ambient background:** Added the Vanta.js Cells WebGL effect with theme-derived, subdued color pairs. It reuses the locally bundled Three.js r134 build and releases its renderer and WebGL context when deactivated.
 - **Ground ambient background:** Added the Vanta.js Waves WebGL effect, with Three.js and Vanta bundled locally so it works without an Internet connection and releases its renderer and WebGL context when deactivated.
 
 ### Changed

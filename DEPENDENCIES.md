@@ -13,7 +13,7 @@ This project vendors the source code of several third-party libraries directly i
 | ENet (inside `moonlight-common-c/enet`) | Tracked as part of the [Moonlight Common C source tree](https://github.com/moonlight-stream/moonlight-common-c) | Bundled source snapshot; no separate root-level submodule or independently verified pin. | Review the ENet submodule reference and compatibility notes when assessing Moonlight Common C updates. Do not replace it with an arbitrary system ENet version. |
 
 | `three.js` | [mrdoob/three.js](https://github.com/mrdoob/three.js) | **r134**, `wasm/static/vendor/three-r134.min.js` | Vendored for the Vanta.js Waves-based Ground ambient background; MIT license included alongside the asset. |
-| `Vanta.js` | [tengbao/vanta](https://github.com/tengbao/vanta) | **0.5.24**, `wasm/static/vendor/vanta-waves-0.5.24.min.js` | Only the Waves effect bundle is included. Requires the vendored Three.js build; no CDN or runtime network access. MIT license included alongside the asset. |
+| `Vanta.js` | [tengbao/vanta](https://github.com/tengbao/vanta) | **0.5.24**, `wasm/static/vendor/vanta-waves-0.5.24.min.js`, `wasm/static/vendor/vanta-cells-0.5.24.min.js` | Waves and Cells effect bundles share the vendored Three.js r134 build; no CDN or runtime network access. MIT license included alongside the assets. |
 
 ## Bundled compatibility headers
 

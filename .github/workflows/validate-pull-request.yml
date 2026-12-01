@@ -21,12 +21,14 @@ jobs:
           set -euo pipefail
           node --check wasm/platform/index.js
           node --check wasm/platform/ambient_ground_vanta.js
+          node --check wasm/platform/ambient_cells_vanta.js
           node --check wasm/platform/ambient_pipelines_webgl.js
           node --check wasm/platform/messages.js
           node --check wasm/static/js/i18n-sync.js
           node wasm/static/js/i18n-sync.js --check
           node tests/gamepad_mask_test.js
           node tests/ambient_ground_test.js
+          node tests/ambient_cells_test.js
           node tests/ambient_pipelines_test.js
           node tests/ambient_webgl_preview_test.js
 

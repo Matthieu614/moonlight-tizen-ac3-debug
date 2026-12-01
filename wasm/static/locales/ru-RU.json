@@ -705,5 +705,6 @@
     "WebGL 2.0 compatible:": "Совместимость с WebGL 2.0:",
     "A stream is already active or starting. Close it before launching another app.": "Трансляция уже активна или запускается. Закройте её, прежде чем запускать другое приложение.",
     "Close the current dialog before launching another app.": "Закройте текущее диалоговое окно, прежде чем запускать другое приложение.",
+    "Cells": "Ячейки",
     "Ground": "Земля"
 }
