@@ -24,7 +24,7 @@ int  ml_engine_start(const char *host, int appId, const char *pin,
 
 /* 1 while a session is active, 0 once it has ended (host drop / error / stop). */
 int  ml_engine_running(void);
-/* 1 only when the Cloud Game Mode ON setter succeeded for the active session. */
+/* -1 while an enabled request is pending; 1 after ON succeeds; 0 otherwise. */
 int  ml_engine_get_cloud_game_mode_status(void);
 
 /* Block until the session ends or ml_engine_stop() is called. */
