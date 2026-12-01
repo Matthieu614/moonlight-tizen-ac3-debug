@@ -150,7 +150,7 @@
   global.AmbientGroundVanta = {
     start: defaultInstance.start,
     stop: defaultInstance.stop,
-     
-    createInstance: createInstance, updateThemeColor: defaultInstance.updateThemeColor
+    updateThemeColor: defaultInstance.updateThemeColor,
+    createInstance: createInstance
   };
 })(window);
