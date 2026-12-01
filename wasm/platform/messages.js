@@ -2650,8 +2650,9 @@ function handleMessage(msg) {
               nativeStatsOverlay.style.visibility = 'visible';
               fadeInUiElement(nativeStatsOverlay, 'inline-block');
             } else {
+              // StatsStateMsg reflects the configured state only; the first real
+              // StatMsg is responsible for starting the initial overlay reveal.
               performanceStatsPendingFirstReveal = true;
-              schedulePerformanceStatsFirstRevealTimeout();
             }
           } else {
             // Invalidate pending initial reveal work without destroying the session layout.
