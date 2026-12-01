@@ -4646,8 +4646,14 @@ function updateAboutWebGLPreview(active) {
   var preview = document.getElementById('systemInfoWebGLPreview');
   if (!preview) return;
 
-  // Preview uses the same lifecycle contract as the main ambient background.
-  deactivateAmbientBackground();
+  // Only the selected renderer can be active here. Stop that renderer rather
+  // than tearing down every ambient implementation, then keep the information
+  // card itself intact when its preview is no longer needed.
+  var lifecycle = AMBIENT_BACKGROUND_LIFECYCLE[ambientBackgroundPreset] ||
+    AMBIENT_BACKGROUND_LIFECYCLE.none;
+  if (lifecycle && typeof lifecycle.deactivate === 'function') {
+    lifecycle.deactivate();
+  }
   while (preview.firstChild) preview.removeChild(preview.firstChild);
   preview.removeAttribute('data-preview-preset');
 
