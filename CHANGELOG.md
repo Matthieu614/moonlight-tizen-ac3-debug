@@ -6,7 +6,7 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 ## v1.3.5
 
 ### Added
-- **Animated ambient backgrounds:** Added new animated ambient backgrounds to the application.
+- **Ground ambient background:** Added the Vanta.js Waves WebGL effect, with Three.js and Vanta bundled locally so it works without an Internet connection and releases its renderer and WebGL context when deactivated.
 
 ### Changed
 - **Moonlight Common C SDP parser const-correctness:** Applied the compatible upstream pointer-qualification fix to the unsigned SDP attribute parser while preserving the fork's stricter line-oriented integer parser.
