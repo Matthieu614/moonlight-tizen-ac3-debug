@@ -2442,7 +2442,7 @@ body[data-color-theme="black-orange"] #background-layer {
     flex-direction: column;
     align-items: stretch;
     color: var(--theme-text-primary);
-    background-color: transparent;
+    background-color: var(--theme-surface);
     width: 100%;
     height: auto;
     min-height: 0;
