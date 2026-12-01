@@ -7,8 +7,8 @@
       "owner": "moonlight-stream",
       "repo": "moonlight-common-c",
       "branch": "master",
-      "baseline_sha": "b4ee1cea3d19e13c0b37c26585e6b1ee174effcb",
-      "baseline_label": "Reviewed upstream through b4ee1ce (2026-11-22); applicable fixes selectively integrated; unsupported codec extensions deferred",
+      "baseline_sha": "ff760406382ab819c1d371e954ac6a3de4f9984a",
+      "baseline_label": "Monitoring baseline advanced to upstream master HEAD ff76040 (2026-11-30); compatible SDP fix ported; WSAENOBUFS/ENet change intentionally deferred",
       "note": "HIGHEST RISK: the vendored tree contains important local Tizen and Dolby Digital/AC-3/E-AC-3 changes, including audio negotiation/streaming and platform adaptations. Never replace or bulk-merge the directory. Review upstream commits and diffs individually, port only compatible fixes, and explicitly preserve/test the local patches."
     },
     {
@@ -49,8 +49,8 @@
       "owner": "RitwickVerma",
       "repo": "TizenAmbilight",
       "branch": "master",
-      "baseline_sha": "ccb646600286a02150aa353db261ca3753a44a9e",
-      "baseline_label": "Monitoring baseline established 2026-11-09; GitHub mirror master HEAD (2026-10-25)",
+      "baseline_sha": "00bd1e33687d60c8c60e6cf04b5532130a2b4a49",
+      "baseline_label": "Monitoring baseline advanced to upstream master HEAD 00bd1e3 (2026-12-01); 0x0 dimension recovery and empty-plane guard ported; remaining upstream changes intentionally deferred",
       "note": "HIGH RISK: our ambilight-service is a Moonlight/AppControl-specific adaptation of this project, not a drop-in copy. The upstream GitLab project (https://gitlab.com/ritwick7/TizenAmbilight) is mirrored to GitHub master. Review upstream changes selectively, especially VideoPlaneCapture.cs, WledOutput.cs, Program.cs and related capture/processing modules. Preserve our AppControl lifecycle, Moonlight integration, Tizen target/packaging, 32-bit constraints and local validation. Never replace the service directory or individual files wholesale; port only verified fixes and update this monitoring baseline only after review."
     }
   ]
