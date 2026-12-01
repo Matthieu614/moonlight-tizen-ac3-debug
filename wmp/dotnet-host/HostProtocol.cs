@@ -1752,6 +1752,7 @@ namespace MoonlightWmpHost
             _activeSessionRemotePort = remotePort;
             int result = -1;
             bool videoReady = false;
+            bool gameModeStatusPublished = false;
             bool startupTimedOut = false;
             DateTime startupDeadline = DateTime.MaxValue;
             int lastAudioCodec = -1;
@@ -1882,7 +1883,8 @@ namespace MoonlightWmpHost
                         lastAudioCodec = audioCodec;
                     }
 
-                    if (!videoReady && _engine.VideoReady() != 0)
+                    int nativeVideoReady = _engine.VideoReady();
+                    if (!videoReady && nativeVideoReady != 0)
                     {
                         if (!NotifySupervisorStartupReady())
                         {
@@ -1912,11 +1914,8 @@ namespace MoonlightWmpHost
                                 ambilightColorSpace.ToString(CultureInfo.InvariantCulture) + "|" +
                                 (ambilightFullRange ? "1" : "0"), null);
                         }
-                        // VideoReady triggered the native Cloud Game Mode setter;
-                        // publish only its confirmed result before the overlay is revealed.
-                        int cloudGameModeStatus = _engine.GetCloudGameModeStatus();
-                        Event(appId, remotePort, "GameModeStatus: " +
-                            (cloudGameModeStatus != 0 ? "1" : "0"), null);
+                        // Reveal video immediately; the deferred AVOC worker reports
+                        // its setter-confirmed state asynchronously below.
                         Event(appId, remotePort, "displayVideo", null);
 
                         statsStop.Reset();
@@ -1927,6 +1926,16 @@ namespace MoonlightWmpHost
                         statsThread.IsBackground = true;
                         statsThread.Name = "WMP-PerformanceStats";
                         statsThread.Start();
+                    }
+                    if (videoReady && !gameModeStatusPublished)
+                    {
+                        int cloudGameModeStatus = _engine.GetCloudGameModeStatus();
+                        if (cloudGameModeStatus >= 0)
+                        {
+                            Event(appId, remotePort, "GameModeStatus: " +
+                                (cloudGameModeStatus != 0 ? "1" : "0"), null);
+                            gameModeStatusPublished = true;
+                        }
                     }
                     if (DateTime.UtcNow >= nextStatsMessage)
                     {
