@@ -6822,10 +6822,12 @@ const AMBIENT_BACKGROUND_PRESETS = {
   'waves': 'waves-active',
   'bubbles': 'bubbles-active',
   'symbols': 'symbols-active',
+  'pipelines': 'pipelines-active',
   'none': null
 };
 var ambientBackgroundPreset = 'waves';
 var ambientBackgroundPreferenceLoaded = false;
+var ambientWebGL2Supported = false;
 var streamTransitionHiding = false;
 var streamTransitionAfterHiddenCallbacks = [];
 var streamTransitionFirstFrameCallback = null;
@@ -9941,6 +9943,10 @@ function stopAmbientSymbolsAnimation() {
 }
 
 function destroyAmbientBackground(preset) {
+  if (preset === 'pipelines') {
+    if (window.AmbientPipelinesWebGL) window.AmbientPipelinesWebGL.stop();
+    return;
+  }
   if (preset === 'waves') {
     if (typeof window.stopAmbientWavesWebGL === 'function') window.stopAmbientWavesWebGL();
     var waveSvg = document.getElementById('ambient-wave-svg');
@@ -10012,6 +10018,8 @@ function updateAmbientBackgroundActivation(activate) {
       startAmbientBubbleAnimation();
     } else if (ambientBackgroundPreset === 'symbols') {
       startAmbientSymbolsAnimation();
+    } else if (ambientBackgroundPreset === 'pipelines') {
+      if (window.AmbientPipelinesWebGL) window.AmbientPipelinesWebGL.start(document.getElementById('ambient-pipelines'));
     }
   } else if (!activate && ambientBackgroundPreferenceLoaded) {
     // Remove the inactive animation subtree entirely. This stops animation
@@ -10025,6 +10033,9 @@ function applyAmbientBackgroundPreset(preset, persist) {
   var previousPreset = ambientBackgroundPreset;
   ambientBackgroundPreset = Object.prototype.hasOwnProperty.call(AMBIENT_BACKGROUND_PRESETS, preset)
     ? preset : 'waves';
+  if (ambientBackgroundPreset === 'pipelines' && !ambientWebGL2Supported) {
+    ambientBackgroundPreset = 'waves';
+  }
   if (previousPreset !== ambientBackgroundPreset) {
     destroyAmbientBackground(previousPreset);
   }
@@ -10035,7 +10046,8 @@ function applyAmbientBackgroundPreset(preset, persist) {
     var selectedLabel = selectedOption ? selectedOption.textContent.trim() : ambientBackgroundPreset;
     var presetLabelKey = ambientBackgroundPreset === 'none' ? 'None' :
       (ambientBackgroundPreset === 'bubbles' ? 'Bubbles' :
-        (ambientBackgroundPreset === 'symbols' ? 'Symbols' : 'Waves'));
+        (ambientBackgroundPreset === 'symbols' ? 'Symbols' :
+          (ambientBackgroundPreset === 'pipelines' ? 'Pipelines' : 'Waves')));
     selector.textContent = window.i18n && typeof window.i18n.t === 'function'
       ? window.i18n.t(presetLabelKey)
       : selectedLabel;
@@ -10059,6 +10071,9 @@ function applyAmbientBackgroundPreset(preset, persist) {
 }
 
 function loadAmbientBackgroundPreference() {
+  ambientWebGL2Supported = probeWebGLContext('webgl2');
+  var pipelinesOption = document.querySelector('.ambientBackgroundMenu .mdl-menu__item[data-value="pipelines"]');
+  if (pipelinesOption) pipelinesOption.style.display = ambientWebGL2Supported ? '' : 'none';
   getData('ambientBackgroundPreset', function(previousValue) {
     var storedValue = previousValue && previousValue.ambientBackgroundPreset;
     ambientBackgroundPreferenceLoaded = true;
