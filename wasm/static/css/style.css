@@ -3143,6 +3143,39 @@ body[data-color-theme="black-orange"] #background-layer {
     transform: translateZ(0);
 }
 
+
+/* WebGL-only Pipelines ambient background. */
+.pipelines-background {
+    display: none;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0;
+    transition: opacity 700ms ease-in-out;
+}
+#main-ui-layer[data-ambient-background="pipelines"].pipelines-active .pipelines-background {
+    display: block;
+}
+#main-ui-layer[data-ambient-background="pipelines"].pipelines-active.ambient-trails-ready .pipelines-background {
+    opacity: 1;
+}
+#main-content.settings-view-active > .pipelines-background,
+#main-ui-layer.ambient-background-hidden .pipelines-background {
+    display: none !important;
+}
+.ambient-pipelines-webgl {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
 /* Minimal idle screensaver, contained in the existing popup layer. */
 #screensaver-overlay {
     position: absolute;
