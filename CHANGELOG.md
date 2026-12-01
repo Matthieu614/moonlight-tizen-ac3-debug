@@ -6,6 +6,7 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 ## v1.3.4
 
 ### Added
+- **Native Samsung Cloud Game Mode support for WMP:** Added integration with the TV's native Cloud Game Mode through the WMP streaming engine. Controlled tests on a real TV confirmed a clear reduction in frame queue depth when enabled, resulting in faster control response.
 
 ### Changed
 - **Default streaming optimizations:** Enabled automatic bitrate optimization and host-side game settings optimization by default for new installations and preferences without a saved value. Existing user choices are preserved, so users who have manually disabled either option keep it disabled.
