@@ -217,7 +217,6 @@ void esplus_set_performance_stats_enabled(int enabled)
     pthread_mutex_unlock(&s_lock);
 }
 static int64_t s_corr_us;
-static volatile int32_t s_corr_ms;
 static uint64_t s_tick_prev_ms;
 static volatile uint32_t s_tick_seq;
 
@@ -288,8 +287,7 @@ static volatile int32_t s_lead0;
 
 static void nudge_reset(void)
 {
-    s_corr_us = 0;
-    s_corr_ms = 0;
+    __atomic_store_n(&s_corr_us, 0, __ATOMIC_RELAXED);
     s_base_n = 0;
     s_base_min = 0;
     s_lead0 = 0;
@@ -297,7 +295,7 @@ static void nudge_reset(void)
 
 static void nudge(int32_t lead, uint64_t now_ms)
 {
-    int64_t err, step, cap;
+    int64_t err, step, cap, correction_us;
     int target = esplus_cfg.target_depth_ms;
 
     if (esplus_lat_mode() != ESPLUS_LAT_NUDGE) return;
@@ -312,21 +310,25 @@ static void nudge(int32_t lead, uint64_t now_ms)
     err = (int64_t)lead - target;
     step = (int64_t)esplus_cfg.nudge_max_ms_per_s *
            (int64_t)(now_ms - s_tick_prev_ms);
+    correction_us = __atomic_load_n(&s_corr_us, __ATOMIC_RELAXED);
     if (err > NUDGE_HYST_MS)
-        s_corr_us += err * 1000 < step ? err * 1000 : step;
+        correction_us += err * 1000 < step ? err * 1000 : step;
     else if (err < -NUDGE_HYST_MS)
-        s_corr_us -= -err * 1000 < step * NUDGE_BACKOFF
+        correction_us -= -err * 1000 < step * NUDGE_BACKOFF
             ? -err * 1000 : step * NUDGE_BACKOFF;
 
     cap = ((int64_t)s_lead0 - target) * 1000;
     if (cap < 0) cap = 0;
-    if (s_corr_us > cap) s_corr_us = cap;
-    if (s_corr_us > 1000000) s_corr_us = 1000000;
-    if (s_corr_us < -1000000) s_corr_us = -1000000;
-    s_corr_ms = (int32_t)((s_corr_us + (s_corr_us < 0 ? -500 : 500)) / 1000);
+    if (correction_us > cap) correction_us = cap;
+    if (correction_us > 1000000) correction_us = 1000000;
+    if (correction_us < -1000000) correction_us = -1000000;
+    __atomic_store_n(&s_corr_us, correction_us, __ATOMIC_RELAXED);
 }
 
-int32_t esplus_correction_ms(void) { return s_corr_ms; }
+int64_t esplus_correction_us(void)
+{
+    return __atomic_load_n(&s_corr_us, __ATOMIC_RELAXED);
+}
 uint32_t esplus_sample_seq(void) { return s_tick_seq; }
 int esplus_take_need_idr(void)
 {
