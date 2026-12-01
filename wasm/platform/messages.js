@@ -581,7 +581,9 @@ function schedulePerformanceStatsFirstRevealTimeout() {
     // or platform network information must not suppress the diagnostics panel.
     performanceStatsFirstRevealForced = true;
     performanceStatsSnapshotComplete = true;
-    performanceStatsGameModeStatusReady = true;
+    if (window._activeStreamingEngine === 'EMSS') {
+      performanceStatsGameModeStatusReady = true;
+    }
     performanceStatsSlowOpusStatusReady = true;
     performanceStatsNetworkStatusReady = true;
     if (!performanceStatsPendingSnapshot) performanceStatsPendingSnapshot = {};
