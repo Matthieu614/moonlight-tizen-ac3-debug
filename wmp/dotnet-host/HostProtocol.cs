@@ -1166,7 +1166,6 @@ namespace MoonlightWmpHost
                             if (_engine != null) _engine.SetPerformanceStatsEnabled(1);
 
                             Event(appId, remotePort, "StatsStateMsg: 1", null);
-                            Event(appId, remotePort, "StatMsg: ", null);
                         }
                     }
                 }
@@ -1494,11 +1493,11 @@ namespace MoonlightWmpHost
 
                 _workerActive = true;
                 _stopRequested = false;
-                _statsEnabled = request.PerformanceStats != 0;
-                _statsSnapshotPending = _statsEnabled;
+                _statsEnabled = false;
+                _statsSnapshotPending = false;
                 ConnectionStatusMessages.Clear();
                 _connectionStatusDispatchScheduled = false;
-                Event(appId, remotePort, "StatsStateMsg: " + (_statsEnabled ? "1" : "0"), null);
+                Event(appId, remotePort, "StatsStateMsg: " + (request.PerformanceStats != 0 ? "1" : "0"), null);
                 _stageAppId = appId;
                 _stageRemotePort = remotePort;
                 StageMessages.Clear();
@@ -1777,7 +1776,7 @@ namespace MoonlightWmpHost
                 Environment.SetEnvironmentVariable("MLENGINE_DIAGNOSTICS",
                     request.DebugMode != 0 ? "1" : "0");
                 _engine.SetDolbyPassthrough(request.AudioEnabled != 0 && request.OpticalOutputEnabled != 0 ? 1 : 0);
-                _engine.SetPerformanceStatsEnabled(request.PerformanceStats != 0 ? 1 : 0);
+                _engine.SetPerformanceStatsEnabled(0);
                 _engine.SetConnectionWarningsEnabled(request.DisableWarnings == 0 ? 1 : 0);
                 startupDeadline = DateTime.UtcNow.AddSeconds(StartupTimeoutSeconds);
                 if (!NotifySupervisorStartupWatchdog(StartupTimeoutSeconds))

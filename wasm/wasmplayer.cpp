@@ -1950,7 +1950,6 @@ void MoonlightInstance::TogglePerformanceStats() {
     }
 
     m_PerformanceStatsChanged.notify_all();
-    PostToJs("StatMsg: ");
     return;
   }
 

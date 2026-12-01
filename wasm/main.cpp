@@ -644,33 +644,14 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
     std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
     std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
     m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
-    m_PerformanceStatsEnabled.store(performanceStats, std::memory_order_relaxed);
+    m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
     m_PerformanceStatsSnapshotPending = false;
   }
-  // Open the callback admission gate only when the initial overlay preference
-  // requests collection. This also covers automatic display at stream startup.
-  if (performanceStats)
-    m_PerformanceStatsCallbackState.store(0x80000000u, std::memory_order_release);
-  // Preserve the initial overlay request until ControlStream is initialized.
-  LiSetPerformanceStatsEnabled(performanceStats);
+  // The saved preference is only a request for JavaScript to consider after
+  // the startup transition disappears. No EMSS sampling or callbacks start here.
+  m_PerformanceStatsCallbackState.store(0, std::memory_order_release);
+  LiSetPerformanceStatsEnabled(false);
   PostToJs(std::string("StatsStateMsg: ") + (performanceStats ? "1" : "0"));
-  if (performanceStats && !StartPerformanceStatsThread()) {
-    {
-      std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
-      std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
-      m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
-      m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
-    }
-    DisableAndDrainPerformanceStatsCallbacks();
-    LiSetPerformanceStatsEnabled(false);
-    PostToJs("StatsStateMsg: 0");
-    PostToJs("Performance statistics worker could not be started");
-    PostToJs("NoStatMsg: ");
-  } else if (performanceStats) {
-    // Match the WMP startup path: tell the frontend that the preference has
-    // requested the overlay before the first measurement window is available.
-    PostToJs("StatMsg: ");
-  }
 
   // Initialize the rendering surface before starting the connection
   if (InitializeRenderingSurface(m_StreamConfig.width, m_StreamConfig.height)) {

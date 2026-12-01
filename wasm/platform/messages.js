@@ -192,18 +192,8 @@ const SyncFunctions = {
   'cancelRequest': (...args) => Module.cancelRequest(...args),
   // no parameters
   'toggleStats': (...args) => {
-    if (window._activeStreamingEngine === 'ESPLUSPLAYER') {
-      if (window.ESPlusPlayerTransport && typeof window.ESPlusPlayerTransport.toggleStats === 'function') {
-        // HostProtocol publishes the authoritative StatsStateMsg before its
-        // response. Do not synthesize a second state event from the Promise:
-        // a delayed response can otherwise replay an obsolete visibility state.
-        window.ESPlusPlayerTransport.toggleStats().catch(function(error) {
-          console.warn('[messages.js, toggleStats] ESPlusPlayer statistics toggle failed:', error);
-        });
-      }
-      return {type: 'resolve', ret: null};
-    }
-    return Module.toggleStats(...args);
+    togglePerformanceStatsOverlay();
+    return {type: 'resolve', ret: null};
   },
 };
 
@@ -370,6 +360,8 @@ var performanceStatsPendingFirstReveal = false;
 var performanceStatsInitialSnapshotReady = false;
 var performanceStatsSnapshotComplete = false;
 var performanceStatsEnabled = null;
+var performanceStatsInitialPreference = null;
+var performanceStatsCollectionRequested = false;
 var performanceStatsPendingSnapshot = null;
 var performanceStatsSessionInfoText = null;
 var performanceStatsFirstRevealAt = 0;
@@ -507,27 +499,11 @@ function revealPerformanceStatsOverlayWhenReady() {
     return;
   }
 
-  // Preserve the original reveal delay unless the two-second readiness deadline expires.
-  if (!performanceStatsFirstRevealForced && performanceStatsFirstRevealAt === 0) {
-    performanceStatsFirstRevealAt = Date.now();
-  }
-
   var overlay = document.getElementById('performance-stats');
   if (!overlay) return;
 
   var text = overlay.querySelector('.performance-stats-text');
   if (!performanceStatsFirstRevealForced && (!text || !text.textContent.trim())) return;
-
-  var elapsed = Date.now() - performanceStatsFirstRevealAt;
-  if (!performanceStatsFirstRevealForced && elapsed < 1000) {
-    if (performanceStatsRevealTimer === null) {
-      performanceStatsRevealTimer = window.setTimeout(function() {
-        performanceStatsRevealTimer = null;
-        revealPerformanceStatsOverlayWhenReady();
-      }, 1000 - elapsed);
-    }
-    return;
-  }
 
   performanceStatsPendingFirstReveal = false;
   performanceStatsFirstRevealAt = 0;
@@ -541,31 +517,80 @@ function revealPerformanceStatsOverlayWhenReady() {
   fadeInUiElement(overlay, 'inline-block');
 }
 
-// Called by index.js only after hideStreamTransitionBackground has completed
-// its fade-out and released the transition layer.
+// JavaScript owns both overlay request points: the completed startup transition
+// and the explicit menu/keyboard toggle. Backend messages only carry data.
+function setPerformanceStatsCollectionEnabled(enabled) {
+  if (window._activeStreamingEngine === 'ESPLUSPLAYER') {
+    if (window.ESPlusPlayerTransport && typeof window.ESPlusPlayerTransport.toggleStats === 'function') {
+      window.ESPlusPlayerTransport.toggleStats().catch(function(error) {
+        console.warn('[messages.js] Could not change WMP statistics collection:', error);
+      });
+    }
+  } else if (typeof Module !== 'undefined' && typeof Module.toggleStats === 'function') {
+    Module.toggleStats();
+  }
+}
+
+function requestPerformanceStatsOverlay() {
+  if (performanceStatsStreamTerminated || performanceStatsCollectionRequested) return;
+  performanceStatsCollectionRequested = true;
+  performanceStatsEnabled = true;
+  performanceStatsPendingFirstReveal = true;
+  performanceStatsFirstRevealCompleted = false;
+  performanceStatsInitialSnapshotReady = false;
+  performanceStatsSnapshotComplete = false;
+  performanceStatsPendingSnapshot = null;
+  performanceStatsFirstRevealForced = false;
+  performanceStatsFirstRevealRequestReady = true;
+
+  var overlay = document.getElementById('performance-stats');
+  if (overlay) {
+    overlay.style.display = 'inline-block';
+    overlay.style.opacity = '0';
+    overlay.style.visibility = 'hidden';
+    overlay.style.background = getPerformanceStatsOverlayBackground();
+  }
+
+  schedulePerformanceStatsFirstRevealTimeout();
+  setPerformanceStatsCollectionEnabled(true);
+}
+
+function hidePerformanceStatsOverlay() {
+  if (!performanceStatsCollectionRequested) return;
+  performanceStatsCollectionRequested = false;
+  performanceStatsEnabled = false;
+  performanceStatsPendingFirstReveal = false;
+  performanceStatsFirstRevealCompleted = false;
+  performanceStatsInitialSnapshotReady = false;
+  performanceStatsSnapshotComplete = false;
+  performanceStatsPendingSnapshot = null;
+  cancelPendingPerformanceStatsFirstReveal();
+
+  var overlay = document.getElementById('performance-stats');
+  performanceStatsOverlayVisible = false;
+  if (overlay) {
+    fadeOutUiElement(overlay, function() {
+      if (!performanceStatsOverlayVisible) overlay.style.background = 'transparent';
+    });
+  }
+  setPerformanceStatsCollectionEnabled(false);
+}
+
+function togglePerformanceStatsOverlay() {
+  if (performanceStatsCollectionRequested) hidePerformanceStatsOverlay();
+  else requestPerformanceStatsOverlay();
+}
+
+// Called only after the startup transition has completely disappeared.
 function onPerformanceStatsStreamTransitionHidden() {
-  revealPerformanceStatsOverlayWhenReady();
+  if (performanceStatsInitialPreference === true) requestPerformanceStatsOverlay();
 }
 
 function schedulePerformanceStatsFirstRevealTimeout() {
   if (performanceStatsFirstRevealTimeout !== null || performanceStatsFirstRevealCompleted ||
       performanceStatsStreamTerminated) return;
 
-  // Give stream startup and deferred platform setup a short head start before
-  // requesting the first diagnostics overlay presentation.
-  if (!performanceStatsFirstRevealRequestReady) {
-    if (performanceStatsFirstRevealRequestTimer === null) {
-      performanceStatsFirstRevealRequestTimer = window.setTimeout(function() {
-        performanceStatsFirstRevealRequestTimer = null;
-        performanceStatsFirstRevealRequestReady = true;
-        schedulePerformanceStatsFirstRevealTimeout();
-        if (performanceStatsSnapshotComplete && performanceStatsPendingFirstReveal) {
-          handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
-        }
-      }, 1500);
-    }
-    return;
-  }
+  if (!performanceStatsFirstRevealRequestReady) return;
 
   // Resolve session indicators in parallel with the first statistics window.
   // Game Mode is determined by the request captured at stream startup; do not
@@ -1148,13 +1173,10 @@ function handlePerformanceStatsSnapshotComplete(message, forceReveal) {
 
   var snapshot = performanceStatsPendingSnapshot;
   if (!snapshot && forceReveal) snapshot = {};
-  // A graph-only packet can contain zeroes while the first measurement window
-  // is still being assembled. Do not treat it as a complete initial snapshot:
-  // wait for both the textual statistics and the graph sample, unless the
-  // explicit three-second fallback has expired.
-  if (!snapshot ||
-      (!forceReveal && (!snapshot.statsText || !snapshot.graphSample ||
-        performanceStatsSessionInfoText === null))) return;
+  // The first real snapshot is the StatMsg payload plus its completion marker.
+  // Graph samples are useful but are not a prerequisite for showing the panel.
+  if (!snapshot || (!forceReveal &&
+      (!snapshot.statsText || performanceStatsSessionInfoText === null))) return;
 
   // Freeze the current Slow Opus value on the first presentation attempt.
   // Some hosts never send this optional status; its current value is definitive
@@ -1163,9 +1185,6 @@ function handlePerformanceStatsSnapshotComplete(message, forceReveal) {
 
   // The initial indicator values are resolved when the first reveal is
   // scheduled, independently of the arrival order of statistics messages.
-  // Keep the network lookup as part of the readiness barrier until it returns.
-  if (!forceReveal && !performanceStatsNetworkStatusReady) return;
-
   performanceStatsPendingSnapshot = null;
 
   try {
@@ -1588,7 +1607,9 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
 function beginPerformanceStatsStream() {
   performanceStatsStreamTerminated = false;
   resetPerformanceStatsPills();
-  performanceStatsEnabled = null;
+  performanceStatsEnabled = false;
+  performanceStatsInitialPreference = null;
+  performanceStatsCollectionRequested = false;
   window._slowOpusDecoderActive = false;
   window._confirmedGameMode = false;
   performanceStatsPresentationInitialized = false;
@@ -2627,57 +2648,15 @@ function handleMessage(msg) {
     fadeInUiElement('connection-warnings', 'inline-block');
   } else if (msg.indexOf('StatsStateMsg: ') === 0) {
     var nextStatsEnabled = msg.replace('StatsStateMsg: ', '').trim() === '1';
-    if (window._activeStreamingEngine !== 'ESPLUSPLAYER') {
-      // EMSS also publishes the authoritative state before its visibility event.
-      // This rejects callbacks that were already queued when the overlay was hidden.
-      performanceStatsEnabled = nextStatsEnabled;
-    } else {
-      if (performanceStatsEnabled !== nextStatsEnabled) {
-        performanceStatsEnabled = nextStatsEnabled;
-
-        var nativeStatsOverlay = document.getElementById('performance-stats');
-        if (nativeStatsOverlay) {
-          if (nextStatsEnabled) {
-            // Start each native reveal from a clean, hidden state. The overlay
-            // becomes visible only after the service sends a complete snapshot.
-            nativeStatsOverlay.style.display = 'inline-block';
-            performanceStatsOverlayVisible = false;
-            nativeStatsOverlay.style.opacity = '0';
-            nativeStatsOverlay.style.visibility = 'hidden';
-            nativeStatsOverlay.style.background = getPerformanceStatsOverlayBackground();
-            if (performanceStatsFirstRevealCompleted) {
-              performanceStatsOverlayVisible = true;
-              nativeStatsOverlay.style.visibility = 'visible';
-              fadeInUiElement(nativeStatsOverlay, 'inline-block');
-            } else {
-              // StatsStateMsg reflects the configured state only; the first real
-              // StatMsg is responsible for starting the initial overlay reveal.
-              performanceStatsPendingFirstReveal = true;
-            }
-          } else {
-            // Invalidate pending initial reveal work without destroying the session layout.
-            performanceStatsOverlayVisible = false;
-            cancelPendingPerformanceStatsFirstReveal();
-            fadeOutUiElement(nativeStatsOverlay, function() {
-              if (performanceStatsEnabled !== false) return;
-              nativeStatsOverlay.style.background = 'transparent';
-            });
-          }
-        }
-      }
+    // The first state event communicates the saved startup preference. Later
+    // events merely acknowledge JavaScript's explicit backend start/stop request.
+    if (performanceStatsInitialPreference === null &&
+        window._streamTransitionHiddenForSession !== true &&
+        !performanceStatsCollectionRequested) {
+      performanceStatsInitialPreference = nextStatsEnabled;
     }
   } else if (msg.indexOf('NoStatMsg: ') === 0) {
-    // Common C uses this event directly. For ESPlusPlayer, StatsStateMsg above
-    // already performed the complete transition and this event is redundant.
-    performanceStatsEnabled = false;
-    if (window._activeStreamingEngine !== 'ESPLUSPLAYER') {
-      performanceStatsOverlayVisible = false;
-      cancelPendingPerformanceStatsFirstReveal();
-      fadeOutUiElement('performance-stats', function() {
-        if (performanceStatsOverlayVisible) return;
-        $('#performance-stats').css('background', 'transparent');
-      });
-    }
+    // Backend stop acknowledgement only; JavaScript already hid the overlay.
   } else if (msg.indexOf('GameModeStatus: ') === 0) {
     if (performanceStatsGameModeStatusReady) return;
     window._confirmedGameMode = msg.replace('GameModeStatus: ', '').trim() === '1';
@@ -2735,78 +2714,34 @@ function handleMessage(msg) {
       handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
     }
   } else if (msg.indexOf('StatMsg: ') === 0) {
-    if (performanceStatsStreamTerminated || performanceStatsEnabled === false) return;
-
-    var statsOverlay = document.getElementById('performance-stats');
-    if (!statsOverlay) return;
-    var overlayWasVisible = isPerformanceStatsOverlayVisible();
+    if (performanceStatsStreamTerminated || !performanceStatsCollectionRequested) return;
     var sourceStatsText = msg.replace('StatMsg: ', '');
-
-    if (!overlayWasVisible && performanceStatsFirstRevealCompleted) {
-      performanceStatsOverlayVisible = true;
-      statsOverlay.style.display = 'inline-block';
-      statsOverlay.style.visibility = 'visible';
-      statsOverlay.style.background = getPerformanceStatsOverlayBackground();
-      fadeInUiElement(statsOverlay, 'inline-block');
-    }
-
-    if (!overlayWasVisible && !performanceStatsFirstRevealCompleted) {
-      statsOverlay.style.display = 'inline-block';
-      statsOverlay.style.opacity = '0';
-      statsOverlay.style.visibility = 'hidden';
-      performanceStatsPendingFirstReveal = true;
-      schedulePerformanceStatsFirstRevealTimeout();
-      if (sourceStatsText) {
-        if (!performanceStatsPendingSnapshot) performanceStatsPendingSnapshot = {};
-        performanceStatsPendingSnapshot.statsText = sourceStatsText;
-      }
-      // The timeout is the only path allowed to reveal without a complete
-      // first snapshot; normal presentation waits for its completion marker.
-    } else if (!overlayWasVisible && performanceStatsPresentationInitialized && sourceStatsText) {
-      var hiddenElements = ensurePerformanceStatsOverlayElements();
-      if (hiddenElements) {
-        var hiddenCombinedStatsText = [performanceStatsSessionInfoText || '', sourceStatsText]
-          .filter(function(part) { return part !== ''; }).join('\n');
-        renderPerformanceStatsText(hiddenElements.text,
-          translateBackendMessage(hiddenCombinedStatsText), hiddenCombinedStatsText);
-      }
-    }
-    var statsBackground = getPerformanceStatsOverlayBackground();
-    if (statsOverlay.style.background !== statsBackground) statsOverlay.style.background = statsBackground;
-
-    if (overlayWasVisible) {
-      var statsElements = ensurePerformanceStatsOverlayElements();
-      if (statsElements) {
-        try {
-          // Immutable session metadata is cached once; only dynamic values
-          // arrive in subsequent StatMsg payloads.
-          var combinedStatsText = [performanceStatsSessionInfoText || '', sourceStatsText]
-            .filter(function(part) { return part !== ''; }).join('\n');
-          // StatMsg updates the textual counters only. GraphMsg owns graph
-          // samples and redraws, so repainting all canvases here duplicates
-          // the work once per statistics interval without adding new data.
-          renderPerformanceStatsText(statsElements.text, translateBackendMessage(combinedStatsText), combinedStatsText);
-        } catch (error) {
-          console.warn('[messages.js] Unable to render performance statistics:', error);
-        }
-      }
-    } else if (sourceStatsText && !performanceStatsFirstRevealCompleted) {
+    if (!sourceStatsText) return;
+    if (performanceStatsPendingFirstReveal) {
       if (!performanceStatsPendingSnapshot) performanceStatsPendingSnapshot = {};
       performanceStatsPendingSnapshot.statsText = sourceStatsText;
       if (performanceStatsSnapshotComplete) {
         handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
       }
+    } else if (performanceStatsOverlayVisible) {
+      var statsElements = ensurePerformanceStatsOverlayElements();
+      if (statsElements) {
+        var combinedStatsText = [performanceStatsSessionInfoText || '', sourceStatsText]
+          .filter(function(part) { return part !== ''; }).join('\n');
+        renderPerformanceStatsText(statsElements.text,
+          translateBackendMessage(combinedStatsText), combinedStatsText);
+      }
     }
   } else if (msg.indexOf('HostLatencyMsg: ') === 0) {
-    if (!performanceStatsStreamTerminated && performanceStatsEnabled !== false) {
+    if (!performanceStatsStreamTerminated && performanceStatsCollectionRequested) {
       handlePerformanceStatsHostLatencyMessage(msg);
     }
   } else if (msg.indexOf('GraphMsg: ') === 0) {
-    if (!performanceStatsStreamTerminated && performanceStatsEnabled !== false) {
+    if (!performanceStatsStreamTerminated && performanceStatsCollectionRequested) {
       handlePerformanceStatsGraphMessage(msg);
     }
   } else if (msg.indexOf('StatsSnapshotMsg: ') === 0) {
-    if (!performanceStatsStreamTerminated && performanceStatsEnabled !== false) {
+    if (!performanceStatsStreamTerminated && performanceStatsCollectionRequested) {
       handlePerformanceStatsSnapshotComplete(msg);
     }
   } else if (msg.indexOf('controllerRumble: ') === 0) {
@@ -2828,6 +2763,9 @@ function handleMessage(msg) {
     } else {
       console.warn('%c[messages.js, handleMessage]', 'color: gray;', 'Warning: Gamepad ' + gamepadIdx + ' does not support the rumble feature!');
     }
+  } else if (msg === 'toggleStatsRequest') {
+    // Native keyboard shortcut is routed back through the same JavaScript owner.
+    togglePerformanceStatsOverlay();
   } else if (msg.indexOf('openStreamMenu') === 0) {
     // The native gamepad handler requests the existing UI menu; JS only presents it.
     if (typeof openStreamMenuFromGamepad === 'function') openStreamMenuFromGamepad();

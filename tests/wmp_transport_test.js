@@ -175,13 +175,6 @@ const remotePort = {
         {key: 'status', value: nativeResponse.status},
         {key: 'payload', value: JSON.stringify(nativeResponse.payload)}
       ]);
-      if (request.command === 'toggle_stats') {
-        messageListener([
-          {key: 'protocol', value: request.protocol},
-          {key: 'type', value: 'event'},
-          {key: 'event', value: 'StatMsg: '}
-        ]);
-      }
     });
   }
 };
@@ -581,11 +574,8 @@ vm.runInNewContext(source, {
     'Debug builds must print each native engine log line separately');
   const statsToggle = await window.ESPlusPlayerTransport.toggleStats();
   assert.strictEqual(statsToggle.payload.enabled, true);
-  assert.ok(handledEvents.includes('StatMsg: '),
-    'the statistics toggle event must reach the WebApp overlay handler');
-  // toggleStats() legitimately emits an initial empty StatMsg. Keep that
-  // assertion separate so the following sample-forwarding test measures only
-  // the four events injected below.
+  assert.ok(!handledEvents.includes('StatMsg: '),
+    'enabling statistics must not emit an empty StatMsg before the first real sample');
   handledEvents.length = 0;
   // GameModeStatus is a one-shot per-session state value, not a
   // high-frequency performance sample. It is expected to retain normal

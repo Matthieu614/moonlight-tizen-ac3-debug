@@ -139,8 +139,8 @@ EM_BOOL MoonlightInstance::HandleKeyDown(const EmscriptenKeyboardEvent &event) {
       stopStream();
       return EM_TRUE;
     } else if (keyCode == 0x53) { // S key
-      // Toggle performance stats overlay
-      toggleStats();
+      // Route the shortcut through JavaScript, the sole owner of overlay requests.
+      PostToJs("toggleStatsRequest");
       return EM_TRUE;
     } else {
       // Wait until these keys come up to unlock the mouse
