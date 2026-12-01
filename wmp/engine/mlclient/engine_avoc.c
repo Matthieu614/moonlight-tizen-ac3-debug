@@ -40,7 +40,8 @@ static _Atomic uint32_t s_cgm_gen = 0;
 static int s_cgm_enabled_cfg;
 static int s_cgm_triggered;
 static int s_cgm_done = 1;
-static int s_cgm_active;
+static int s_cgm_active;       /* ON accepted for the current session. */
+static int s_cgm_needs_off;    /* A confirmed ON still requires a successful OFF. */
 static uint64_t s_video_ready_t0_ms;
 
 typedef struct {
@@ -262,13 +263,19 @@ static void *cgm_enable_worker(void *arg)
             s_cgm_active = 1;
         s_cgm_done = 1;
     } else if (rc == 0) {
+        s_cgm_needs_off = 1;
         need_rollback = 1;
     }
     pthread_mutex_unlock(&s_cgm_mu);
 
     if (need_rollback) {
         MLT("AVOC Cloud Game Mode: stale generation=%u; rolling back activation", my_gen);
-        (void)avoc_set_cloud_game_mode_locked(0, CGM_SET_MAX_RETRIES);
+        int rollback_rc = avoc_set_cloud_game_mode_locked(0, CGM_SET_MAX_RETRIES);
+        if (rollback_rc == 0) {
+            pthread_mutex_lock(&s_cgm_mu);
+            s_cgm_needs_off = 0;
+            pthread_mutex_unlock(&s_cgm_mu);
+        }
     }
     pthread_mutex_unlock(&s_lock);
 
@@ -296,6 +303,7 @@ void ml_avoc_cloud_game_mode_session_begin(int enable)
     s_cgm_enabled_cfg = 0;
     s_cgm_triggered = 0;
     s_cgm_done = 0;
+    s_cgm_active = 0;
     s_video_ready_t0_ms = 0;
     pthread_mutex_unlock(&s_cgm_mu);
 
@@ -303,14 +311,14 @@ void ml_avoc_cloud_game_mode_session_begin(int enable)
     pthread_mutex_lock(&s_lock);
     pthread_mutex_lock(&s_cgm_mu);
     int current = atomic_load_explicit(&s_cgm_gen, memory_order_acquire) == session_gen;
-    int was_active = current && s_cgm_active;
+    int was_active = current && s_cgm_needs_off;
     pthread_mutex_unlock(&s_cgm_mu);
 
     if (was_active) {
         int rc = avoc_set_cloud_game_mode_locked(0, CGM_SET_MAX_RETRIES);
         if (rc == 0) {
             pthread_mutex_lock(&s_cgm_mu);
-            s_cgm_active = 0;
+            s_cgm_needs_off = 0;
             pthread_mutex_unlock(&s_cgm_mu);
         }
     }
@@ -381,20 +389,21 @@ void ml_avoc_cloud_game_mode_session_end(void)
     s_cgm_enabled_cfg = 0;
     s_cgm_triggered = 0;
     s_cgm_done = 1;
+    s_cgm_active = 0;
     s_video_ready_t0_ms = 0;
     pthread_mutex_unlock(&s_cgm_mu);
 
     pthread_mutex_lock(&s_lock);
     pthread_mutex_lock(&s_cgm_mu);
     if (atomic_load_explicit(&s_cgm_gen, memory_order_acquire) == session_gen)
-        should_deactivate = s_cgm_active;
+        should_deactivate = s_cgm_needs_off;
     pthread_mutex_unlock(&s_cgm_mu);
 
     if (should_deactivate) {
         off_rc = avoc_set_cloud_game_mode_locked(0, CGM_SET_MAX_RETRIES);
         if (off_rc == 0) {
             pthread_mutex_lock(&s_cgm_mu);
-            s_cgm_active = 0;
+            s_cgm_needs_off = 0;
             pthread_mutex_unlock(&s_cgm_mu);
         }
     }
