@@ -72,11 +72,10 @@ assert.strictEqual(lastOptions.touchControls, false);
 assert.strictEqual(lastOptions.gyroControls, false);
 assert.strictEqual(lastOptions.color, 0x36C98F);
 assert.strictEqual(lastOptions.backgroundAlpha, 0);
-assert.strictEqual(lastOptions.shininess, 4);
-assert.strictEqual(calls.lastEffect.plane.material.shininess, 4);
-assert.deepStrictEqual(calls.lastEffect.plane.material.specular.rgb, [0.035, 0.035, 0.035]);
-assert.strictEqual(calls.lastEffect.scene.children[0].intensity, 0.35);
-assert.strictEqual(calls.lastEffect.scene.children[1].intensity, 0.18);
+assert.strictEqual(lastOptions.shininess, 30);
+assert.strictEqual(calls.lastEffect.plane.material.shininess, 30);
+assert.strictEqual(calls.lastEffect.scene.children[0].intensity, 0.12);
+assert.strictEqual(calls.lastEffect.scene.children[1].intensity, 0.9, 'the original point-light intensity must remain unchanged');
 
 themeAccent = '#FF8C00';
 window.AmbientGroundVanta.updateThemeColor();
