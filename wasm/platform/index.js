@@ -9425,6 +9425,7 @@ function applyColorTheme(theme) {
   activeColorTheme = normalizeColorTheme(theme);
   focusedColorTheme = activeColorTheme;
   document.body.setAttribute('data-color-theme', activeColorTheme);
+  if (window.AmbientGroundVanta) window.AmbientGroundVanta.updateThemeColor();
   syncColorThemeCards();
 }
 
@@ -10163,7 +10164,7 @@ function loadAmbientBackgroundPreference() {
 
 function saveAmbientBackgroundPreset() {
   var chosenPreset = $(this).data('value');
-  if (!chosenPreset) return;
+  if (!chosenPreset || (chosenPreset === 'ground' && !ambientWebGL2Supported)) return;
   applyAmbientBackgroundPreset(chosenPreset, true);
 }
 
