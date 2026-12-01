@@ -514,15 +514,40 @@ function revealPerformanceStatsOverlayWhenReady() {
 
 // JavaScript owns both overlay request points: the completed startup transition
 // and the explicit menu/keyboard toggle. Backend messages only carry data.
+function abortPerformanceStatsOverlayRequest() {
+  if (!performanceStatsCollectionRequested) return;
+  performanceStatsCollectionRequested = false;
+  performanceStatsEnabled = false;
+  performanceStatsPendingFirstReveal = false;
+  performanceStatsFirstRevealCompleted = false;
+  performanceStatsInitialSnapshotReady = false;
+  performanceStatsSnapshotComplete = false;
+  performanceStatsPendingSnapshot = null;
+  cancelPendingPerformanceStatsFirstReveal();
+  var overlay = document.getElementById('performance-stats');
+  performanceStatsOverlayVisible = false;
+  if (overlay) {
+    overlay.style.display = 'none';
+    overlay.style.opacity = '0';
+    overlay.style.visibility = 'hidden';
+    overlay.style.background = 'transparent';
+  }
+}
+
 function setPerformanceStatsCollectionEnabled(enabled) {
   if (window._activeStreamingEngine === 'ESPLUSPLAYER') {
     if (window.ESPlusPlayerTransport && typeof window.ESPlusPlayerTransport.toggleStats === 'function') {
       window.ESPlusPlayerTransport.toggleStats().catch(function(error) {
         console.warn('[messages.js] Could not change WMP statistics collection:', error);
+        if (enabled) abortPerformanceStatsOverlayRequest();
       });
+    } else if (enabled) {
+      abortPerformanceStatsOverlayRequest();
     }
   } else if (typeof Module !== 'undefined' && typeof Module.toggleStats === 'function') {
     Module.toggleStats();
+  } else if (enabled) {
+    abortPerformanceStatsOverlayRequest();
   }
 }
 
@@ -2644,7 +2669,10 @@ function handleMessage(msg) {
     var nextStatsEnabled = msg.replace('StatsStateMsg: ', '').trim() === '1';
     // The first state event communicates the saved startup preference. Later
     // events merely acknowledge JavaScript's explicit backend start/stop request.
-    if (performanceStatsInitialPreference === null &&
+    if (performanceStatsCollectionRequested && !nextStatsEnabled) {
+      // A failed backend enable must not leave a blank panel request pending.
+      abortPerformanceStatsOverlayRequest();
+    } else if (performanceStatsInitialPreference === null &&
         window._streamTransitionHiddenForSession !== true &&
         !performanceStatsCollectionRequested) {
       performanceStatsInitialPreference = nextStatsEnabled;
