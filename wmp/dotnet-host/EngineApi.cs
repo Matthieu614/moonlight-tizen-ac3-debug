@@ -165,6 +165,9 @@ namespace MoonlightWmpHost
         internal delegate void SetDolbyPassthroughFn(int enabled);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        internal delegate void SetFramePacingEnabledFn(int enabled);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate int ActiveAudioCodecFn();
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -254,6 +257,7 @@ namespace MoonlightWmpHost
         internal readonly GamepadArrivalFn GamepadArrival;
         internal readonly GamepadStateFn GamepadState;
         internal readonly SetDolbyPassthroughFn SetDolbyPassthrough;
+        internal readonly SetFramePacingEnabledFn SetFramePacingEnabled;
         internal readonly ActiveAudioCodecFn GetActiveAudioCodec;
         internal readonly AudioQualityFn GetRequestedAudioQuality;
         internal readonly AudioQualityFn GetHostReportedAudioQuality;
@@ -315,6 +319,8 @@ namespace MoonlightWmpHost
             GamepadState = Bind<GamepadStateFn>(resolve, "ml_engine_gamepad_state");
             SetDolbyPassthrough = Bind<SetDolbyPassthroughFn>(
                 resolve, "ml_engine_set_dolby_passthrough_enabled");
+            SetFramePacingEnabled = Bind<SetFramePacingEnabledFn>(
+                resolve, "ml_engine_set_frame_pacing_enabled");
             GetActiveAudioCodec = Bind<ActiveAudioCodecFn>(
                 resolve, "ml_engine_get_active_audio_codec");
             GetRequestedAudioQuality = Bind<AudioQualityFn>(
