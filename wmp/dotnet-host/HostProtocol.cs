@@ -98,6 +98,7 @@ namespace MoonlightWmpHost
             internal int FullRange;
             internal int OpticalOutputEnabled;
             internal int PerformanceStats;
+            internal int FramePacing;
             internal int GameMode;
             internal int DisableWarnings;
             internal int DebugMode;
@@ -428,6 +429,10 @@ namespace MoonlightWmpHost
                      value.AudioConfig != "71Surround") invalidField = "audioConfig";
 
             // Optional for older Web clients; default to the EMSS behavior (warnings enabled).
+            // Optional for older Web clients; preserve the historical WMP behavior (off).
+            if (!TryBool(Arg(bundle, "framePacing"), out value.FramePacing))
+                value.FramePacing = 0;
+
             if (!TryBool(Arg(bundle, "disableWarnings"), out value.DisableWarnings))
                 value.DisableWarnings = 0;
 
@@ -1775,6 +1780,8 @@ namespace MoonlightWmpHost
                 // Common C startup markers are emitted only for explicit Debug Mode sessions.
                 Environment.SetEnvironmentVariable("MLENGINE_DIAGNOSTICS",
                     request.DebugMode != 0 ? "1" : "0");
+                _engine.SetFramePacingEnabled(request.FramePacing);
+                RecordDiagnostic("frame pacing: " + (request.FramePacing != 0 ? "enabled" : "disabled"));
                 _engine.SetDolbyPassthrough(request.AudioEnabled != 0 && request.OpticalOutputEnabled != 0 ? 1 : 0);
                 _engine.SetPerformanceStatsEnabled(0);
                 _engine.SetConnectionWarningsEnabled(request.DisableWarnings == 0 ? 1 : 0);
