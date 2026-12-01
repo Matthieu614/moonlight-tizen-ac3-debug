@@ -2,6 +2,8 @@
 (function(global) {
   'use strict';
 
+  function createInstance() {
+
   var effect = null;
   var activeContainer = null;
   var CANVAS_OPACITY = '0.22';
@@ -189,9 +191,14 @@
     }
   }
 
+    return { start: start, stop: stop, updateThemeColors: updateThemeColors };
+  }
+
+  var defaultInstance = createInstance();
   global.AmbientCellsVanta = {
-    start: start,
-    stop: stop,
-    updateThemeColors: updateThemeColors
+    start: defaultInstance.start,
+    stop: defaultInstance.stop,
+     
+    createInstance: createInstance, updateThemeColors: defaultInstance.updateThemeColors
   };
 })(window);
