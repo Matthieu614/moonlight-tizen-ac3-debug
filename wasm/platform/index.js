@@ -11553,12 +11553,11 @@ function probeWebGLContext(contextName) {
 }
 
 function getWebGLCapabilitySummary() {
-  var ambientWebGLActive = typeof window.isAmbientWavesWebGLActive === 'function' &&
-    window.isAmbientWavesWebGLActive();
-  // Either an active Waves WebGL 2.0 renderer or a successful probe confirms
-  // that this TV can create the WebGL 2.0 context required by the app.
-  var webgl2Supported = ambientWebGLActive || probeWebGLContext('webgl2');
-  return t('WebGL 2.0 compatible:') + ' ' + (webgl2Supported ? t('Yes') : t('No'));
+  // WebGL 2.0 support is probed once during ambient preference initialization.
+  // Never create and immediately lose another context while an About preview
+  // renderer is active: some TV drivers invalidate other contexts in that case.
+  return t('WebGL 2.0 compatible:') + ' ' +
+    (ambientWebGL2Supported ? t('Yes') : t('No'));
 }
 
 function loadSystemInfo() {
