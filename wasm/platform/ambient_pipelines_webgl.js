@@ -34,7 +34,7 @@
   var vertexSource = '#version 300 es\nin vec2 a_position; in vec2 a_local; in vec4 a_color; uniform vec2 u_resolution; out vec2 v_local; out vec4 v_color; void main(){ vec2 p=a_position/u_resolution*2.0-1.0; gl_Position=vec4(p.x,-p.y,0.0,1.0); v_local=a_local; v_color=a_color; }';
   // A soft outer halo and a brighter, narrow circular ridge reproduce the
   // blurred-plus-sharp composition of the original two-canvas renderer.
-  var fragmentSource = '#version 300 es\nuniform float u_render_mode; precision highp float; in vec2 v_local; in vec4 v_color; out vec4 outColor; void main(){ if(u_render_mode<0.5){ outColor=v_color; return; } float d=length(v_local); if(d>1.0) discard; float q=d-0.79; float halo=exp(-q*q*34.0); float ridge=exp(-q*q*420.0); float inner=1.0-smoothstep(0.55,0.80,d); vec3 shaded=mix(v_color.rgb*0.52,v_color.rgb*1.22,inner); shaded=mix(shaded,vec3(1.0),0.20*ridge); float a=v_color.a*(0.30*halo+0.70*ridge); outColor=vec4(shaded,a); }';
+  var fragmentSource = '#version 300 es\nprecision highp float; uniform float u_render_mode; in vec2 v_local; in vec4 v_color; out vec4 outColor; void main(){ if(u_render_mode<0.5){ outColor=v_color; return; } float d=length(v_local); if(d>1.0) discard; float q=d-0.79; float halo=exp(-q*q*34.0); float ridge=exp(-q*q*420.0); float inner=1.0-smoothstep(0.55,0.80,d); vec3 shaded=mix(v_color.rgb*0.52,v_color.rgb*1.22,inner); shaded=mix(shaded,vec3(1.0),0.20*ridge); float a=v_color.a*(0.30*halo+0.70*ridge); outColor=vec4(shaded,a); }';
 
   function compile(type, source) {
     var shader = gl.createShader(type);
@@ -132,9 +132,12 @@
     pixelRatio = Math.min(1.5, window.devicePixelRatio || 1);
     var backingWidth = Math.max(1, Math.round(nextWidth * pixelRatio));
     var backingHeight = Math.max(1, Math.round(nextHeight * pixelRatio));
-    if (canvas.width === backingWidth && canvas.height === backingHeight) return;
     width = nextWidth;
     height = nextHeight;
+    if (canvas.width === backingWidth && canvas.height === backingHeight) {
+      gl.viewport(0, 0, backingWidth, backingHeight);
+      return;
+    }
     canvas.width = backingWidth;
     canvas.height = backingHeight;
     gl.viewport(0, 0, backingWidth, backingHeight);
@@ -236,6 +239,7 @@
     frame = 0;
     if (themeObserver) themeObserver.disconnect();
     themeObserver = null;
+    if (canvas) canvas.removeEventListener('webglcontextlost', onContextLost, false);
     if (gl && !lost) {
       if (buffer) gl.deleteBuffer(buffer);
       if (program) gl.deleteProgram(program);
@@ -255,6 +259,7 @@
 
   function onContextLost(event) {
     event.preventDefault();
+    if (event.currentTarget !== canvas) return;
     lost = true;
     release(false);
     lost = false;
