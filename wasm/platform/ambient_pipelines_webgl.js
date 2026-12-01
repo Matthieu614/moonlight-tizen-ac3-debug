@@ -256,9 +256,11 @@
     // quantization floor. Live pipe heads are drawn after this pass.
     if (!ensureTrailTargets()) return;
     var fadeAlpha = 1 - Math.pow(0.5, elapsed / 2500);
-    appendVertex(0, 0, 0, 0, 0, [0, 0, 0, 0]);
-    appendVertex(8, width * 2, 0, 2, 0, [0, 0, 0, 0]);
-    appendVertex(16, 0, height * 2, 0, 2, [0, 0, 0, 0]);
+    // The vertex shader flips Y for screen coordinates; invert texture V as
+    // well so the feedback image remains in the same orientation every frame.
+    appendVertex(0, 0, 0, 0, 1, [0, 0, 0, 0]);
+    appendVertex(8, width * 2, 0, 2, 1, [0, 0, 0, 0]);
+    appendVertex(16, 0, height * 2, 0, -1, [0, 0, 0, 0]);
 
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertexData);
     gl.enableVertexAttribArray(positionLocation);
