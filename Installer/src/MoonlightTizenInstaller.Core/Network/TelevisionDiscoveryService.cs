@@ -23,6 +23,8 @@ public sealed record DiscoveredTelevision(
     public string StatusText { get; init; } = "Not available";
     public string RelayLabel { get; init; } = "Using TV-Store relay";
     public bool UsesTvStoreRelay => SdbPort == TvStoreRelayPort;
+    public bool ShowRelayBadgeGreen => UsesTvStoreRelay && IsDeveloperModeIpValid;
+    public bool ShowRelayBadgeRed => UsesTvStoreRelay && IsDeveloperModeIpInvalid;
     public string FriendlyName => string.IsNullOrWhiteSpace(Name) ? "TV con TizenOS" : Name;
 
     public string DisplayName
