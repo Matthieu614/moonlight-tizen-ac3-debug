@@ -24,12 +24,15 @@ assert.ok(/typedef int \(\*avoc_get_cloud_game_mode_fn\)\(int \*onoff\)/.test(en
   engineAvoc.includes('s_get_cloud_game_mode(&observed_onoff)') &&
   engineAvoc.includes('phase=%s avoc_get_cloud_game_mode() rc=%d onoff=%d'),
   'trace-only Cloud Game Mode getter must log its return code and observed state');
-assert.ok(/typedef int \(\*avoc_get_low_input_lag_status_fn\)\(int \*status\)/.test(engineAvoc) &&
-  engineAvoc.includes('s_get_low_input_lag_status(&observed_status)') &&
-  engineAvoc.includes('Normal (OFF)') &&
-  engineAvoc.includes('Low latency') &&
-  engineAvoc.includes('Ultra-low latency (FAST)'),
-  'trace-only AVE Low Input Lag getter must log its return code and three documented states');
+assert.ok(!engineAvoc.includes('avoc_get_low_input_lag_status') &&
+  !engineAvoc.includes('s_get_low_input_lag_status'),
+  'the unhelpful AVE Low Input Lag getter must not be resolved or called');
+assert.ok(engineApi.includes('ESPlus pipeline: game_mode=%d depth_ms=%d avg_decode_us=%u avg_render_us=%u') &&
+  engineApi.includes('ml_avoc_cloud_game_mode_status()') &&
+  engineApi.includes('out->average_decode_us') &&
+  engineApi.includes('out->average_render_us') &&
+  engineApi.includes('__atomic_load_n(&esplus_stats.depth_ms'),
+  'Debug traces must compare ESPlus decode/render averages and queue depth against confirmed Cloud Game Mode state');
 assert.ok(engineAvoc.includes('log_avoc_state(phase)') &&
   engineAvoc.includes('attempt %d/%d returned rc=%d') &&
   engineAvoc.includes('avoc_set_cloud_game_mode_locked(1, CGM_SET_MAX_RETRIES)'),
