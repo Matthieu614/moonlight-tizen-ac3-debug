@@ -702,7 +702,6 @@ var PERFORMANCE_STATS_PILL_DEFINITIONS = [
 ];
 window._performanceStatsPillState = window._performanceStatsPillState || {};
 function setPerformanceStatsPill(name, active) {
-  if (performanceStatsPresentationInitialized) return;
   if (!Object.prototype.hasOwnProperty.call(window._performanceStatsPillState, name)) return;
   window._performanceStatsPillState[name] = active === true;
   var pill = document.querySelector('#performance-stats .performance-stats-pill[data-pill="' + name + '"]');
