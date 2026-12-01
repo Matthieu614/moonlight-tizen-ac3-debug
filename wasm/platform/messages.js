@@ -458,6 +458,8 @@ function hidePerformanceStatsForStreamTermination() {
   performanceStatsCollectionRequested = false;
   performanceStatsEnabled = false;
   performanceStatsInitialPreference = null;
+  var overlay = document.getElementById('performance-stats');
+  if (overlay && typeof cancelUiElementFade === 'function') cancelUiElementFade(overlay);
   if (typeof hideUiLayerImmediately === 'function') {
     hideUiLayerImmediately('stream-diagnostics-layer');
   } else if (typeof hideStreamDiagnosticsLayer === 'function') {
@@ -539,6 +541,7 @@ function abortPerformanceStatsOverlayRequest() {
   var overlay = document.getElementById('performance-stats');
   performanceStatsOverlayVisible = false;
   if (overlay) {
+    if (typeof cancelUiElementFade === 'function') cancelUiElementFade(overlay);
     overlay.style.display = 'none';
     overlay.style.opacity = '0';
     overlay.style.visibility = 'hidden';
