@@ -235,7 +235,7 @@ namespace MoonlightAmbilight
                         else
                         {
                             VideoPlaneResult frame = VideoPlaneCapture.Capture();
-                            if (frame != null && frame.HasFrame)
+                            if (frame != null && frame.HasFrame && !VideoPlaneCapture.IsEmptyPlane(frame.C))
                                 packet = WledOutput.BuildFrame(frame, _ledCount, _hdr, _colorSpace, _fullRange);
                         }
                         if (packet != null)
