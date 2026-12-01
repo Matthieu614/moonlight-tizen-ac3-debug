@@ -31,6 +31,7 @@ jobs:
           node tests/ambient_cells_test.js
           node tests/ambient_pipelines_test.js
           node tests/ambient_webgl_preview_test.js
+          node tests/ambient_startup_test.js
 
       - name: Lint PR validation workflow
         uses: raven-actions/actionlint@v2
