@@ -64,6 +64,10 @@ assert.strictEqual(lastOptions.touchControls, false);
 assert.strictEqual(lastOptions.gyroControls, false);
 assert.strictEqual(lastOptions.size, 2.5);
 assert.strictEqual(lastOptions.speed, 1.4);
+assert.strictEqual(lastOptions.scale, 3,
+  'Cells must render at one ninth of the native pixel count');
+assert.strictEqual(lastOptions.scaleMobile, 3,
+  'the reduced render scale must also apply on mobile-class devices');
 assert.strictEqual(lastOptions.color1, 0x72B69B,
   'the brighter Cells color must retain the active theme hue');
 assert.strictEqual(lastOptions.color2, 0x346552,
@@ -115,6 +119,11 @@ assert.match(indexSource, /AmbientCellsVanta\.updateThemeColors\(\)/,
   'Cells colors must follow the selected Moonlight theme');
 assert.match(htmlSource, /data-value="cells" data-i18n="Cells"/,
   'Cells must appear in the translated ambient background selector');
+assert.match(fs.readFileSync(
+  path.join(__dirname, '../wasm/static/vendor/vanta-cells-0.5.24.min.js'), 'utf8'),
+/antialias:!1/,
+'Cells must create its WebGL renderer without antialiasing');
+
 assert.match(htmlSource, /static\/vendor\/three-r134\.min\.js[\s\S]*?static\/vendor\/vanta-cells-0\.5\.24\.min\.js[\s\S]*?platform\/ambient_cells_vanta\.js/,
   'Cells must reuse the existing local Three.js bundle and load its local Vanta effect');
 
