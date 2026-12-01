@@ -70,7 +70,8 @@ assert.strictEqual(calls.created, 1);
 assert.strictEqual(lastOptions.mouseControls, false);
 assert.strictEqual(lastOptions.touchControls, false);
 assert.strictEqual(lastOptions.gyroControls, false);
-assert.strictEqual(lastOptions.color, 0x36C98F);
+assert.strictEqual(lastOptions.color, 0x207956,
+  'the Ground base color must be 40% less bright than the theme accent');
 assert.strictEqual(lastOptions.backgroundAlpha, 0);
 assert.strictEqual(lastOptions.shininess, 30);
 assert.strictEqual(calls.lastEffect.plane.material.shininess, 30);
@@ -78,13 +79,13 @@ assert.strictEqual(calls.lastEffect.scene.children[0].intensity, 0.9,
   'the original ambient-light intensity must remain unchanged');
 assert.strictEqual(calls.lastEffect.scene.children[1].intensity, 0.9,
   'the original point-light intensity must remain unchanged');
-assert.strictEqual(first.firstChild.style.opacity, '0.4',
-  'the complete WebGL canvas must use the reduced global opacity');
+assert.strictEqual(first.firstChild.style.opacity, '0.7',
+  'the complete WebGL canvas must retain 70% opacity');
 
 themeAccent = '#FF8C00';
 window.AmbientGroundVanta.updateThemeColor();
-assert.strictEqual(lastOptions.updated.color, 0xFF8C00,
-  'the active effect must follow the currently selected theme accent');
+assert.strictEqual(lastOptions.updated.color, 0x995400,
+  'the active effect must follow the theme accent at 60% brightness');
 
 assert.strictEqual(window.AmbientGroundVanta.start(first), true);
 assert.strictEqual(calls.created, 1, 'starting the active container must not create a second renderer');
