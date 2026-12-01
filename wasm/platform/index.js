@@ -4668,26 +4668,16 @@ function stopAboutWebGLPreview() {
 }
 
 function createAboutWebGLPreviewRenderer(preset) {
-  // The original three WebGL backgrounds use singleton renderers. The main
-  // background is stopped while Settings is open, so these adapters give the
-  // About card the same renderer lifecycle without touching its DOM container.
-  if (preset === 'waves' && window.AmbientWavesWebGL) {
-    return {
-      start: function(container) { return window.AmbientWavesWebGL.start(container); },
-      stop: function() { window.AmbientWavesWebGL.stop(); }
-    };
+  // Every preview gets its own renderer instance. The full-screen renderer
+  // remains exclusively owned by the ambient-background lifecycle.
+  if (preset === 'waves' && window.AmbientWavesWebGLFactory) {
+    return window.AmbientWavesWebGLFactory.createInstance();
   }
-  if (preset === 'bubbles' && window.AmbientBubblesWebGL) {
-    return {
-      start: function(container) { return window.AmbientBubblesWebGL.start(container); },
-      stop: function() { window.AmbientBubblesWebGL.stop(); }
-    };
+  if (preset === 'bubbles' && window.AmbientBubblesWebGLFactory) {
+    return window.AmbientBubblesWebGLFactory.createInstance();
   }
-  if (preset === 'symbols' && window.AmbientSymbolsWebGL) {
-    return {
-      start: function(container) { return window.AmbientSymbolsWebGL.start(container); },
-      stop: function() { window.AmbientSymbolsWebGL.stop(); }
-    };
+  if (preset === 'symbols' && window.AmbientSymbolsWebGLFactory) {
+    return window.AmbientSymbolsWebGLFactory.createInstance();
   }
   if (preset === 'pipelines' && window.AmbientPipelinesWebGL) {
     return window.AmbientPipelinesWebGL.createInstance();
