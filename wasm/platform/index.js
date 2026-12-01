@@ -4641,7 +4641,50 @@ function showSettingsOverview(category) {
   }
 }
 
-// Navigate to the provided settings view by pushing the target view and set the focus to the setting
+// The About card owns a completely independent WebGL renderer. It never
+// borrows, stops, or changes the lifecycle of the full-screen background.
+var aboutWebGLPreviewRenderer = null;
+
+function stopAboutWebGLPreview() {
+  if (aboutWebGLPreviewRenderer) {
+    try {
+      aboutWebGLPreviewRenderer.stop();
+    } catch (error) {
+      console.warn('[ambient] Could not stop About WebGL preview:', error);
+    }
+    aboutWebGLPreviewRenderer = null;
+  }
+  var preview = document.getElementById('systemInfoWebGLPreview');
+  if (preview) {
+    while (preview.firstChild) preview.removeChild(preview.firstChild);
+    preview.removeAttribute('data-preview-preset');
+  }
+}
+
+function createAboutWebGLPreviewRenderer(preset) {
+  if (!ambientWebGL2Supported || !window.WebGL2RenderingContext) return null;
+  if (preset === 'pipelines' && window.AmbientPipelinesWebGL) {
+    return window.AmbientPipelinesWebGL.createInstance();
+  }
+  if (preset === 'ground' && window.AmbientGroundVanta) {
+    return window.AmbientGroundVanta.createInstance();
+  }
+  if (preset === 'cells' && window.AmbientCellsVanta) {
+    return window.AmbientCellsVanta.createInstance();
+  }
+  return null;
+}
+
+function updateAboutWebGLPreviewTheme() {
+  if (!aboutWebGLPreviewRenderer) return;
+  if (typeof aboutWebGLPreviewRenderer.updateThemeColor === 'function') {
+    aboutWebGLPreviewRenderer.updateThemeColor();
+  }
+  if (typeof aboutWebGLPreviewRenderer.updateThemeColors === 'function') {
+    aboutWebGLPreviewRenderer.updateThemeColors();
+  }
+}
+
 function updateAboutWebGLPreview(active) {
   var preview = document.getElementById('systemInfoWebGLPreview');
   if (!preview) return;
@@ -4650,23 +4693,15 @@ function updateAboutWebGLPreview(active) {
     updateAboutWebGLPreview.startTimer = null;
   }
 
-  // Only the selected renderer can be active here. Stop that renderer rather
-  // than tearing down every ambient implementation, then keep the information
-  // card itself intact when its preview is no longer needed.
-  var lifecycle = AMBIENT_BACKGROUND_LIFECYCLE[ambientBackgroundPreset] ||
-    AMBIENT_BACKGROUND_LIFECYCLE.none;
-  if (lifecycle && typeof lifecycle.deactivate === 'function') {
-    lifecycle.deactivate();
-  }
-  while (preview.firstChild) preview.removeChild(preview.firstChild);
-  preview.removeAttribute('data-preview-preset');
-
+  stopAboutWebGLPreview();
   if (!active || !ambientBackgroundPreferenceLoaded ||
-      ambientBackgroundPreset === 'none') {
+      !ambientWebGL2Supported || !window.WebGL2RenderingContext ||
+      ['pipelines', 'ground', 'cells'].indexOf(ambientBackgroundPreset) === -1) {
     return;
   }
 
-  preview.setAttribute('data-preview-preset', ambientBackgroundPreset);
+  var preset = ambientBackgroundPreset;
+  preview.setAttribute('data-preview-preset', preset);
 
   // Releasing a WebGL context and creating its replacement can be asynchronous
   // on TV browsers. Wait for a measurable card, then retry failed context
@@ -4690,7 +4725,11 @@ function updateAboutWebGLPreview(active) {
       return;
     }
 
-    var started = activateAmbientBackground(preview);
+    if (!aboutWebGLPreviewRenderer) {
+      aboutWebGLPreviewRenderer = createAboutWebGLPreviewRenderer(preset);
+    }
+    var started = !!(aboutWebGLPreviewRenderer &&
+      aboutWebGLPreviewRenderer.start(preview));
     var canvas = preview.querySelector('canvas');
     if ((!started || !canvas) && attempt < 20) {
       updateAboutWebGLPreview.startTimer = setTimeout(function() {
@@ -9482,6 +9521,7 @@ function applyColorTheme(theme) {
   document.body.setAttribute('data-color-theme', activeColorTheme);
   if (window.AmbientGroundVanta) window.AmbientGroundVanta.updateThemeColor();
   if (window.AmbientCellsVanta) window.AmbientCellsVanta.updateThemeColors();
+  updateAboutWebGLPreviewTheme();
   syncColorThemeCards();
 }
 
