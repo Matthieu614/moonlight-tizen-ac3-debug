@@ -81,12 +81,19 @@ assert.ok(engineApi.indexOf('ml_avoc_cloud_game_mode_session_begin(game_mode)') 
 assert.ok(!engineApi.includes('g_avoc_cloud_game_mode_request_sent') &&
   !engineApi.includes('g_avoc_cloud_game_mode_requested'),
   'the old one-shot AVOC request flags must be removed');
-assert.ok(messagesJs.includes("}, 1500);") &&
-  messagesJs.includes("performanceStatsFirstRevealRequestReady = true;") &&
-  messagesJs.includes("!performanceStatsFirstRevealRequestReady) return;") &&
-  !messagesJs.includes("window._activeStreamingEngine === 'ESPLUSPLAYER' &&\n      !performanceStatsGameModeStatusReady") &&
+assert.ok(messagesJs.includes("function requestPerformanceStatsOverlay()") &&
+  messagesJs.includes("function togglePerformanceStatsOverlay()") &&
+  messagesJs.includes("performanceStatsInitialPreference === true") &&
+  messagesJs.includes("performanceStatsFirstRevealTimeout = window.setTimeout") &&
+  !messagesJs.includes("}, 1500);") &&
+  !/StatMsg: \\x27\s*\+/.test(messagesJs) &&
   messagesJs.includes("setPerformanceStatsPill('game', window._confirmedGameMode);"),
-  'the first diagnostics overlay request must be delayed uniformly, while Game Mode continues through the common indicator update path');
+  'JavaScript must own the two overlay request paths, use a three-second readiness deadline, and keep Game Mode on the common indicator path');
+assert.ok(messagesJs.includes("msg === 'toggleStatsRequest'") &&
+  input.includes('PostToJs("toggleStatsRequest")') &&
+  main.includes('m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);') &&
+  main.includes('LiSetPerformanceStatsEnabled(false);'),
+  'the native keyboard shortcut must route through JavaScript and EMSS must start with statistics collection disabled');
 assert.ok(!engineApi.includes('ml_avoc_force_game_mode_off') &&
   !engineAvoc.includes('avoc_set_game_mode') &&
   !engineAvoc.includes('avoc_get_game_mode'),

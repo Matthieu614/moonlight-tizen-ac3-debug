@@ -645,6 +645,7 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
     std::lock_guard<std::mutex> stateLock(m_PerformanceStatsMutex);
     m_PerformanceStatsGeneration.fetch_add(1, std::memory_order_relaxed);
     m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);
+    m_PerformanceStatsSessionInfoSent.store(false, std::memory_order_relaxed);
     m_PerformanceStatsSnapshotPending = false;
   }
   // The saved preference is only a request for JavaScript to consider after
