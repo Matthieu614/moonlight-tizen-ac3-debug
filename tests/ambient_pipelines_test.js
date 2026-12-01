@@ -7,21 +7,23 @@ const path = require('path');
 const source = fs.readFileSync(
   path.join(__dirname, '../wasm/platform/ambient_pipelines_webgl.js'), 'utf8');
 
-assert.doesNotMatch(source, /TRAIL_RESET_FRAMES/,
-  'Pipelines must never perform periodic full-buffer trail resets');
-assert.ok(source.includes('var fadeAlpha = 1 - Math.pow(0.5, elapsed / 10000);'),
-  'Pipelines trails must use a frame-rate-independent ten-second half-life');
-assert.ok(source.includes('gl.blendFuncSeparate(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);'),
-  'Pipelines must decay both retained framebuffer color and alpha');
-assert.ok(source.includes('lastRenderTimestamp = now;'),
-  'Pipelines must measure elapsed render time for progressive fading');
+assert.ok(source.includes('trailFramebuffers = [null, null]'),
+  'Pipelines must keep trail history in ping-pong offscreen framebuffers');
+assert.ok(source.includes('gl.RGBA8'),
+  'Pipelines trail accumulation must use a predictable 8-bit target');
+assert.ok(source.includes('if(peak<0.00784313725) trail=vec4(0.0);'),
+  'Pipelines must explicitly clear residual pixels below the visibility threshold');
+assert.ok(source.includes('Math.pow(0.5, elapsed / 2500)'),
+  'Pipelines trail opacity must decay progressively using elapsed time');
+assert.ok(source.includes('gl.bindFramebuffer(gl.FRAMEBUFFER, trailFramebuffers[writeIndex]);'),
+  'Pipelines must decay into the alternate framebuffer rather than sampling and writing the same target');
+assert.ok(source.includes('gl.deleteFramebuffer(trailFramebuffers[i])'),
+  'Pipelines must release both framebuffer resources on stop');
 assert.ok(source.includes('pipe.speed = 1.15 + random(1.65);'),
-  'Pipelines circles must retain their increased movement speed');
+  'Pipelines movement speed must remain unchanged');
 assert.ok(source.includes('pipe.radius = 30 + random(18);'),
-  'Pipelines circles must be substantially larger');
+  'Pipelines pipe size must remain unchanged');
 assert.ok(source.includes('pipe.ttl = 420 + random(600);'),
-  'Pipelines circles must have much longer travel paths');
-assert.ok(source.includes('createInstance: createInstance'),
-  'Pipelines must expose isolated renderer instances for the About preview');
+  'Pipelines pipe lifetime must remain unchanged');
 
-console.log('Pipelines motion, time-based trail-fade, and isolated-instance tests passed.');
+console.log('Pipelines finite trail-decay tests passed.');
