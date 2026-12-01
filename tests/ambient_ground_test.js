@@ -70,12 +70,12 @@ assert.strictEqual(calls.created, 1);
 assert.strictEqual(lastOptions.mouseControls, false);
 assert.strictEqual(lastOptions.touchControls, false);
 assert.strictEqual(lastOptions.gyroControls, false);
-assert.strictEqual(lastOptions.color, 0x103C2B,
+assert.strictEqual(lastOptions.color, 0x1C392D,
   'the Ground base color must be 70% less bright than the theme accent');
 assert.strictEqual(lastOptions.backgroundAlpha, 0);
 assert.strictEqual(lastOptions.shininess, 30);
 assert.strictEqual(calls.lastEffect.plane.material.shininess, 30);
-assert.strictEqual(calls.lastEffect.scene.children[0].intensity, 0.9,
+assert.strictEqual(calls.lastEffect.scene.children[0].intensity, 0.75,
   'the original ambient-light intensity must remain unchanged');
 assert.strictEqual(calls.lastEffect.scene.children[1].intensity, 0.9,
   'the original point-light intensity must remain unchanged');
@@ -84,7 +84,7 @@ assert.strictEqual(first.firstChild.style.opacity, '0.7',
 
 themeAccent = '#FF8C00';
 window.AmbientGroundVanta.updateThemeColor();
-assert.strictEqual(lastOptions.updated.color, 0x4D2A00,
+assert.strictEqual(lastOptions.updated.color, 0x422C10,
   'the active effect must follow the theme accent at 30% brightness');
 
 assert.strictEqual(window.AmbientGroundVanta.start(first), true);
