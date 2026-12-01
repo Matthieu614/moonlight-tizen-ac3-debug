@@ -39,7 +39,16 @@ const window = {
     WAVES(options) {
       calls.created++;
       lastOptions = options;
+      const material = {
+        shininess: options.shininess,
+        specular: {setRGB(r, g, b) { this.rgb = [r, g, b]; }}
+      };
       return {
+        plane: {material},
+        scene: {children: [
+          {isAmbientLight: true, intensity: 0.9},
+          {isPointLight: true, intensity: 0.9}
+        ]},
         renderer: {
           dispose() { calls.disposed++; },
           forceContextLoss() { calls.contextsLost++; }
@@ -61,6 +70,10 @@ assert.strictEqual(lastOptions.touchControls, false);
 assert.strictEqual(lastOptions.gyroControls, false);
 assert.strictEqual(lastOptions.color, 0x36C98F);
 assert.strictEqual(lastOptions.backgroundAlpha, 0);
+assert.strictEqual(lastOptions.shininess, 4);
+assert.deepStrictEqual(lastOptions.updated, undefined);
+assert.deepStrictEqual(calls.created, 1);
+assert.strictEqual(lastOptions.color, 0x36C98F);
 
 themeAccent = '#FF8C00';
 window.AmbientGroundVanta.updateThemeColor();
