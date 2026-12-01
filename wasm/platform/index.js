@@ -4649,6 +4649,7 @@ function showSettingsOverview(category) {
 // The About card owns a completely independent WebGL renderer. It never
 // borrows, stops, or changes the lifecycle of the full-screen background.
 var aboutWebGLPreviewRenderer = null;
+var aboutWebGLPreviewRequested = false;
 
 function stopAboutWebGLPreview() {
   if (aboutWebGLPreviewRenderer) {
@@ -4711,6 +4712,7 @@ function updateAboutWebGLPreviewTheme() {
 }
 
 function updateAboutWebGLPreview(active) {
+  aboutWebGLPreviewRequested = active === true;
   var preview = document.getElementById('systemInfoWebGLPreview');
   if (!preview) return;
   if (updateAboutWebGLPreview.startTimer) {
@@ -10302,7 +10304,9 @@ function applyAmbientBackgroundPreset(preset, persist) {
   // If the preference changes while About is visible, replace only its
   // independent preview instance; the full-screen renderer remains untouched.
   var aboutPreview = document.getElementById('systemInfoWebGLPreview');
-  if (aboutPreview && aboutPreview.hasAttribute('data-preview-preset')) {
+  if (aboutPreviewRequested) {
+    // The preference may finish loading after About was opened. Retry from the
+    // requested view state, not from a data attribute that does not exist yet.
     updateAboutWebGLPreview(true);
   }
 
