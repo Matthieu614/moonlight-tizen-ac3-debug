@@ -1,0 +1,97 @@
+/* Vanta.js Waves wrapper for the Ground ambient background. */
+(function(global) {
+  'use strict';
+
+  var effect = null;
+  var activeContainer = null;
+
+  function readAccentColor() {
+    var value = global.getComputedStyle(document.body)
+      .getPropertyValue('--theme-accent').trim();
+    var match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value);
+    if (match) {
+      var hex = match[1];
+      if (hex.length === 3) hex = hex.replace(/(.)/g, '$1$1');
+      return parseInt(hex, 16);
+    }
+    match = /^rgba?\(\s*(\d+)[, ]+\s*(\d+)[, ]+\s*(\d+)/i.exec(value);
+    if (match) {
+      return (Number(match[1]) << 16) | (Number(match[2]) << 8) | Number(match[3]);
+    }
+    return 0x00a3c6;
+  }
+
+  function stop() {
+    var previousEffect = effect;
+    var previousContainer = activeContainer;
+    effect = null;
+    activeContainer = null;
+
+    if (previousEffect && typeof previousEffect.destroy === 'function') {
+      try {
+        previousEffect.destroy();
+      } catch (error) {
+        console.warn('[Ground] Could not destroy Vanta effect:', error);
+      }
+    }
+
+    // Vanta normally removes its renderer canvas during destroy. Clear the
+    // dedicated container as a defensive guarantee against orphaned nodes.
+    if (previousContainer) {
+      while (previousContainer.firstChild) {
+        previousContainer.removeChild(previousContainer.firstChild);
+      }
+    }
+  }
+
+  function start(container) {
+    if (!container || !global.THREE || !global.VANTA ||
+        typeof global.VANTA.WAVES !== 'function') return false;
+
+    if (effect && activeContainer === container) {
+      if (typeof effect.setOptions === 'function') {
+        effect.setOptions({ color: readAccentColor() });
+      }
+      return true;
+    }
+
+    stop();
+    try {
+      effect = global.VANTA.WAVES({
+        el: container,
+        THREE: global.THREE,
+        mouseControls: false,
+        touchControls: false,
+        gyroControls: false,
+        minHeight: 200,
+        minWidth: 200,
+        scale: 1,
+        scaleMobile: 1,
+        color: readAccentColor(),
+        backgroundColor: 0x000000,
+        backgroundAlpha: 0,
+        shininess: 30,
+        waveHeight: 12,
+        waveSpeed: 0.55,
+        zoom: 0.85
+      });
+      if (!effect || typeof effect.destroy !== 'function') {
+        stop();
+        return false;
+      }
+      activeContainer = container;
+      var canvas = container.querySelector('canvas');
+      if (canvas) canvas.className = 'ambient-ground-vanta';
+      return true;
+    } catch (error) {
+      console.warn('[Ground] Vanta initialization failed:', error);
+      stop();
+      return false;
+    }
+  }
+
+  global.AmbientGroundVanta = {
+    start: start,
+    stop: stop
+  };
+})(window);
