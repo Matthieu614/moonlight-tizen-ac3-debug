@@ -81,11 +81,12 @@ assert.ok(engineApi.indexOf('ml_avoc_cloud_game_mode_session_begin(game_mode)') 
 assert.ok(!engineApi.includes('g_avoc_cloud_game_mode_request_sent') &&
   !engineApi.includes('g_avoc_cloud_game_mode_requested'),
   'the old one-shot AVOC request flags must be removed');
-assert.ok(messagesJs.includes("if (performanceStatsPresentationInitialized) {") &&
+assert.ok(messagesJs.includes("if (window._activeStreamingEngine === 'ESPLUSPLAYER' &&\n      !performanceStatsGameModeStatusReady) return;") &&
   messagesJs.includes("setPerformanceStatsPill('game', window._confirmedGameMode);") &&
+  messagesJs.includes("handlePerformanceStatsSnapshotComplete(\n        'StatsSnapshotMsg: 1', performanceStatsFirstRevealForced);") &&
   messagesJs.includes("if (!performanceStatsGameModeStatusReady && window._activeStreamingEngine === 'EMSS')") &&
   messagesJs.includes("if (window._activeStreamingEngine === 'EMSS') {\n      performanceStatsGameModeStatusReady = true;"),
-  'the overlay must preserve pending native Game Mode status through both normal and fallback first reveal');
+  'the first WMP overlay reveal must wait for confirmed AVOC setter status, including the forced snapshot fallback');
 assert.ok(!engineApi.includes('ml_avoc_force_game_mode_off') &&
   !engineAvoc.includes('avoc_set_game_mode') &&
   !engineAvoc.includes('avoc_get_game_mode'),
