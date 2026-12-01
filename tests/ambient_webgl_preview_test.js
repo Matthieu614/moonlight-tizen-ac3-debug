@@ -26,7 +26,7 @@ assert.match(platform,
 for (const preset of ['waves', 'bubbles', 'symbols']) {
   const option = html.match(new RegExp('<li class="mdl-menu__item" data-value="' + preset + '"[^>]*>'));
   assert.ok(option, preset + ' must exist in the ambient background menu');
-  assert.doesNotMatch(option[0], /style="[^"]*display\\s*:\\s*none/,
+  assert.doesNotMatch(option[0], /style="[^"]*display\s*:\\s*none/,
     preset + ' must remain visible in the menu without WebGL2');
 }
 for (const preset of ['pipelines', 'ground', 'cells']) {
