@@ -5,6 +5,8 @@
   var effect = null;
   var activeContainer = null;
   var ACCENT_BRIGHTNESS_FACTOR = 0.3;
+  var ACCENT_SATURATION_FACTOR = 0.65;
+  var AMBIENT_LIGHT_INTENSITY = 0.75;
 
   function readAccentColor() {
     var value = global.getComputedStyle(document.body)
@@ -24,9 +26,13 @@
 
   function readGroundColor() {
     var accent = readAccentColor();
-    var red = Math.round(((accent >> 16) & 0xff) * ACCENT_BRIGHTNESS_FACTOR);
-    var green = Math.round(((accent >> 8) & 0xff) * ACCENT_BRIGHTNESS_FACTOR);
-    var blue = Math.round((accent & 0xff) * ACCENT_BRIGHTNESS_FACTOR);
+    var red = (accent >> 16) & 0xff;
+    var green = (accent >> 8) & 0xff;
+    var blue = accent & 0xff;
+    var luminance = red * 0.2126 + green * 0.7152 + blue * 0.0722;
+    red = Math.round((luminance + (red - luminance) * ACCENT_SATURATION_FACTOR) * ACCENT_BRIGHTNESS_FACTOR);
+    green = Math.round((luminance + (green - luminance) * ACCENT_SATURATION_FACTOR) * ACCENT_BRIGHTNESS_FACTOR);
+    blue = Math.round((luminance + (blue - luminance) * ACCENT_SATURATION_FACTOR) * ACCENT_BRIGHTNESS_FACTOR);
     return (red << 16) | (green << 8) | blue;
   }
 
@@ -72,6 +78,15 @@
     }
   }
 
+  function tuneTriangleContrast() {
+    var lights = effect && effect.scene && effect.scene.children || [];
+    for (var i = 0; i < lights.length; i++) {
+      if (lights[i] && lights[i].isAmbientLight) {
+        lights[i].intensity = AMBIENT_LIGHT_INTENSITY;
+      }
+    }
+  }
+
   function updateThemeColor() {
     if (effect && typeof effect.setOptions === 'function') {
       effect.setOptions({ color: readGroundColor() });
@@ -112,6 +127,7 @@
         return false;
       }
       activeContainer = container;
+      tuneTriangleContrast();
       var canvas = container.querySelector('canvas');
       if (canvas) {
         canvas.className = 'ambient-ground-vanta';
