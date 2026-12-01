@@ -275,6 +275,7 @@ static void *cgm_enable_worker(void *arg)
     if (need_rollback)
         return NULL;
 
+#ifdef MLT_TRACE
     /* Keep the one-second diagnostic delay outside both the WMP loop and s_lock. */
     MLT("AVOC debug: phase=START/ENABLE waiting 1000 ms before state readback");
     sleep(1);
@@ -282,6 +283,7 @@ static void *cgm_enable_worker(void *arg)
     if (atomic_load_explicit(&s_cgm_gen, memory_order_acquire) == my_gen)
         log_avoc_state("START/ENABLE");
     pthread_mutex_unlock(&s_lock);
+#endif
     return NULL;
 }
 
