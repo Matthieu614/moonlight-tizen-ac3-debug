@@ -64,18 +64,20 @@ assert.strictEqual(lastOptions.touchControls, false);
 assert.strictEqual(lastOptions.gyroControls, false);
 assert.strictEqual(lastOptions.size, 2.5);
 assert.strictEqual(lastOptions.speed, 1.4);
-assert.notStrictEqual(lastOptions.color1, lastOptions.color2,
-  'Cells must use two distinct theme-derived colors');
+assert.strictEqual(lastOptions.color1, 0x72B69B,
+  'the brighter Cells color must retain the active theme hue');
+assert.strictEqual(lastOptions.color2, 0x346552,
+  'the darker Cells color must retain the active theme hue');
 assert.strictEqual(first.firstChild.className, 'ambient-cells-vanta');
 assert.strictEqual(first.firstChild.style.opacity, '0.22',
   'the Cells canvas must remain subtle over the application background');
 
 themeAccent = '#FF8C00';
 window.AmbientCellsVanta.updateThemeColors();
-assert.notStrictEqual(lastOptions.updated.color1, lastOptions.color1,
-  'the brighter color must update when the selected theme changes');
-assert.notStrictEqual(lastOptions.updated.color2, lastOptions.color2,
-  'the darker color must update when the selected theme changes');
+assert.strictEqual(lastOptions.updated.color1, 0xCC995C,
+  'the brighter color must follow the new theme hue');
+assert.strictEqual(lastOptions.updated.color2, 0x745025,
+  'the darker color must follow the new theme hue');
 
 window.AmbientCellsVanta.stop();
 assert.strictEqual(calls.destroyed, 1);
