@@ -568,6 +568,8 @@ function requestPerformanceStatsOverlay() {
 
   var overlay = document.getElementById('performance-stats');
   if (overlay) {
+    // A previous hide animation must not complete after this new open request.
+    if (typeof cancelUiElementFade === 'function') cancelUiElementFade(overlay);
     overlay.style.display = 'inline-block';
     overlay.style.opacity = '0';
     overlay.style.visibility = 'hidden';
@@ -593,7 +595,9 @@ function hidePerformanceStatsOverlay() {
   performanceStatsOverlayVisible = false;
   if (overlay) {
     fadeOutUiElement(overlay, function() {
-      if (!performanceStatsOverlayVisible) overlay.style.background = 'transparent';
+      if (!performanceStatsCollectionRequested && !performanceStatsOverlayVisible) {
+        overlay.style.background = 'transparent';
+      }
     });
   }
   setPerformanceStatsCollectionEnabled(false);
