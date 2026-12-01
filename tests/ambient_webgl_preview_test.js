@@ -50,6 +50,10 @@ assert.match(update,
   'The About preview must retry until its renderer creates a canvas');
 assert.doesNotMatch(update, /!ambientWebGL2Supported/,
   'The preview must not be blocked by a deferred capability flag after the view is ready');
+assert.ok(platform.includes('var aboutWebGLPreviewRequested = false;') &&
+  platform.includes('aboutWebGLPreviewRequested = active === true;') &&
+  platform.includes('if (aboutWebGLPreviewRequested)'),
+  'The preview request must survive an asynchronous ambient-preference load');
 
 assert.match(platform,
   /function applyColorTheme\(theme\)[\s\S]*?updateAboutWebGLPreviewTheme\(\);/,
