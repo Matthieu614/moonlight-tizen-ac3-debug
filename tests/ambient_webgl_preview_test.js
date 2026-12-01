@@ -49,7 +49,13 @@ for (const moduleName of ['ambient_pipelines_webgl.js', 'ambient_ground_vanta.js
     moduleName + ' must expose isolated renderer instances');
 }
 assert.match(styles,
-  /#systemInfoBtn\s*\{[\s\S]*?background-color:\s*var\(--theme-surface\);/,
-  'the system information card must retain its surface when the preview is stopped');
+  /#systemInfoBtn\s*\{[\s\S]*?isolation:\s*isolate;[\s\S]*?background-color:\s*var\(--theme-surface\);/,
+  'the system information button must isolate its own background layers');
+assert.match(styles,
+  /#systemInfoWebGLPreview\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?inset:\s*0;/,
+  'the preview canvas container must cover the entire button without margins');
+assert.match(styles,
+  /#systemInfoText\s*\{[\s\S]*?z-index:\s*2;/,
+  'system information text must be layered above the WebGL preview');
 
 console.log('Ambient WebGL transparency and preview tests passed.');
