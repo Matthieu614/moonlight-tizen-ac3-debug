@@ -10348,11 +10348,23 @@ function setAudioSliderEnabled(selector, enabled) {
 
 // Keep backend-specific tuning visible only where it applies. Controls that
 // become meaningless with Disabled remain visible but are visibly unavailable.
-function updateFramePacingVisibility(engine) {
-  // Frame pacing is implemented by EMSS only. Hide the complete setting for
-  // ESPlusPlayer so the persisted preference cannot imply that WMP uses it.
-  var option = $('#videoFramePacingMenu').closest('.setting-option');
-  if (option.length) option.toggle(engine === 'EMSS');
+function updateFramePacingAvailability(engine) {
+  // Frame pacing is implemented by EMSS only. Keep the setting visible as a
+  // child of the engine selector, but disable it for ESPlusPlayer.
+  var enabled = engine === 'EMSS';
+  var option = $('#videoFramePacingOption');
+  option.toggleClass('is-disabled', !enabled);
+
+  var label = $('#framePacingBtn')[0];
+  var input = $('#framePacingSwitch')[0];
+  var component = label && label.MaterialSwitch;
+  if (component) {
+    if (enabled && typeof component.enable === 'function') component.enable();
+    else if (!enabled && typeof component.disable === 'function') component.disable();
+  } else if (input) {
+    input.disabled = !enabled;
+  }
+  if (input) input.setAttribute('aria-disabled', enabled ? 'false' : 'true');
 }
 
 function updateAudioBackendSettings() {
@@ -10526,7 +10538,7 @@ function applyAudioBackendPolicy(reason) {
     return;
   }
   var engine = preferences.streamingEngine === 'WMP' ? 'ESPLUSPLAYER' : String(preferences.streamingEngine || 'EMSS');
-  updateFramePacingVisibility(engine);
+  updateFramePacingAvailability(engine);
   var dolbyValue = preferences.ac3AudioMode;
   var dolbyEnabled = dolbyValue === true || dolbyValue === 'true' || dolbyValue === 1;
   var backend = String(preferences.audioBackend || 'EMSS');
