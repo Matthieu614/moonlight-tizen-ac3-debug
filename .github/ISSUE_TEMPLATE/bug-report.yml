@@ -47,12 +47,36 @@ body:
       placeholder: "TV model; Tizen version"
     validations:
       required: true
+  - type: dropdown
+    id: host-software
+    attributes:
+      label: Host software
+      description: Select the GameStream host software you are using.
+      options:
+        - Sunshine
+        - Vibeshine
+        - Apollo
+        - Wolf
+        - Punktfunk
+        - Vibepollo
+        - Other
+      multiple: false
+    validations:
+      required: true
+  - type: input
+    id: host-software-other
+    attributes:
+      label: Other host software name
+      description: Only fill this in if you selected "Other" above.
+      placeholder: Enter the host software name
+    validations:
+      required: false
   - type: input
     id: host-version
     attributes:
-      label: Host software and version
-      description: For Sunshine, include the branch/commit if it is an experimental build.
-      placeholder: "Sunshine version / branch"
+      label: Host software version
+      description: For experimental builds, include the branch or commit if available.
+      placeholder: "e.g. 0.23.1 or branch/commit"
     validations:
       required: true
   - type: dropdown
