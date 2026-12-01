@@ -6,7 +6,6 @@
   'use strict';
 
   var PIPE_COUNT = 30;
-  var TRAIL_RESET_FRAMES = 360;
   var TAU = Math.PI * 2;
   var TURN_AMOUNT = TAU / 8;
   var pipes = [];
