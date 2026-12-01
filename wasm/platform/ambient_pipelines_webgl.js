@@ -20,7 +20,7 @@
   var positionLocation = -1;
   var colorLocation = null;
   var resolutionLocation = null;
-  var vertexData = new Float32Array(PIPE_COUNT * 6 * 6);
+  var vertexData = new Float32Array((PIPE_COUNT + 1) * 6 * 6);
   var accent = [0.0, 0.64, 0.78];
   var background = [0.10, 0.11, 0.14];
   var themeObserver = null;
@@ -202,25 +202,34 @@
     for (var i = 0; i < pipes.length; i++) {
       var pipe = pipes[i];
       updatePipe(pipe);
-      writeSegment(i, pipe, count * 36);
+      writeSegment(i, pipe, (count + 1) * 36);
       count++;
     }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.clearColor(background[0] * 0.12, background[1] * 0.12, background[2] * 0.12, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(program);
     gl.uniform2f(resolutionLocation, width, height);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    // Fade the previous drawing-buffer contents instead of clearing them.
+    // preserveDrawingBuffer keeps the accumulated trails between animation frames.
+    var fadeColor = [background[0] * 0.18, background[1] * 0.18, background[2] * 0.18, 0.035];
+    appendVertex(0, 0, 0, fadeColor);
+    appendVertex(6, width, 0, fadeColor);
+    appendVertex(12, width, height, fadeColor);
+    appendVertex(18, 0, 0, fadeColor);
+    appendVertex(24, width, height, fadeColor);
+    appendVertex(30, 0, height, fadeColor);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertexData);
     gl.enableVertexAttribArray(positionLocation);
     gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 24, 0);
     gl.enableVertexAttribArray(colorLocation);
     gl.vertexAttribPointer(colorLocation, 4, gl.FLOAT, false, 24, 8);
     gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-    gl.drawArrays(gl.TRIANGLES, 0, count * 6);
+    gl.drawArrays(gl.TRIANGLES, 6, count * 6);
     frame = requestAnimationFrame(render);
   }
 
@@ -264,7 +273,7 @@
     canvas.setAttribute('aria-hidden', 'true');
     canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;';
     try {
-      gl = canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: false });
+      gl = canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: false, preserveDrawingBuffer: true });
       if (!gl) { release(false); return false; }
       program = createProgram();
       buffer = gl.createBuffer();
