@@ -8458,7 +8458,7 @@ function getStreamMenuOptions() {
       icon: 'query_stats',
       option: {
         id: 'streamMenuToggleStats',
-        text: t(isPerformanceStatsOverlayVisible() ? 'Hide performance stats' : 'Show performance stats'),
+        text: t((performanceStatsCollectionRequested || isPerformanceStatsOverlayVisible()) ? 'Hide performance stats' : 'Show performance stats'),
         action: function() {
           // The menu and keyboard shortcut share JavaScript's single request path.
           togglePerformanceStatsOverlay();
