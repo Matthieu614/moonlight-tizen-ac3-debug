@@ -95,6 +95,18 @@ namespace TizenAmbilight
         public const int YBytes = PlaneW * PlaneH;      // 518400
         public const int CBytes = YBytes / 2;           // 259200, NV12 interleaved
 
+        /// <summary>Reject an unfilled video-plane buffer. Real NV12 chroma is centred near 128;
+        /// an all-zero chroma plane is an uninitialised capture, not a valid green-tinted frame.
+        /// The odd stride samples both interleaved U and V components with about 2K reads.</summary>
+        public static bool IsEmptyPlane(byte[] chroma)
+        {
+            if (chroma == null || chroma.Length == 0) return true;
+            int step = Math.Max(1, chroma.Length / 2048) | 1;
+            for (int i = 0; i < chroma.Length; i += step)
+                if (chroma[i] > 16) return false;
+            return true;
+        }
+
         const int StructBytes = 256;
 
         const int OffYSize = 0x00;
