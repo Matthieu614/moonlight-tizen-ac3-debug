@@ -189,10 +189,12 @@
     }
   }
   function stop() { releaseResources(true); lost = false; }
-  global.startAmbientWavesWebGL = start;
-  global.stopAmbientWavesWebGL = stop;
-  global.isAmbientWavesWebGLActive = function() {
-    return !!(canvas && gl && !lost && wrapper &&
-      wrapper.classList.contains('ambient-wave-webgl-active'));
+  global.AmbientWavesWebGL = {
+    start: start,
+    stop: stop,
+    isActive: function() {
+      return !!(canvas && gl && !lost && wrapper &&
+        wrapper.classList.contains('ambient-wave-webgl-active'));
+    }
   };
 })(window);
