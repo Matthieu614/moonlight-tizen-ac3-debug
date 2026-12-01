@@ -3,7 +3,7 @@
 All notable changes to the independently maintained fidoboy Moonlight Tizen fork are recorded here.
 
 
-## v1.3.5-pre
+## v1.3.5
 
 ### Changed
 - **Moonlight Common C SDP parser const-correctness:** Applied the compatible upstream pointer-qualification fix to the unsigned SDP attribute parser while preserving the fork's stricter line-oriented integer parser.
