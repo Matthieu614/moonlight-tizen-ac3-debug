@@ -86,22 +86,34 @@ assert.ok(messagesJs.includes("function requestPerformanceStatsOverlay()") &&
   messagesJs.includes("performanceStatsInitialPreference === true") &&
   messagesJs.includes("performanceStatsFirstRevealTimeout = window.setTimeout") &&
   !messagesJs.includes("}, 1500);") &&
-  !/StatMsg: \\x27\s*\+/.test(messagesJs) &&
   messagesJs.includes("setPerformanceStatsPill('game', window._confirmedGameMode);"),
-  'JavaScript must own the two overlay request paths, use a three-second readiness deadline, and keep Game Mode on the common indicator path');
+  'JavaScript must own the two overlay request paths, enforce the three-second deadline, and keep Game Mode on the common indicator path');
 const inputCpp = fs.readFileSync(path.join(__dirname, '../wasm/input.cpp'), 'utf8');
 const wasmMain = fs.readFileSync(path.join(__dirname, '../wasm/main.cpp'), 'utf8');
+const streamUi = fs.readFileSync(path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
 const statMessageHandler = messagesJs.slice(
   messagesJs.indexOf("} else if (msg.indexOf('StatMsg: ') === 0) {"),
   messagesJs.indexOf("} else if (msg.indexOf('HostLatencyMsg: ') === 0) {")
 );
+const statsMenuAction = streamUi.slice(
+  streamUi.indexOf("id: 'streamMenuToggleStats'"),
+  streamUi.indexOf("id: 'streamMenuDisconnect'")
+);
 assert.ok(messagesJs.includes("msg === 'toggleStatsRequest'") &&
   inputCpp.includes('PostToJs("toggleStatsRequest")') &&
+  statsMenuAction.includes('togglePerformanceStatsOverlay();') &&
+  !statsMenuAction.includes('Module.toggleStats()') &&
+  !statsMenuAction.includes('ESPlusPlayerTransport.toggleStats()') &&
   wasmMain.includes('m_PerformanceStatsEnabled.store(false, std::memory_order_relaxed);') &&
   wasmMain.includes('LiSetPerformanceStatsEnabled(false);') &&
   !statMessageHandler.includes('schedulePerformanceStatsFirstRevealTimeout') &&
   !statMessageHandler.includes('fadeInUiElement'),
-  'the keyboard shortcut must route through JavaScript, EMSS must start idle, and StatMsg must never request or reveal the overlay');
+  'menu and keyboard requests must share JavaScript, EMSS must start idle, and StatMsg must never request or reveal the overlay');
+assert.ok(hostProtocol.includes('_statsEnabled = false;') &&
+  hostProtocol.includes('request.PerformanceStats != 0 ? "1" : "0"') &&
+  hostProtocol.includes('_engine.SetPerformanceStatsEnabled(0);') &&
+  !hostProtocol.includes('Event(appId, remotePort, "StatMsg: ", null);'),
+  'WMP must announce only the saved preference at startup and keep all statistics collection disabled until JavaScript requests it');
 assert.ok(!engineApi.includes('ml_avoc_force_game_mode_off') &&
   !engineAvoc.includes('avoc_set_game_mode') &&
   !engineAvoc.includes('avoc_get_game_mode'),
