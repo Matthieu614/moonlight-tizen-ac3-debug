@@ -326,6 +326,7 @@
 
   function handleContextLost(event) {
     event.preventDefault();
+    if (event.currentTarget !== canvas) return;
     lost = true;
     release(false);
     lost = false;
