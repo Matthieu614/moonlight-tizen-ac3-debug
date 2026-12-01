@@ -8,6 +8,8 @@ const pipelines = fs.readFileSync(
   path.join(__dirname, '../wasm/platform/ambient_pipelines_webgl.js'), 'utf8');
 const platform = fs.readFileSync(
   path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
+const styles = fs.readFileSync(
+  path.join(__dirname, '../wasm/static/css/style.css'), 'utf8');
 
 // The canvas must expose an alpha channel so the application background can
 // show through the areas where Pipelines has not drawn anything.
@@ -22,5 +24,11 @@ assert.match(pipelines, /gl\.clearColor\(0,\s*0,\s*0,\s*0\)/,
 assert.match(platform,
   /if\s*\(!isAboutView\)\s*updateAboutWebGLPreview\(false\);[\s\S]*?setTimeout\(\(\)\s*=>\s*\{\s*Navigation\.switch\(\);\s*if\s*\(isAboutView\)\s*updateAboutWebGLPreview\(true\);/,
   'the About WebGL preview must start after Navigation.switch()');
+assert.match(platform,
+  /var lifecycle = AMBIENT_BACKGROUND_LIFECYCLE\[ambientBackgroundPreset\][\s\S]*?lifecycle\.deactivate\(\);[\s\S]*?activateAmbientBackground\(preview\);/,
+  'About preview must manage only the selected ambient renderer');
+assert.match(styles,
+  /#systemInfoBtn\s*\{[\s\S]*?background-color:\s*var\(--theme-surface\);/,
+  'the system information card must retain its surface when the preview is stopped');
 
 console.log('Ambient WebGL transparency and preview tests passed.');
