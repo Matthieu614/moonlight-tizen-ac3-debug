@@ -452,6 +452,9 @@ function resetPerformanceStatsGraph() {
  */
 function hidePerformanceStatsForStreamTermination() {
   performanceStatsStreamTerminated = true;
+  performanceStatsCollectionRequested = false;
+  performanceStatsEnabled = false;
+  performanceStatsInitialPreference = null;
   if (typeof hideUiLayerImmediately === 'function') {
     hideUiLayerImmediately('stream-diagnostics-layer');
   } else if (typeof hideStreamDiagnosticsLayer === 'function') {
