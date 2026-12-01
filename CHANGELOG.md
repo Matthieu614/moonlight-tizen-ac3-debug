@@ -5,12 +5,8 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 
 ## v1.3.5
 
-### Fixed
-- **Pipelines rendering:** Reworked the WebGL 2.0 renderer around the original circular-mark trail algorithm, with softly shaded ring gradients, accumulated glow and persistent trails instead of rectangular pipe strips.
-- **Ambient background in About system information:** Render the selected ambient background across the system-information panel using automatic WebGL renderer discovery, so newly added presets following the shared renderer naming/API convention appear there without preset-specific preview code.
-
-### Changed
-- **Pipelines ambient background visibility:** Increased pipe thickness and opacity, and adjusted the theme-derived palette for stronger contrast against the dark background while retaining automatic theme adaptation.
+### Added
+- **Animated ambient backgrounds:** Added new animated ambient backgrounds to the application.
 
 ### Changed
 - **Moonlight Common C SDP parser const-correctness:** Applied the compatible upstream pointer-qualification fix to the unsigned SDP attribute parser while preserving the fork's stricter line-oriented integer parser.
