@@ -40,6 +40,18 @@ body:
       placeholder: "1.0.0"
     validations:
       required: true
+  - type: dropdown
+    id: streaming-engine
+    attributes:
+      label: Streaming engine
+      description: Select the streaming engine configured in Moonlight.
+      options:
+        - EMSS
+        - Native
+      multiple: false
+      default: 0
+    validations:
+      required: true
   - type: input
     id: tv-model
     attributes:
