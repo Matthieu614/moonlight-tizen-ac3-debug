@@ -43,7 +43,7 @@ const window = {
         shininess: options.shininess,
         specular: {setRGB(r, g, b) { this.rgb = [r, g, b]; }}
       };
-      return {
+      const instance = {
         plane: {material},
         scene: {children: [
           {isAmbientLight: true, intensity: 0.9},
@@ -56,6 +56,8 @@ const window = {
         setOptions(options) { lastOptions.updated = options; },
         destroy() { calls.destroyed++; }
       };
+      calls.lastEffect = instance;
+      return instance;
     }
   }
 };
@@ -71,9 +73,10 @@ assert.strictEqual(lastOptions.gyroControls, false);
 assert.strictEqual(lastOptions.color, 0x36C98F);
 assert.strictEqual(lastOptions.backgroundAlpha, 0);
 assert.strictEqual(lastOptions.shininess, 4);
-assert.deepStrictEqual(lastOptions.updated, undefined);
-assert.deepStrictEqual(calls.created, 1);
-assert.strictEqual(lastOptions.color, 0x36C98F);
+assert.strictEqual(calls.lastEffect.plane.material.shininess, 4);
+assert.deepStrictEqual(calls.lastEffect.plane.material.specular.rgb, [0.035, 0.035, 0.035]);
+assert.strictEqual(calls.lastEffect.scene.children[0].intensity, 0.35);
+assert.strictEqual(calls.lastEffect.scene.children[1].intensity, 0.18);
 
 themeAccent = '#FF8C00';
 window.AmbientGroundVanta.updateThemeColor();
