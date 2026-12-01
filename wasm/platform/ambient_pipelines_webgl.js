@@ -16,6 +16,13 @@
   var gl = null;
   var program = null;
   var buffer = null;
+  var trailTextures = [null, null];
+  var trailFramebuffers = [null, null];
+  var trailReadIndex = 0;
+  var trailWidth = 0;
+  var trailHeight = 0;
+  var trailSamplerLocation = null;
+  var decayLocation = null;
   var frame = 0;
   var tick = 0;
   var lastRenderTimestamp = 0;
@@ -36,7 +43,7 @@
   var vertexSource = '#version 300 es\nin vec2 a_position; in vec2 a_local; in vec4 a_color; uniform vec2 u_resolution; out vec2 v_local; out vec4 v_color; void main(){ vec2 p=a_position/u_resolution*2.0-1.0; gl_Position=vec4(p.x,-p.y,0.0,1.0); v_local=a_local; v_color=a_color; }';
   // A soft outer halo and a brighter, narrow circular ridge reproduce the
   // blurred-plus-sharp composition of the original two-canvas renderer.
-  var fragmentSource = '#version 300 es\nprecision highp float; uniform float u_render_mode; in vec2 v_local; in vec4 v_color; out vec4 outColor; void main(){ if(u_render_mode<0.5){ outColor=v_color; return; } float d=length(v_local); if(d>1.0) discard; float q=d-0.79; float halo=exp(-q*q*34.0); float ridge=exp(-q*q*420.0); float inner=1.0-smoothstep(0.55,0.80,d); vec3 shaded=mix(v_color.rgb*0.52,v_color.rgb*1.22,inner); shaded=mix(shaded,vec3(1.0),0.20*ridge); float a=v_color.a*(0.30*halo+0.70*ridge); outColor=vec4(shaded,a); }';
+  var fragmentSource = '#version 300 es\nprecision highp float; uniform float u_render_mode; uniform sampler2D u_trail_texture; uniform float u_decay; in vec2 v_local; in vec4 v_color; out vec4 outColor; void main(){ if(u_render_mode<0.5){ outColor=v_color; return; } if(u_render_mode>1.5){ vec4 trail=texture(u_trail_texture,v_local)*u_decay; float peak=max(max(trail.r,trail.g),max(trail.b,trail.a)); if(peak<0.00784313725) trail=vec4(0.0); if(trail.a>0.0001) trail.rgb/=trail.a; else trail=vec4(0.0); outColor=trail; return; } float d=length(v_local); if(d>1.0) discard; float q=d-0.79; float halo=exp(-q*q*34.0); float ridge=exp(-q*q*420.0); float inner=1.0-smoothstep(0.55,0.80,d); vec3 shaded=mix(v_color.rgb*0.52,v_color.rgb*1.22,inner); shaded=mix(shaded,vec3(1.0),0.20*ridge); float a=v_color.a*(0.30*halo+0.70*ridge); outColor=vec4(shaded,a); }';
 
   function compile(type, source) {
     var shader = gl.createShader(type);
@@ -150,6 +157,32 @@
     }
   }
 
+  function ensureTrailTargets() {
+    if (trailWidth === canvas.width && trailHeight === canvas.height && trailFramebuffers[0] && trailFramebuffers[1]) return true;
+    for (var i = 0; i < 2; i++) {
+      if (!trailTextures[i]) trailTextures[i] = gl.createTexture();
+      if (!trailFramebuffers[i]) trailFramebuffers[i] = gl.createFramebuffer();
+      if (!trailTextures[i] || !trailFramebuffers[i]) return false;
+      gl.bindTexture(gl.TEXTURE_2D, trailTextures[i]);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, canvas.width, canvas.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, trailFramebuffers[i]);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, trailTextures[i], 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        return false;
+      }
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    trailWidth = canvas.width; trailHeight = canvas.height; trailReadIndex = 0;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return true;
+  }
+
   function appendVertex(offset, x, y, localX, localY, color) {
     vertexData[offset] = x;
     vertexData[offset + 1] = y;
@@ -216,11 +249,14 @@
     // Use elapsed time rather than a fixed per-frame amount, so trails fade
     // consistently at 30/60/120 Hz and after temporary frame-rate drops.
     // A 10-second half-life keeps the trails visible without making them permanent.
-    var fadeAlpha = 1 - Math.pow(0.5, elapsed / 10000);
-    var fade = [0, 0, 0, fadeAlpha];
-    appendVertex(0, 0, 0, 0, 0, fade);
-    appendVertex(8, width * 2, 0, 0, 0, fade);
-    appendVertex(16, 0, height * 2, 0, 0, fade);
+    // Decay an off-screen RGBA8 trail texture and explicitly zero values below
+    // two 8-bit levels. This prevents low-alpha pixels sticking at the buffer's
+    // quantization floor. Live pipe heads are drawn after this pass.
+    if (!ensureTrailTargets()) return;
+    var fadeAlpha = 1 - Math.pow(0.5, elapsed / 2500);
+    appendVertex(0, 0, 0, 0, 0, [0, 0, 0, 0]);
+    appendVertex(8, width * 2, 0, 2, 0, [0, 0, 0, 0]);
+    appendVertex(16, 0, height * 2, 0, 2, [0, 0, 0, 0]);
 
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertexData);
     gl.enableVertexAttribArray(positionLocation);
@@ -230,16 +266,30 @@
     gl.enableVertexAttribArray(colorLocation);
     gl.vertexAttribPointer(colorLocation, 4, gl.FLOAT, false, 32, 16);
 
-    gl.enable(gl.BLEND);
+    var writeIndex = 1 - trailReadIndex;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, trailFramebuffers[writeIndex]);
+    gl.viewport(0, 0, canvas.width, canvas.height);
     gl.disable(gl.SCISSOR_TEST);
     gl.colorMask(true, true, true, true);
-    gl.uniform1f(renderModeLocation, 0.0);
-    // Explicitly decay both stored color and alpha in the retained drawing buffer.
-    gl.blendFuncSeparate(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
+    gl.disable(gl.BLEND);
+    gl.uniform1f(renderModeLocation, 2.0);
+    gl.uniform1f(decayLocation, 1.0 - fadeAlpha);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, trailTextures[trailReadIndex]);
+    gl.uniform1i(trailSamplerLocation, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.enable(gl.BLEND);
     gl.uniform1f(renderModeLocation, 1.0);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.drawArrays(gl.TRIANGLES, 3, PIPE_COUNT * 6);
+    trailReadIndex = writeIndex;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.disable(gl.BLEND);
+    gl.uniform1f(renderModeLocation, 2.0);
+    gl.uniform1f(decayLocation, 1.0);
+    gl.bindTexture(gl.TEXTURE_2D, trailTextures[trailReadIndex]);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
     frame = requestAnimationFrame(render);
   }
 
@@ -254,6 +304,10 @@
     if (gl && !lost) {
       if (buffer) gl.deleteBuffer(buffer);
       if (program) gl.deleteProgram(program);
+      for (var i = 0; i < 2; i++) {
+        if (trailTextures[i]) gl.deleteTexture(trailTextures[i]);
+        if (trailFramebuffers[i]) gl.deleteFramebuffer(trailFramebuffers[i]);
+      }
       if (lose) {
         var ext = gl.getExtension('WEBGL_lose_context');
         if (ext) ext.loseContext();
@@ -265,6 +319,8 @@
       if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
     }
     canvas = target = gl = program = buffer = null;
+    trailTextures = [null, null]; trailFramebuffers = [null, null];
+    trailWidth = trailHeight = 0; trailReadIndex = 0;
     pipes.length = 0;
   }
 
@@ -296,7 +352,9 @@
       colorLocation = gl.getAttribLocation(program, 'a_color');
       resolutionLocation = gl.getUniformLocation(program, 'u_resolution');
       renderModeLocation = gl.getUniformLocation(program, 'u_render_mode');
-      if (positionLocation < 0 || localLocation < 0 || colorLocation < 0 || !resolutionLocation || !renderModeLocation) { release(true); return false; }
+      trailSamplerLocation = gl.getUniformLocation(program, 'u_trail_texture');
+      decayLocation = gl.getUniformLocation(program, 'u_decay');
+      if (positionLocation < 0 || localLocation < 0 || colorLocation < 0 || !resolutionLocation || !renderModeLocation || !trailSamplerLocation || !decayLocation) { release(true); return false; }
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ARRAY_BUFFER, vertexData.byteLength, gl.DYNAMIC_DRAW);
       gl.disable(gl.DEPTH_TEST);
