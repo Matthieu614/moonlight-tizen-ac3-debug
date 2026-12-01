@@ -24,6 +24,7 @@
   function stop() {
     var previousEffect = effect;
     var previousContainer = activeContainer;
+    var previousRenderer = previousEffect && previousEffect.renderer;
     effect = null;
     activeContainer = null;
 
@@ -32,6 +33,24 @@
         previousEffect.destroy();
       } catch (error) {
         console.warn('[Ground] Could not destroy Vanta effect:', error);
+      }
+    }
+
+    // Vanta 0.5.24 cancels its animation loop and disposes scene objects, but
+    // does not dispose the WebGLRenderer itself. Release it explicitly and
+    // lose its context so switching views does not retain GPU resources.
+    if (previousRenderer) {
+      try {
+        previousRenderer.dispose();
+      } catch (error) {
+        console.warn('[Ground] Could not dispose the WebGL renderer:', error);
+      }
+      try {
+        if (typeof previousRenderer.forceContextLoss === 'function') {
+          previousRenderer.forceContextLoss();
+        }
+      } catch (error) {
+        console.warn('[Ground] Could not release the WebGL context:', error);
       }
     }
 
