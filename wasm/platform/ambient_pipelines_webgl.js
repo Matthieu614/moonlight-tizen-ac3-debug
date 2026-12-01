@@ -289,13 +289,13 @@
       canvas.addEventListener('webglcontextlost', onContextLost, false);
       target.appendChild(canvas);
       readTheme();
+      resize();
       pipes = [];
       for (var i = 0; i < PIPE_COUNT; i++) {
         var pipe = {};
         initializePipe(pipe);
         pipes.push(pipe);
       }
-      resize();
       themeObserver = new MutationObserver(readTheme);
       themeObserver.observe(document.body, { attributes: true, attributeFilter: ['data-color-theme'] });
       active = true;
