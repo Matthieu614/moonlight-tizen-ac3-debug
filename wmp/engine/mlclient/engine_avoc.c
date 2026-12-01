@@ -259,8 +259,10 @@ static void *cgm_enable_worker(void *arg)
 
     pthread_mutex_lock(&s_cgm_mu);
     if (atomic_load_explicit(&s_cgm_gen, memory_order_acquire) == my_gen) {
-        if (rc == 0)
+        if (rc == 0) {
             s_cgm_active = 1;
+            s_cgm_needs_off = 1;
+        }
         s_cgm_done = 1;
     } else if (rc == 0) {
         s_cgm_needs_off = 1;
@@ -311,10 +313,10 @@ void ml_avoc_cloud_game_mode_session_begin(int enable)
     pthread_mutex_lock(&s_lock);
     pthread_mutex_lock(&s_cgm_mu);
     int current = atomic_load_explicit(&s_cgm_gen, memory_order_acquire) == session_gen;
-    int was_active = current && s_cgm_needs_off;
+    int needs_off = current && s_cgm_needs_off;
     pthread_mutex_unlock(&s_cgm_mu);
 
-    if (was_active) {
+    if (needs_off) {
         int rc = avoc_set_cloud_game_mode_locked(0, CGM_SET_MAX_RETRIES);
         if (rc == 0) {
             pthread_mutex_lock(&s_cgm_mu);
