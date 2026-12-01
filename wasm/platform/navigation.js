@@ -1669,10 +1669,12 @@ const Views = {
         'selectResolution',
         'selectFramerate',
         'selectBitrate',
-        'framePacingBtn',
-        'selectStreamingEngine',
-        'ambilightBtn'
+        'selectStreamingEngine'
       ];
+      if ($('#selectStreamingEngine').data('value') === 'EMSS') {
+        items.push('framePacingBtn');
+      }
+      items.push('ambilightBtn');
       if ($('#ambilightSwitch').prop('checked')) {
         if ($('#ipAddressFieldModeSwitch').prop('checked')) {
           items.push('ambilightWledIpField1', 'ambilightWledIpField2',
