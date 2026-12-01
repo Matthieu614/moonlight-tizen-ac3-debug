@@ -715,6 +715,12 @@ static int VidDecSubmit(PDECODE_UNIT du)
     packet.pts_ns = pts_ns;
     packet.duration_ns = 1000000000ull / (uint64_t)s_fps;
 
+    /*
+     * Pace only the decoded-video feeder. The setting is supplied from the
+     * existing Moonlight switch; disabled mode adds no wait to the old path.
+     */
+    esplus_frame_pace(packet.pts_ns);
+
     {
         const int measure_submit_time =
             collect_stats && __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE);
