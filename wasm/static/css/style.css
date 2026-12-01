@@ -3384,6 +3384,8 @@ body[data-color-theme="black-orange"] #background-layer {
 }
 #main-ui-layer[data-ambient-background="cells"].cells-active .cells-background {
     display: block;
+}
+#main-ui-layer[data-ambient-background="cells"].cells-active.ambient-trails-ready .cells-background {
     opacity: 1;
 }
 #main-content.settings-view-active > .cells-background,
