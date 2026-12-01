@@ -27,6 +27,7 @@ jobs:
           node wasm/static/js/i18n-sync.js --check
           node tests/gamepad_mask_test.js
           node tests/ambient_ground_test.js
+          node tests/ambient_pipelines_test.js
           node tests/ambient_webgl_preview_test.js
 
       - name: Lint PR validation workflow

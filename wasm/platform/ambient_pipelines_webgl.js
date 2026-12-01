@@ -6,6 +6,7 @@
   'use strict';
 
   var PIPE_COUNT = 30;
+  var TRAIL_RESET_FRAMES = 360;
   var TAU = Math.PI * 2;
   var TURN_AMOUNT = TAU / 8;
   var pipes = [];
@@ -116,10 +117,10 @@
     pipe.x = random(width);
     pipe.y = height * 0.5;
     pipe.direction = Math.random() < 0.5 ? Math.PI * 0.5 : TAU - Math.PI * 0.5;
-    pipe.speed = 0.5 + random(1.0);
+    pipe.speed = 1.15 + random(1.65);
     pipe.life = 0;
-    pipe.ttl = 100 + random(300);
-    pipe.radius = 12 + random(8);
+    pipe.ttl = 140 + random(360);
+    pipe.radius = 18 + random(12);
     pipe.colorIndex = Math.floor(random(60));
   }
 
@@ -209,10 +210,10 @@
 
     // Fade the accumulated trail buffer, then deposit the current circular
     // marks. This mirrors the original persistent-canvas feedback loop.
-    // Retain trails for several seconds while fading their premultiplied
-    // color and alpha together. The original Canvas renderer accumulates
-    // marks over the pipe lifetime instead of painting an opaque backdrop.
-    var fade = [0, 0, 0, 0.006];
+    // Fade trails progressively, then periodically clear the accumulation
+    // buffer so no low-alpha residue can survive indefinitely. The reset is
+    // transparent and happens before this frame's new circles are deposited.
+    var fade = [0, 0, 0, 0.015];
     appendVertex(0, 0, 0, 0, 0, fade);
     appendVertex(8, width * 2, 0, 0, 0, fade);
     appendVertex(16, 0, height * 2, 0, 0, fade);
@@ -229,6 +230,10 @@
     gl.uniform1f(renderModeLocation, 0.0);
     gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (tick % TRAIL_RESET_FRAMES === 0) {
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
     gl.uniform1f(renderModeLocation, 1.0);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.drawArrays(gl.TRIANGLES, 3, PIPE_COUNT * 6);
