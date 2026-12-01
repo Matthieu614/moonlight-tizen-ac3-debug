@@ -4,7 +4,7 @@
 
   var effect = null;
   var activeContainer = null;
-  var ACCENT_BRIGHTNESS_FACTOR = 0.6;
+  var ACCENT_BRIGHTNESS_FACTOR = 0.3;
 
   function readAccentColor() {
     var value = global.getComputedStyle(document.body)
