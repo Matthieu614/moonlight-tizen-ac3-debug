@@ -84,8 +84,9 @@ assert.ok(!engineApi.includes('g_avoc_cloud_game_mode_request_sent') &&
 assert.ok(messagesJs.includes("}, 1500);") &&
   messagesJs.includes("performanceStatsFirstRevealRequestReady = true;") &&
   messagesJs.includes("!performanceStatsFirstRevealRequestReady) return;") &&
-  !messagesJs.includes("window._activeStreamingEngine === 'ESPLUSPLAYER' &&\n      !performanceStatsGameModeStatusReady"),
-  'the first diagnostics overlay request must be delayed uniformly at stream startup rather than gated on a specific engine event');
+  !messagesJs.includes("window._activeStreamingEngine === 'ESPLUSPLAYER' &&\n      !performanceStatsGameModeStatusReady") &&
+  messagesJs.includes("setPerformanceStatsPill('game', window._confirmedGameMode);"),
+  'the first diagnostics overlay request must be delayed uniformly, while Game Mode continues through the common indicator update path');
 assert.ok(!engineApi.includes('ml_avoc_force_game_mode_off') &&
   !engineAvoc.includes('avoc_set_game_mode') &&
   !engineAvoc.includes('avoc_get_game_mode'),
