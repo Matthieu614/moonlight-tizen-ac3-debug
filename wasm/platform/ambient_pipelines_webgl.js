@@ -248,7 +248,9 @@
 
     // Use elapsed time rather than a fixed per-frame amount, so trails fade
     // consistently at 30/60/120 Hz and after temporary frame-rate drops.
-    // A 10-second half-life keeps the trails visible without making them permanent.
+    // A 2.5-second half-life plus a two-level cutoff makes every trace vanish
+    // completely after roughly ten seconds. Only the accumulated trail texture
+    // is affected; the current pipe heads are drawn afterwards at full strength.
     // Decay an off-screen RGBA8 trail texture and explicitly zero values below
     // two 8-bit levels. This prevents low-alpha pixels sticking at the buffer's
     // quantization floor. Live pipe heads are drawn after this pass.
