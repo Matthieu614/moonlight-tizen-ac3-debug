@@ -15,6 +15,7 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 - **Installer refinements:** Improved device detection and made minor visual adjustments to the installer interface.
 
 ### Fixed
+- **Settings dropdown initial selection:** Fixed dropdown controls in Settings not initially displaying the currently selected option.
 - **Smart Hub quick stream startup:** Improved the robustness of stream launches from Samsung Smart Hub app cards, handling edge cases where a launch is triggered while the Moonlight interface is already open or another stream is already in progress.
 - **Native WMP control-channel lifecycle:** Hardened control-input forwarding so it uses only an already-established communication channel and never attempts to reconnect or start the native WMP service when that channel is unavailable. This prevents control messages from interfering with WMP service startup or shutdown.
 
