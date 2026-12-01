@@ -3323,3 +3323,36 @@ body[data-color-theme="black-orange"] #background-layer {
     margin-right: 0.65em;
     color: #ffbf47;
 }
+
+
+/* Vanta Waves ambient background (Ground). */
+.ground-background {
+    display: none;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0;
+    transition: opacity 700ms ease-in-out;
+}
+#main-ui-layer[data-ambient-background="ground"].ground-active .ground-background {
+    display: block;
+}
+#main-ui-layer[data-ambient-background="ground"].ground-active.ambient-trails-ready .ground-background {
+    opacity: 1;
+}
+#main-content.settings-view-active > .ground-background,
+#main-ui-layer.ambient-background-hidden .ground-background {
+    display: none !important;
+}
+.ambient-ground-vanta {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
