@@ -6847,6 +6847,7 @@ const AMBIENT_BACKGROUND_PRESETS = {
   'symbols': 'symbols-active',
   'pipelines': 'pipelines-active',
   'ground': 'ground-active',
+  'cells': 'cells-active',
   'none': null
 };
 var ambientBackgroundPreset = 'waves';
@@ -9466,6 +9467,7 @@ function applyColorTheme(theme) {
   focusedColorTheme = activeColorTheme;
   document.body.setAttribute('data-color-theme', activeColorTheme);
   if (window.AmbientGroundVanta) window.AmbientGroundVanta.updateThemeColor();
+  if (window.AmbientCellsVanta) window.AmbientCellsVanta.updateThemeColors();
   syncColorThemeCards();
 }
 
@@ -10063,6 +10065,17 @@ function deactivateAmbientGroundBackground() {
   if (window.AmbientGroundVanta) window.AmbientGroundVanta.stop();
 }
 
+function activateAmbientCellsBackground(target) {
+  var container = target || document.getElementById('ambient-cells');
+  if (container && window.AmbientCellsVanta) {
+    window.AmbientCellsVanta.start(container);
+  }
+}
+
+function deactivateAmbientCellsBackground() {
+  if (window.AmbientCellsVanta) window.AmbientCellsVanta.stop();
+}
+
 // Each background owns its implementation details. The application interacts
 // only with the common activate/deactivate contract below.
 var AMBIENT_BACKGROUND_LIFECYCLE = {
@@ -10085,6 +10098,10 @@ var AMBIENT_BACKGROUND_LIFECYCLE = {
   ground: {
     activate: activateAmbientGroundBackground,
     deactivate: deactivateAmbientGroundBackground
+  },
+  cells: {
+    activate: activateAmbientCellsBackground,
+    deactivate: deactivateAmbientCellsBackground
   },
   none: {
     activate: function() {},
@@ -10141,7 +10158,8 @@ function applyAmbientBackgroundPreset(preset, persist) {
   var previousPreset = ambientBackgroundPreset;
   ambientBackgroundPreset = Object.prototype.hasOwnProperty.call(AMBIENT_BACKGROUND_PRESETS, preset)
     ? preset : 'waves';
-  if ((ambientBackgroundPreset === 'pipelines' || ambientBackgroundPreset === 'ground') && !ambientWebGL2Supported) {
+  if ((ambientBackgroundPreset === 'pipelines' || ambientBackgroundPreset === 'ground' ||
+      ambientBackgroundPreset === 'cells') && !ambientWebGL2Supported) {
     ambientBackgroundPreset = 'waves';
   }
   if (previousPreset !== ambientBackgroundPreset) {
@@ -10156,7 +10174,8 @@ function applyAmbientBackgroundPreset(preset, persist) {
       (ambientBackgroundPreset === 'bubbles' ? 'Bubbles' :
         (ambientBackgroundPreset === 'symbols' ? 'Symbols' :
           (ambientBackgroundPreset === 'pipelines' ? 'Pipelines' :
-            (ambientBackgroundPreset === 'ground' ? 'Ground' : 'Waves'))));
+            (ambientBackgroundPreset === 'ground' ? 'Ground' :
+              (ambientBackgroundPreset === 'cells' ? 'Cells' : 'Waves')))));
     selector.textContent = window.i18n && typeof window.i18n.t === 'function'
       ? window.i18n.t(presetLabelKey)
       : selectedLabel;
@@ -10183,8 +10202,10 @@ function loadAmbientBackgroundPreference() {
   ambientWebGL2Supported = probeWebGLContext('webgl2');
   var pipelinesOption = document.querySelector('.ambientBackgroundMenu .mdl-menu__item[data-value="pipelines"]');
   var groundOption = document.querySelector('.ambientBackgroundMenu .mdl-menu__item[data-value="ground"]');
+  var cellsOption = document.querySelector('.ambientBackgroundMenu .mdl-menu__item[data-value="cells"]');
   if (pipelinesOption) pipelinesOption.style.display = ambientWebGL2Supported ? '' : 'none';
   if (groundOption) groundOption.style.display = ambientWebGL2Supported ? '' : 'none';
+  if (cellsOption) cellsOption.style.display = ambientWebGL2Supported ? '' : 'none';
   getData('ambientBackgroundPreset', function(previousValue) {
     var storedValue = previousValue && previousValue.ambientBackgroundPreset;
     ambientBackgroundPreferenceLoaded = true;
@@ -10204,7 +10225,8 @@ function loadAmbientBackgroundPreference() {
 
 function saveAmbientBackgroundPreset() {
   var chosenPreset = $(this).data('value');
-  if (!chosenPreset || (chosenPreset === 'ground' && !ambientWebGL2Supported)) return;
+  if (!chosenPreset ||
+      ((chosenPreset === 'ground' || chosenPreset === 'cells') && !ambientWebGL2Supported)) return;
   applyAmbientBackgroundPreset(chosenPreset, true);
 }
 
