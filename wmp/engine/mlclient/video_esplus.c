@@ -14,6 +14,7 @@
 #include "esplus_player.h"
 #include "mldiag.h"
 #include "mltrace.h"
+#include "video_pts.h"
 
 
 #define VLOG(...) do { fprintf(stderr, "[video] " __VA_ARGS__); MLT("video: " __VA_ARGS__); } while (0)
@@ -24,9 +25,9 @@ static uint8_t *s_scratch;
 static size_t s_scratch_cap;
 static uint64_t s_base_pts_us;
 static int s_have_base;
-static uint64_t s_arrival_base_ms;
+static uint64_t s_arrival_base_ns;
 static int s_have_arrival;
-static int64_t s_prev_pts_ms;
+static uint64_t s_prev_pts_ns;
 static int s_have_prev;
 static uint32_t s_skip_seq;
 static unsigned s_video_units;
@@ -441,9 +442,9 @@ static void VidDecStart(void)
     MLT("video start");
     s_base_pts_us = 0;
     s_have_base = 0;
-    s_arrival_base_ms = 0;
+    s_arrival_base_ns = 0;
     s_have_arrival = 0;
-    s_prev_pts_ms = 0;
+    s_prev_pts_ns = 0;
     s_have_prev = 0;
     s_skip_seq = esplus_sample_seq() - 1;
     s_video_units = 0;
@@ -545,7 +546,7 @@ static int VidDecSubmit(PDECODE_UNIT du)
     wmp_esplus_packet_t packet;
     wmp_esplus_submit_result_t result;
     size_t offset = 0;
-    int64_t pts_ms;
+    uint64_t pts_ns;
 
     if (__atomic_exchange_n(&s_video_rebuild_reset_pending, 0, __ATOMIC_ACQ_REL)) {
         s_rebuilt_waiting_for_idr = 1;
@@ -684,28 +685,34 @@ static int VidDecSubmit(PDECODE_UNIT du)
         s_have_base = 1;
     }
     if (esplus_lat_mode() == ESPLUS_LAT_ARRIVAL) {
-        uint64_t now = esplus_mono_ms();
-        if (!s_have_arrival) {
-            s_arrival_base_ms = now;
-            s_have_arrival = 1;
-        }
-        pts_ms = (int64_t)(now - s_arrival_base_ms);
+        /*
+         * Use the shared monotonic stream clock directly. The arrival mode is
+         * synthetic, but it should not be quantized to whole milliseconds.
+         */
+        uint64_t now_ns = esplus_stream_clock_pts_ns();
+        pts_ns = wmp_video_pts_from_arrival_ns(
+            now_ns, &s_arrival_base_ns, &s_have_arrival);
     } else {
-        /* Common C timestamps are microseconds; ESPlus timing is milliseconds. */
-        pts_ms = (int64_t)((du->presentationTimeUs - s_base_pts_us) / 1000ull);
-        if (esplus_lat_mode() == ESPLUS_LAT_NUDGE)
-            pts_ms -= esplus_correction_ms();
+        /*
+         * Common C supplies presentationTimeUs. Preserve its microsecond
+         * precision through the neutral packet; the selected native ABI
+         * performs any required conversion (SET uses milliseconds, ADD ns).
+         */
+        int64_t correction_us = esplus_lat_mode() == ESPLUS_LAT_NUDGE
+            ? esplus_correction_us() : 0;
+        pts_ns = wmp_video_pts_from_source_us(
+            du->presentationTimeUs, s_base_pts_us, correction_us);
     }
-    if (pts_ms < 0) pts_ms = 0;
-    if (s_have_prev && pts_ms <= s_prev_pts_ms) pts_ms = s_prev_pts_ms + 1;
-    s_prev_pts_ms = pts_ms;
+    pts_ns = wmp_video_pts_make_monotonic_ns(
+        pts_ns, s_prev_pts_ns, s_have_prev);
+    s_prev_pts_ns = pts_ns;
     s_have_prev = 1;
 
     memset(&packet, 0, sizeof(packet));
     packet.type = WMP_ESPLUS_STREAM_VIDEO;
     packet.data = s_scratch;
     packet.size = (uint32_t)offset;
-    packet.pts_ns = (uint64_t)pts_ms * 1000000ull;
+    packet.pts_ns = pts_ns;
     packet.duration_ns = 1000000000ull / (uint64_t)s_fps;
 
     {
