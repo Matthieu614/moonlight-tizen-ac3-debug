@@ -298,6 +298,7 @@
     active = false;
     if (frameHandle) cancelAnimationFrame(frameHandle);
     frameHandle = 0;
+    if (canvas) canvas.removeEventListener('webglcontextlost', handleContextLost, false);
     if (gl && !lost) {
       if (vertexBuffer) gl.deleteBuffer(vertexBuffer);
       if (texture) gl.deleteTexture(texture);
