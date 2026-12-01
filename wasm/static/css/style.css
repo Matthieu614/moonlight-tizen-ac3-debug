@@ -2402,6 +2402,12 @@ body[data-color-theme="black-orange"] #background-layer {
 #systemInfoText > span {
     display: block;
 }
+#systemInfoText .system-info-label {
+    opacity: 0.5;
+}
+#systemInfoText .system-info-value {
+    opacity: 1;
+}
 #systemInfoWebGLPreview {
     position: absolute;
     z-index: 0;
