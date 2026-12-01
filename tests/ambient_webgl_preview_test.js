@@ -42,6 +42,9 @@ assert.match(platform,
 assert.match(platform,
   /function applyColorTheme\(theme\)[\s\S]*?updateAboutWebGLPreviewTheme\(\);/,
   'the independent About preview must follow live theme changes');
+assert.match(platform,
+  /function applyAmbientBackgroundPreset\(preset, persist\)[\s\S]*?aboutPreview\.hasAttribute\('data-preview-preset'\)[\s\S]*?updateAboutWebGLPreview\(true\);/,
+  'changing the selected ambient preset must replace the preview without touching the main renderer');
 for (const moduleName of ['ambient_pipelines_webgl.js', 'ambient_ground_vanta.js', 'ambient_cells_vanta.js']) {
   const moduleSource = fs.readFileSync(
     path.join(__dirname, '../wasm/platform/' + moduleName), 'utf8');
