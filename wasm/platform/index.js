@@ -4649,6 +4649,7 @@ function showSettingsOverview(category) {
 // The About card owns a completely independent WebGL renderer. It never
 // borrows, stops, or changes the lifecycle of the full-screen background.
 var aboutWebGLPreviewRenderer = null;
+var aboutWebGLPreviewRequested = false;
 
 function stopAboutWebGLPreview() {
   if (aboutWebGLPreviewRenderer) {
@@ -4667,7 +4668,27 @@ function stopAboutWebGLPreview() {
 }
 
 function createAboutWebGLPreviewRenderer(preset) {
-  if (!ambientWebGL2Supported || !window.WebGL2RenderingContext) return null;
+  // The original three WebGL backgrounds use singleton renderers. The main
+  // background is stopped while Settings is open, so these adapters give the
+  // About card the same renderer lifecycle without touching its DOM container.
+  if (preset === 'waves' && window.AmbientWavesWebGL) {
+    return {
+      start: function(container) { return window.AmbientWavesWebGL.start(container); },
+      stop: function() { window.AmbientWavesWebGL.stop(); }
+    };
+  }
+  if (preset === 'bubbles' && window.AmbientBubblesWebGL) {
+    return {
+      start: function(container) { return window.AmbientBubblesWebGL.start(container); },
+      stop: function() { window.AmbientBubblesWebGL.stop(); }
+    };
+  }
+  if (preset === 'symbols' && window.AmbientSymbolsWebGL) {
+    return {
+      start: function(container) { return window.AmbientSymbolsWebGL.start(container); },
+      stop: function() { window.AmbientSymbolsWebGL.stop(); }
+    };
+  }
   if (preset === 'pipelines' && window.AmbientPipelinesWebGL) {
     return window.AmbientPipelinesWebGL.createInstance();
   }
@@ -4691,6 +4712,7 @@ function updateAboutWebGLPreviewTheme() {
 }
 
 function updateAboutWebGLPreview(active) {
+  aboutWebGLPreviewRequested = active === true;
   var preview = document.getElementById('systemInfoWebGLPreview');
   if (!preview) return;
   if (updateAboutWebGLPreview.startTimer) {
@@ -4700,8 +4722,7 @@ function updateAboutWebGLPreview(active) {
 
   stopAboutWebGLPreview();
   if (!active || !ambientBackgroundPreferenceLoaded ||
-      !ambientWebGL2Supported || !window.WebGL2RenderingContext ||
-      ['pipelines', 'ground', 'cells'].indexOf(ambientBackgroundPreset) === -1) {
+      ['waves', 'bubbles', 'symbols', 'pipelines', 'ground', 'cells'].indexOf(ambientBackgroundPreset) === -1) {
     return;
   }
 
@@ -10282,8 +10303,9 @@ function applyAmbientBackgroundPreset(preset, persist) {
 
   // If the preference changes while About is visible, replace only its
   // independent preview instance; the full-screen renderer remains untouched.
-  var aboutPreview = document.getElementById('systemInfoWebGLPreview');
-  if (aboutPreview && aboutPreview.hasAttribute('data-preview-preset')) {
+  if (aboutWebGLPreviewRequested) {
+    // The preference may finish loading after About was opened. Retry from the
+    // requested view state, not from a data attribute that does not exist yet.
     updateAboutWebGLPreview(true);
   }
 
