@@ -12,6 +12,9 @@ This project vendors the source code of several third-party libraries directly i
 | `libgamestream` | [moonlight-stream/moonlight-embedded](https://github.com/moonlight-stream/moonlight-embedded) | Monitoring reference: [`274d3db3`](https://github.com/moonlight-stream/moonlight-embedded/commit/274d3db34da764344a7a402ee74e6080350ac0cd), a known upstream change to `libgamestream/http.c` from 25 March 2024. | This is a partial vendored snapshot with local Tizen/IPv6/HTTP changes; its precise upstream base commit cannot be established confidently from the current tree. The monitoring reference is deliberately documented as such. |
 | ENet (inside `moonlight-common-c/enet`) | Tracked as part of the [Moonlight Common C source tree](https://github.com/moonlight-stream/moonlight-common-c) | Bundled source snapshot; no separate root-level submodule or independently verified pin. | Review the ENet submodule reference and compatibility notes when assessing Moonlight Common C updates. Do not replace it with an arbitrary system ENet version. |
 
+| `three.js` | [mrdoob/three.js](https://github.com/mrdoob/three.js) | **r134**, `wasm/static/vendor/three-r134.min.js` | Vendored for the Vanta.js Waves-based Ground ambient background; MIT license included alongside the asset. |
+| `Vanta.js` | [tengbao/vanta](https://github.com/tengbao/vanta) | **0.5.24**, `wasm/static/vendor/vanta-waves-0.5.24.min.js` | Only the Waves effect bundle is included. Requires the vendored Three.js build; no CDN or runtime network access. MIT license included alongside the asset. |
+
 ## Bundled compatibility headers
 
 The `ports/include` directory contains header snapshots used by the Emscripten/Tizen build rather than ordinary independently managed library checkouts. Their embedded version identifiers currently indicate:
