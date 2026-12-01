@@ -9980,7 +9980,9 @@ function destroyAmbientBackground(preset) {
     if (typeof window.stopAmbientWavesWebGL === 'function') window.stopAmbientWavesWebGL();
     var waveSvg = document.getElementById('ambient-wave-svg');
     if (waveSvg) {
-      if (!ambientWaveTemplate) ambientWaveTemplate = waveSvg.cloneNode(true);
+      // Keep only the static markup needed to recreate the fallback later;
+      // do not retain a detached, animated SVG DOM subtree in memory.
+      if (!ambientWaveTemplate) ambientWaveTemplate = waveSvg.outerHTML;
       if (waveSvg.parentNode) waveSvg.parentNode.removeChild(waveSvg);
     }
     return;
@@ -10014,9 +10016,13 @@ function restoreAmbientWaveBackground() {
   var waveWrapper = document.getElementById('ambient-trails');
   if (!waveWrapper) return;
   if (!document.getElementById('ambient-wave-svg') && ambientWaveTemplate) {
-    // Reattach the detached SVG instead of cloning it, keeping only one copy
-    // of the animated wave tree in memory across hide/show cycles.
-    waveWrapper.appendChild(ambientWaveTemplate);
+    // Recreate the fallback from lightweight markup after its previous DOM
+    // subtree was discarded during deactivation.
+    var waveTemplate = document.createElement('template');
+    waveTemplate.innerHTML = ambientWaveTemplate;
+    var waveSvg = waveTemplate.content.firstElementChild;
+    if (waveSvg) waveWrapper.appendChild(waveSvg);
+    ambientWaveTemplate = null;
   }
   // Start WebGL whether the original SVG was already present or reattached.
   // The SVG remains visible if WebGL initialization fails.
