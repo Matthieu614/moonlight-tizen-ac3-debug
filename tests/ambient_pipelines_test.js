@@ -17,5 +17,7 @@ assert.match(source, /pipe\.radius = 30 \+ random\(18\);/,
   'Pipelines circles must be substantially larger');
 assert.match(source, /pipe\.ttl = 420 \+ random\(600\);/,
   'Pipelines circles must have much longer travel paths');
+assert.match(source, /function createInstance\(\)[\s\S]*?createInstance: createInstance/,
+  'Pipelines must expose isolated renderer instances for the About preview');
 
-console.log('Pipelines motion and progressive trail-fade tests passed.');
+console.log('Pipelines motion, progressive trail-fade, and isolated-instance tests passed.');
