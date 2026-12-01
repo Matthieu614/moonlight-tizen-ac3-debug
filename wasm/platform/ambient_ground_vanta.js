@@ -2,6 +2,8 @@
 (function(global) {
   'use strict';
 
+  function createInstance() {
+
   var effect = null;
   var activeContainer = null;
   var ACCENT_BRIGHTNESS_FACTOR = 0.3;
@@ -141,9 +143,14 @@
     }
   }
 
+    return { start: start, stop: stop, updateThemeColor: updateThemeColor };
+  }
+
+  var defaultInstance = createInstance();
   global.AmbientGroundVanta = {
-    start: start,
-    stop: stop,
-    updateThemeColor: updateThemeColor
+    start: defaultInstance.start,
+    stop: defaultInstance.stop,
+    updateThemeColor: defaultInstance.updateThemeColor,
+    createInstance: createInstance
   };
 })(window);

@@ -2385,6 +2385,7 @@ body[data-color-theme="black-orange"] #background-layer {
 }
 #systemInfoBtn {
     position: relative;
+    isolation: isolate;
     overflow: hidden;
 }
 #systemInfoText {
@@ -2411,7 +2412,7 @@ body[data-color-theme="black-orange"] #background-layer {
 #systemInfoWebGLPreview {
     position: absolute;
     z-index: 0;
-    inset: -15px -12px -12px;
+    inset: 0;
     display: block;
     margin: 0;
     overflow: hidden;
