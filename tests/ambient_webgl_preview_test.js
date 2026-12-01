@@ -37,8 +37,8 @@ assert.doesNotMatch(platform.slice(platform.indexOf('function updateAboutWebGLPr
   /AMBIENT_BACKGROUND_LIFECYCLE|deactivateAmbientBackground\(/,
   'About preview must not interfere with the full-screen ambient lifecycle');
 assert.match(platform,
-  /function startPreviewWhenReady\(attempt\)[\s\S]*?preview\.getBoundingClientRect\(\)[\s\S]*?var started = activateAmbientBackground\(preview\);[\s\S]*?preview\.querySelector\('canvas'\)[\s\S]*?attempt < 20/,
-  'About preview must retry until a renderer successfully creates its canvas');
+  /function startPreviewWhenReady\(attempt\)[\s\S]*?preview\.getBoundingClientRect\(\)[\s\S]*?aboutWebGLPreviewRenderer\.start\(preview\)[\s\S]*?preview\.querySelector\('canvas'\)[\s\S]*?attempt < 20/,
+  'About preview must retry until its independent renderer successfully creates its canvas');
 assert.match(platform,
   /function applyColorTheme\(theme\)[\s\S]*?updateAboutWebGLPreviewTheme\(\);/,
   'the independent About preview must follow live theme changes');
