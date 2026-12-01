@@ -38,6 +38,7 @@ assert.ok(engineAvoc.includes('sleep(1)') &&
   engineAvoc.indexOf('sleep(1)') < engineAvoc.indexOf('log_avoc_state("START/ENABLE")'),
   'deferred AVOC diagnostics must retain the one-second post-setter delay');
 assert.ok(engineAvoc.includes('s_cgm_gen') &&
+  engineAvoc.includes('s_cgm_needs_off') &&
   engineAvoc.includes('need_rollback') &&
   engineAvoc.includes('avoc_set_cloud_game_mode_locked(0, CGM_SET_MAX_RETRIES)') &&
   engineAvoc.includes('pthread_detach'),
@@ -78,8 +79,10 @@ assert.ok(!engineApi.includes('g_avoc_cloud_game_mode_request_sent') &&
   !engineApi.includes('g_avoc_cloud_game_mode_requested'),
   'the old one-shot AVOC request flags must be removed');
 assert.ok(messagesJs.includes("if (performanceStatsPresentationInitialized) {") &&
-  messagesJs.includes("setPerformanceStatsPill('game', window._confirmedGameMode);"),
-  'the Game Mode overlay indicator must accept the delayed setter-confirmed status after video reveal');
+  messagesJs.includes("setPerformanceStatsPill('game', window._confirmedGameMode);") &&
+  messagesJs.includes("if (!performanceStatsGameModeStatusReady && window._activeStreamingEngine === 'EMSS')") &&
+  messagesJs.includes("if (window._activeStreamingEngine === 'EMSS') {\n      performanceStatsGameModeStatusReady = true;"),
+  'the overlay must preserve pending native Game Mode status through both normal and fallback first reveal');
 assert.ok(!engineApi.includes('ml_avoc_force_game_mode_off') &&
   !engineAvoc.includes('avoc_set_game_mode') &&
   !engineAvoc.includes('avoc_get_game_mode'),
