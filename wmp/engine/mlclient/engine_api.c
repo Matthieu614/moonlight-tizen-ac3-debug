@@ -32,8 +32,6 @@ extern uint32_t AudEsplus_TakeOpusSoftwareDecodeAverageUs(void);
 
 static int g_dolby_passthrough_enabled;
 static int g_audio_enabled = 1;
-static int g_avoc_cloud_game_mode_request_sent;
-static int g_avoc_cloud_game_mode_requested;
 static volatile int g_running;   /* 1 while a session is up */
 static volatile int g_started;   /* 1 once LiStartConnection succeeded (needs LiStop) */
 
@@ -170,8 +168,6 @@ static void cl_stageComplete(int stage) {
 /* Shared tail of both start paths: callbacks, LiStartConnection, input.
    Uses g_sc/g_si. Returns 0 or 1 (LiStartConnection failed). */
 static int start_connection(int game_mode) {
-  __atomic_store_n(&g_avoc_cloud_game_mode_requested, game_mode != 0, __ATOMIC_RELEASE);
-  __atomic_store_n(&g_avoc_cloud_game_mode_request_sent, 0, __ATOMIC_RELEASE);
   g_stream_info_last_time_ms = 0;  /* First poll establishes the post-handshake baseline. */
   g_stream_info_last_video_bytes = 0;
   g_stream_info_last_audio_bytes = 0;
@@ -262,6 +258,9 @@ static int start_connection(int game_mode) {
                     (const unsigned char *)g_sc.remoteInputAesKey, 0, rtspscheme };
   { unsigned id; memcpy(&id, g_sc.remoteInputAesIv, 4); dc.rikeyid = (int)ntohl(id); }   /* rikeyid is the IV's first 4 bytes, big-endian */
   mldiag_reset(&dc);
+  /* Initialize AVOC session state before Common C can start renderer callbacks. */
+  ml_avoc_cloud_game_mode_session_begin(game_mode);
+
   /* Publish the active state before Common C starts its worker threads.
    * connectionTerminated may be called from a renderer callback as soon as
    * LiStartConnectionEx starts processing. Setting g_running after the call
@@ -270,8 +269,8 @@ static int start_connection(int game_mode) {
   int err = LiStartConnectionEx(&g_si, &g_sc, &cl, &dr, arCallbacks, NULL, 0, NULL, 0,
                                 g_audio_enabled);
   if (err != 0) {
-    __atomic_store_n(&g_avoc_cloud_game_mode_requested, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&g_running, 0, __ATOMIC_RELEASE);
+    ml_avoc_cloud_game_mode_session_end();
     fprintf(stderr, "[ml] LiStartConnectionEx failed: %d\n", err);
     MLT("start_connection -> 1 (LiStartConnectionEx %d)", err);
     return 1;
@@ -293,7 +292,6 @@ int ml_engine_start(const char *host, int appId, const char *pin,
       bitrate_kbps, datadir ? datadir : "(null)");
   if (g_running) { MLT("ml_engine_start -> 0 (already streaming)"); return 0; }
   if (g_started) ml_engine_stop();  /* previous session ended by host drop but was never stopped */
-  __atomic_store_n(&g_avoc_cloud_game_mode_request_sent, 0, __ATOMIC_RELEASE);
   g_audio_enabled = 1;
   mldiag_reset(NULL);   /* an early failure must not report the previous session */
   if (!host) { MLT("ml_engine_start -> 2 (no host)"); return 2; }
@@ -370,24 +368,8 @@ uint32_t ml_engine_take_opus_software_decode_average_us(void) {
 
 int ml_engine_video_ready(void) {
   int ready = esplus_video_ready();
-
-  /* Wait until ESPlus has started video playback before asking the TV firmware
-   * to activate Cloud Game Mode. Consume the request once, regardless of result. */
-  if (ready && __atomic_exchange_n(&g_avoc_cloud_game_mode_requested, 0, __ATOMIC_ACQ_REL) &&
-      __atomic_load_n(&g_running, __ATOMIC_ACQUIRE)) {
-    MLT("TV AVOC: activating Cloud Game Mode after ESPlus video is ready");
-    int cloud_game_mode_rc = ml_avoc_set_cloud_game_mode_with_retry(1, 3);
-    MLT("TV AVOC: Cloud Game Mode activation completed with raw ret=%d",
-        cloud_game_mode_rc);
-
-    /* Only schedule the matching OFF request when firmware accepted ON. */
-    if (cloud_game_mode_rc == 0) {
-      __atomic_store_n(&g_avoc_cloud_game_mode_request_sent, 1, __ATOMIC_RELEASE);
-    } else {
-      MLT("TV AVOC: activation failed; Cloud Game Mode will not be disabled at stream stop");
-    }
-  }
-
+  if (ready)
+    ml_avoc_cloud_game_mode_on_video_ready_tick();
   return ready;
 }
 
@@ -640,7 +622,7 @@ int ml_engine_get_capture_timing_info(ml_engine_capture_timing_info *out) {
 int ml_engine_last_error(char *buf, int len) { return mldiag_last(buf, len); }
 
 int ml_engine_get_cloud_game_mode_status(void) {
-  return __atomic_load_n(&g_avoc_cloud_game_mode_request_sent, __ATOMIC_ACQUIRE);
+  return ml_avoc_cloud_game_mode_status();
 }
 
 int ml_engine_running(void) {   /* polled every 500 ms by the host: trace only changes */
@@ -659,7 +641,6 @@ void ml_engine_wait(void) {
 }
 
 void ml_engine_stop(void) {
-  __atomic_store_n(&g_avoc_cloud_game_mode_requested, 0, __ATOMIC_RELEASE);
   ml_engine_set_performance_stats_enabled(0);
   MLT("ml_engine_stop started=%d", g_started);
   g_running = 0;
@@ -672,15 +653,10 @@ void ml_engine_stop(void) {
     MLT("ml_engine_stop -> no active connection to tear down");
   }
   /*
-   * Cloud Game Mode is disabled after ESPlus releases the player. It is the
-   * dedicated AVOC state for the internal player, not the HDMI source/global
-   * Game Mode configuration.
+   * End the AVOC session only after ESPlus releases the player. The AVOC
+   * module serializes this OFF against any in-flight activation or rollback.
    */
-  if (__atomic_exchange_n(&g_avoc_cloud_game_mode_request_sent, 0, __ATOMIC_ACQ_REL)) {
-    int cloud_game_mode_rc = ml_avoc_set_cloud_game_mode_with_retry(0, 3);
-    MLT("TV AVOC: Cloud Game Mode deactivation completed with raw ret=%d",
-        cloud_game_mode_rc);
-  }
+  ml_avoc_cloud_game_mode_session_end();
   MLT("ml_engine_stop -> done");
 }
 
@@ -722,7 +698,6 @@ static int start_session_impl(const char *host, int width, int height, int fps, 
       hdr, audio_config ? audio_config : "(null)", full_range, audio_enabled != 0);
   if (g_running) { MLT("ml_engine_start_session -> 0 (already streaming)"); return 0; }
   if (g_started) ml_engine_stop();
-  __atomic_store_n(&g_avoc_cloud_game_mode_request_sent, 0, __ATOMIC_RELEASE);
   g_audio_enabled = audio_enabled != 0;
   mldiag_reset(NULL);   /* an early failure must not report the previous session */
   if (!host || !rikey_hex || strlen(rikey_hex) != 32)
