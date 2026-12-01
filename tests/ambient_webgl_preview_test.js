@@ -24,13 +24,15 @@ assert.match(platform,
   /AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS\.indexOf\(ambientBackgroundPreset\) !== -1/,
   'A saved WebGL-only preset must be replaced when WebGL2 is unavailable');
 for (const preset of ['waves', 'bubbles', 'symbols']) {
-  assert.match(html,
-    new RegExp('class="mdl-menu__item" data-value="' + preset + '"(?![^>]*style="[^"]*display:\\s*none)'),
+  const option = html.match(new RegExp('<li class="mdl-menu__item" data-value="' + preset + '"[^>]*>'));
+  assert.ok(option, preset + ' must exist in the ambient background menu');
+  assert.doesNotMatch(option[0], /style="[^"]*display\\s*:\\s*none/,
     preset + ' must remain visible in the menu without WebGL2');
 }
 for (const preset of ['pipelines', 'ground', 'cells']) {
-  assert.match(html,
-    new RegExp('class="mdl-menu__item" data-value="' + preset + '"[^>]*style="display:\\s*none;"'),
+  const option = html.match(new RegExp('<li class="mdl-menu__item" data-value="' + preset + '"[^>]*>'));
+  assert.ok(option, preset + ' must exist in the ambient background menu');
+  assert.match(option[0], /style="display:\\s*none;"/,
     preset + ' must start hidden until WebGL2 capability is confirmed');
 }
 
