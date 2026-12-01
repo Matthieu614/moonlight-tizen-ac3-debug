@@ -10,6 +10,31 @@ const platform = fs.readFileSync(
   path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
 const styles = fs.readFileSync(
   path.join(__dirname, '../wasm/static/css/style.css'), 'utf8');
+const html = fs.readFileSync(
+  path.join(__dirname, '../wasm/index.html'), 'utf8');
+
+// Only backgrounds with real HTML/CSS fallbacks remain selectable without WebGL2.
+assert.match(platform,
+  /const AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS = \['pipelines', 'ground', 'cells'\]/,
+  'Pipelines, Ground and Cells must be classified as WebGL-only');
+assert.match(platform,
+  /AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS\.forEach\(function\(preset\)[\s\S]*?option\.style\.display = ambientWebGL2Supported \? '' : 'none'/,
+  'The menu must hide every WebGL-only preset when WebGL2 is unavailable');
+assert.match(platform,
+  /AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS\.indexOf\(ambientBackgroundPreset\) !== -1/,
+  'A saved WebGL-only preset must be replaced when WebGL2 is unavailable');
+for (const preset of ['waves', 'bubbles', 'symbols']) {
+  const option = html.match(new RegExp('<li class="mdl-menu__item" data-value="' + preset + '"[^>]*>'));
+  assert.ok(option, preset + ' must exist in the ambient background menu');
+  assert.doesNotMatch(option[0], /style="[^"]*display\s*:\s*none/,
+    preset + ' must remain visible in the menu without WebGL2');
+}
+for (const preset of ['pipelines', 'ground', 'cells']) {
+  const option = html.match(new RegExp('<li class="mdl-menu__item" data-value="' + preset + '"[^>]*>'));
+  assert.ok(option, preset + ' must exist in the ambient background menu');
+  assert.match(option[0], /style="display:\s*none;"/,
+    preset + ' must start hidden until WebGL2 capability is confirmed');
+}
 
 assert.match(pipelines,
   /getContext\('webgl2',\s*\{[^}]*alpha:\s*true[^}]*\}\)/,
@@ -62,12 +87,22 @@ assert.match(platform,
   /function applyAmbientBackgroundPreset\(preset, persist\)[\s\S]*?if\s*\(aboutWebGLPreviewRequested\)[\s\S]*?updateAboutWebGLPreview\(true\);/,
   'Changing the selected preset must replace the About preview even before its preference is loaded');
 
-for (const moduleName of ['ambient_pipelines_webgl.js', 'ambient_ground_vanta.js', 'ambient_cells_vanta.js']) {
+for (const moduleName of [
+  'ambient_waves_webgl.js', 'ambient_bubbles_webgl.js', 'ambient_symbols_webgl.js',
+  'ambient_pipelines_webgl.js', 'ambient_ground_vanta.js', 'ambient_cells_vanta.js'
+]) {
   const moduleSource = fs.readFileSync(
     path.join(__dirname, '../wasm/platform/' + moduleName), 'utf8');
   assert.match(moduleSource, /function createInstance\(\)[\s\S]*?createInstance: createInstance/,
     moduleName + ' must expose isolated renderer instances');
 }
+for (const preset of ['waves', 'bubbles', 'symbols']) {
+  assert.match(factory, new RegExp('Ambient' + preset[0].toUpperCase() + preset.slice(1) +
+    'WebGLFactory\\.createInstance\\(\\)'),
+    preset + ' preview must create a renderer instance independent of the full-screen singleton');
+}
+assert.doesNotMatch(factory, /Ambient(?:Waves|Bubbles|Symbols)WebGL\.start|Ambient(?:Waves|Bubbles|Symbols)WebGL\.stop/,
+  'The About preview must never start or stop a full-screen singleton renderer');
 assert.match(styles,
   /#systemInfoBtn\s*\{[\s\S]*?isolation:\s*isolate;[\s\S]*?background-color:\s*var\(--theme-surface\);/,
   'The system information button must isolate its background layers');

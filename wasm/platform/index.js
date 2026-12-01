@@ -4668,26 +4668,16 @@ function stopAboutWebGLPreview() {
 }
 
 function createAboutWebGLPreviewRenderer(preset) {
-  // The original three WebGL backgrounds use singleton renderers. The main
-  // background is stopped while Settings is open, so these adapters give the
-  // About card the same renderer lifecycle without touching its DOM container.
-  if (preset === 'waves' && window.AmbientWavesWebGL) {
-    return {
-      start: function(container) { return window.AmbientWavesWebGL.start(container); },
-      stop: function() { window.AmbientWavesWebGL.stop(); }
-    };
+  // Every preview gets its own renderer instance. The full-screen renderer
+  // remains exclusively owned by the ambient-background lifecycle.
+  if (preset === 'waves' && window.AmbientWavesWebGLFactory) {
+    return window.AmbientWavesWebGLFactory.createInstance();
   }
-  if (preset === 'bubbles' && window.AmbientBubblesWebGL) {
-    return {
-      start: function(container) { return window.AmbientBubblesWebGL.start(container); },
-      stop: function() { window.AmbientBubblesWebGL.stop(); }
-    };
+  if (preset === 'bubbles' && window.AmbientBubblesWebGLFactory) {
+    return window.AmbientBubblesWebGLFactory.createInstance();
   }
-  if (preset === 'symbols' && window.AmbientSymbolsWebGL) {
-    return {
-      start: function(container) { return window.AmbientSymbolsWebGL.start(container); },
-      stop: function() { window.AmbientSymbolsWebGL.stop(); }
-    };
+  if (preset === 'symbols' && window.AmbientSymbolsWebGLFactory) {
+    return window.AmbientSymbolsWebGLFactory.createInstance();
   }
   if (preset === 'pipelines' && window.AmbientPipelinesWebGL) {
     return window.AmbientPipelinesWebGL.createInstance();
@@ -6928,6 +6918,9 @@ const AMBIENT_BACKGROUND_PRESETS = {
   'cells': 'cells-active',
   'none': null
 };
+// These presets have no HTML/CSS renderer and must stay out of the menu
+// unless the shared WebGL 2.0 capability probe succeeds.
+const AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS = ['pipelines', 'ground', 'cells'];
 var ambientBackgroundPreset = 'waves';
 var ambientBackgroundPreferenceLoaded = false;
 // Keep animated backgrounds stopped until background services, saved hosts and
@@ -10266,8 +10259,8 @@ function applyAmbientBackgroundPreset(preset, persist) {
   var previousPreset = ambientBackgroundPreset;
   ambientBackgroundPreset = Object.prototype.hasOwnProperty.call(AMBIENT_BACKGROUND_PRESETS, preset)
     ? preset : 'waves';
-  if ((ambientBackgroundPreset === 'pipelines' || ambientBackgroundPreset === 'ground' ||
-      ambientBackgroundPreset === 'cells') && ambientWebGL2SupportChecked && !ambientWebGL2Supported) {
+  if (AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS.indexOf(ambientBackgroundPreset) !== -1 &&
+      ambientWebGL2SupportChecked && !ambientWebGL2Supported) {
     ambientBackgroundPreset = 'waves';
   }
   if (previousPreset !== ambientBackgroundPreset) {
@@ -10318,15 +10311,16 @@ function initializeAmbientBackgroundSupport() {
   if (ambientWebGL2SupportChecked) return;
   ambientWebGL2Supported = probeWebGLContext('webgl2');
   ambientWebGL2SupportChecked = true;
-  var pipelinesOption = document.querySelector('.ambientBackgroundMenu .mdl-menu__item[data-value="pipelines"]');
-  var groundOption = document.querySelector('.ambientBackgroundMenu .mdl-menu__item[data-value="ground"]');
-  var cellsOption = document.querySelector('.ambientBackgroundMenu .mdl-menu__item[data-value="cells"]');
-  if (pipelinesOption) pipelinesOption.style.display = ambientWebGL2Supported ? '' : 'none';
-  if (groundOption) groundOption.style.display = ambientWebGL2Supported ? '' : 'none';
-  if (cellsOption) cellsOption.style.display = ambientWebGL2Supported ? '' : 'none';
+  // Filter only presets without a non-WebGL fallback. Waves retains its SVG
+  // fallback; Bubbles and Symbols retain their HTML/CSS animation paths.
+  AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS.forEach(function(preset) {
+    var option = document.querySelector(
+      '.ambientBackgroundMenu .mdl-menu__item[data-value="' + preset + '"]'
+    );
+    if (option) option.style.display = ambientWebGL2Supported ? '' : 'none';
+  });
   if (!ambientWebGL2Supported &&
-      (ambientBackgroundPreset === 'pipelines' || ambientBackgroundPreset === 'ground' ||
-       ambientBackgroundPreset === 'cells')) {
+      AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS.indexOf(ambientBackgroundPreset) !== -1) {
     applyAmbientBackgroundPreset('waves', false);
   }
 }
@@ -10353,7 +10347,7 @@ function saveAmbientBackgroundPreset() {
   var chosenPreset = $(this).data('value');
   if (!chosenPreset ||
       (ambientWebGL2SupportChecked &&
-       (chosenPreset === 'pipelines' || chosenPreset === 'ground' || chosenPreset === 'cells') &&
+       AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS.indexOf(chosenPreset) !== -1 &&
        !ambientWebGL2Supported)) return;
   applyAmbientBackgroundPreset(chosenPreset, true);
 }
