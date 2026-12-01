@@ -28,7 +28,6 @@
   var renderModeLocation = null;
   var vertexData = new Float32Array((3 + PIPE_COUNT * 6) * 8);
   var accent = [0.0, 0.64, 0.78];
-  var background = [0.10, 0.11, 0.14];
   var themeObserver = null;
 
   var vertexSource = '#version 300 es\nin vec2 a_position; in vec2 a_local; in vec4 a_color; uniform vec2 u_resolution; out vec2 v_local; out vec4 v_color; void main(){ vec2 p=a_position/u_resolution*2.0-1.0; gl_Position=vec4(p.x,-p.y,0.0,1.0); v_local=a_local; v_color=a_color; }';
@@ -84,7 +83,6 @@
   function readTheme() {
     var style = getComputedStyle(document.body);
     accent = parseColor(style.getPropertyValue('--theme-accent').trim(), accent);
-    background = parseColor(style.getPropertyValue('--theme-background-dark').trim(), background);
   }
 
   function colorForPipe(index, alpha) {
@@ -141,7 +139,7 @@
     canvas.width = backingWidth;
     canvas.height = backingHeight;
     gl.viewport(0, 0, backingWidth, backingHeight);
-    gl.clearColor(background[0] * 0.12, background[1] * 0.12, background[2] * 0.12, 1);
+    gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     for (var i = 0; i < pipes.length; i++) {
       pipes[i].x = Math.min(width, pipes[i].x);
@@ -162,7 +160,8 @@
 
   function writeCircle(pipe, offset) {
     var r = pipe.radius;
-    var color = colorForPipe(pipe.colorIndex, 0.46 * Math.max(0, 1 - pipe.life / pipe.ttl));
+    var envelope = Math.min(1, pipe.life / 18, (pipe.ttl - pipe.life) / 24);
+    var color = colorForPipe(pipe.colorIndex, 0.125 * Math.max(0, envelope));
     var x0 = pipe.x - r, y0 = pipe.y - r;
     var x1 = pipe.x + r, y1 = pipe.y + r;
     appendVertex(offset,      x0, y0, -1, -1, color);
@@ -210,7 +209,10 @@
 
     // Fade the accumulated trail buffer, then deposit the current circular
     // marks. This mirrors the original persistent-canvas feedback loop.
-    var fade = [background[0] * 0.16, background[1] * 0.16, background[2] * 0.16, 0.045];
+    // Retain trails for several seconds while fading their premultiplied
+    // color and alpha together. The original Canvas renderer accumulates
+    // marks over the pipe lifetime instead of painting an opaque backdrop.
+    var fade = [0, 0, 0, 0.006];
     appendVertex(0, 0, 0, 0, 0, fade);
     appendVertex(8, width * 2, 0, 0, 0, fade);
     appendVertex(16, 0, height * 2, 0, 0, fade);
@@ -225,10 +227,10 @@
 
     gl.enable(gl.BLEND);
     gl.uniform1f(renderModeLocation, 0.0);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.uniform1f(renderModeLocation, 1.0);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.drawArrays(gl.TRIANGLES, 3, PIPE_COUNT * 6);
     frame = requestAnimationFrame(render);
   }
