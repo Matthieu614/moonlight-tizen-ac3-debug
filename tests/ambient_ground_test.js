@@ -11,7 +11,7 @@ let lastOptions = null;
 let themeAccent = '#36C98F';
 
 function createContainer() {
-  const canvas = {className: ''};
+  const canvas = {className: '', style: {}};
   return {
     firstChild: canvas,
     removed: 0,
@@ -74,8 +74,12 @@ assert.strictEqual(lastOptions.color, 0x36C98F);
 assert.strictEqual(lastOptions.backgroundAlpha, 0);
 assert.strictEqual(lastOptions.shininess, 30);
 assert.strictEqual(calls.lastEffect.plane.material.shininess, 30);
-assert.strictEqual(calls.lastEffect.scene.children[0].intensity, 0.12);
-assert.strictEqual(calls.lastEffect.scene.children[1].intensity, 0.9, 'the original point-light intensity must remain unchanged');
+assert.strictEqual(calls.lastEffect.scene.children[0].intensity, 0.9,
+  'the original ambient-light intensity must remain unchanged');
+assert.strictEqual(calls.lastEffect.scene.children[1].intensity, 0.9,
+  'the original point-light intensity must remain unchanged');
+assert.strictEqual(first.firstChild.style.opacity, '0.4',
+  'the complete WebGL canvas must use the reduced global opacity');
 
 themeAccent = '#FF8C00';
 window.AmbientGroundVanta.updateThemeColor();
