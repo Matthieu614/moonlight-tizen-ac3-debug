@@ -2681,9 +2681,7 @@ function handleMessage(msg) {
     if (performanceStatsGameModeStatusReady) return;
     window._confirmedGameMode = msg.replace('GameModeStatus: ', '').trim() === '1';
     performanceStatsGameModeStatusReady = true;
-    if (performanceStatsPresentationInitialized) {
-      setPerformanceStatsPill('game', window._confirmedGameMode);
-    }
+    setPerformanceStatsPill('game', window._confirmedGameMode);
     if (performanceStatsSnapshotComplete && performanceStatsPendingFirstReveal) {
       handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
     }
