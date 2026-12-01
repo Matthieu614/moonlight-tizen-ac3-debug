@@ -6806,6 +6806,7 @@ const AMBIENT_BACKGROUND_PRESETS = {
   'bubbles': 'bubbles-active',
   'symbols': 'symbols-active',
   'pipelines': 'pipelines-active',
+  'ground': 'ground-active',
   'none': null
 };
 var ambientBackgroundPreset = 'waves';
@@ -9424,6 +9425,7 @@ function applyColorTheme(theme) {
   activeColorTheme = normalizeColorTheme(theme);
   focusedColorTheme = activeColorTheme;
   document.body.setAttribute('data-color-theme', activeColorTheme);
+  if (window.AmbientGroundVanta) window.AmbientGroundVanta.updateThemeColor();
   syncColorThemeCards();
 }
 
@@ -10010,6 +10012,17 @@ function deactivateAmbientPipelinesBackground() {
   if (window.AmbientPipelinesWebGL) window.AmbientPipelinesWebGL.stop();
 }
 
+function activateAmbientGroundBackground(target) {
+  var container = target || document.getElementById('ambient-ground');
+  if (container && window.AmbientGroundVanta) {
+    window.AmbientGroundVanta.start(container);
+  }
+}
+
+function deactivateAmbientGroundBackground() {
+  if (window.AmbientGroundVanta) window.AmbientGroundVanta.stop();
+}
+
 // Each background owns its implementation details. The application interacts
 // only with the common activate/deactivate contract below.
 var AMBIENT_BACKGROUND_LIFECYCLE = {
@@ -10028,6 +10041,10 @@ var AMBIENT_BACKGROUND_LIFECYCLE = {
   pipelines: {
     activate: activateAmbientPipelinesBackground,
     deactivate: deactivateAmbientPipelinesBackground
+  },
+  ground: {
+    activate: activateAmbientGroundBackground,
+    deactivate: deactivateAmbientGroundBackground
   },
   none: {
     activate: function() {},
@@ -10084,7 +10101,7 @@ function applyAmbientBackgroundPreset(preset, persist) {
   var previousPreset = ambientBackgroundPreset;
   ambientBackgroundPreset = Object.prototype.hasOwnProperty.call(AMBIENT_BACKGROUND_PRESETS, preset)
     ? preset : 'waves';
-  if (ambientBackgroundPreset === 'pipelines' && !ambientWebGL2Supported) {
+  if ((ambientBackgroundPreset === 'pipelines' || ambientBackgroundPreset === 'ground') && !ambientWebGL2Supported) {
     ambientBackgroundPreset = 'waves';
   }
   if (previousPreset !== ambientBackgroundPreset) {
@@ -10098,7 +10115,8 @@ function applyAmbientBackgroundPreset(preset, persist) {
     var presetLabelKey = ambientBackgroundPreset === 'none' ? 'None' :
       (ambientBackgroundPreset === 'bubbles' ? 'Bubbles' :
         (ambientBackgroundPreset === 'symbols' ? 'Symbols' :
-          (ambientBackgroundPreset === 'pipelines' ? 'Pipelines' : 'Waves')));
+          (ambientBackgroundPreset === 'pipelines' ? 'Pipelines' :
+            (ambientBackgroundPreset === 'ground' ? 'Ground' : 'Waves'))));
     selector.textContent = window.i18n && typeof window.i18n.t === 'function'
       ? window.i18n.t(presetLabelKey)
       : selectedLabel;
@@ -10124,7 +10142,9 @@ function applyAmbientBackgroundPreset(preset, persist) {
 function loadAmbientBackgroundPreference() {
   ambientWebGL2Supported = probeWebGLContext('webgl2');
   var pipelinesOption = document.querySelector('.ambientBackgroundMenu .mdl-menu__item[data-value="pipelines"]');
+  var groundOption = document.querySelector('.ambientBackgroundMenu .mdl-menu__item[data-value="ground"]');
   if (pipelinesOption) pipelinesOption.style.display = ambientWebGL2Supported ? '' : 'none';
+  if (groundOption) groundOption.style.display = ambientWebGL2Supported ? '' : 'none';
   getData('ambientBackgroundPreset', function(previousValue) {
     var storedValue = previousValue && previousValue.ambientBackgroundPreset;
     ambientBackgroundPreferenceLoaded = true;
@@ -10144,7 +10164,7 @@ function loadAmbientBackgroundPreference() {
 
 function saveAmbientBackgroundPreset() {
   var chosenPreset = $(this).data('value');
-  if (!chosenPreset) return;
+  if (!chosenPreset || (chosenPreset === 'ground' && !ambientWebGL2Supported)) return;
   applyAmbientBackgroundPreset(chosenPreset, true);
 }
 

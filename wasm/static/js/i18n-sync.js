@@ -16,7 +16,8 @@ function walk(dir, collector) {
   for (const entry of entries) {
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name === '.git' || entry.name === 'node_modules') {
+      // Third-party vendor bundles contain internal event/API strings that are not UI text.
+      if (entry.name === '.git' || entry.name === 'node_modules' || entry.name === 'vendor') {
         continue;
       }
       walk(fullPath, collector);

@@ -704,5 +704,6 @@
     "The application has exceeded its maximum memory limit of %1$s.": "O aplicativo excedeu seu limite máximo de memória de %1$s.",
     "WebGL 2.0 compatible:": "Compatível com WebGL 2.0:",
     "A stream is already active or starting. Close it before launching another app.": "Já existe uma transmissão ativa ou em processo de inicialização. Feche-a antes de iniciar outro aplicativo.",
-    "Close the current dialog before launching another app.": "Feche a caixa de diálogo atual antes de iniciar outro aplicativo."
+    "Close the current dialog before launching another app.": "Feche a caixa de diálogo atual antes de iniciar outro aplicativo.",
+    "Ground": "Solo"
 }

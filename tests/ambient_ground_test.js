@@ -1,0 +1,85 @@
+'use strict';
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const source = fs.readFileSync(path.join(__dirname, '../wasm/platform/ambient_ground_vanta.js'), 'utf8');
+const calls = {created: 0, destroyed: 0, disposed: 0, contextsLost: 0};
+let lastOptions = null;
+let themeAccent = '#36C98F';
+
+function createContainer() {
+  const canvas = {className: ''};
+  return {
+    firstChild: canvas,
+    removed: 0,
+    querySelector(selector) {
+      assert.strictEqual(selector, 'canvas');
+      return canvas;
+    },
+    removeChild(child) {
+      assert.strictEqual(child, this.firstChild);
+      this.firstChild = null;
+      this.removed++;
+    }
+  };
+}
+
+const window = {
+  THREE: {},
+  getComputedStyle() {
+    return {getPropertyValue(name) {
+      assert.strictEqual(name, '--theme-accent');
+      return themeAccent;
+    }};
+  },
+  VANTA: {
+    WAVES(options) {
+      calls.created++;
+      lastOptions = options;
+      return {
+        renderer: {
+          dispose() { calls.disposed++; },
+          forceContextLoss() { calls.contextsLost++; }
+        },
+        setOptions(options) { lastOptions.updated = options; },
+        destroy() { calls.destroyed++; }
+      };
+    }
+  }
+};
+const document = {body: {}};
+vm.runInNewContext(source, {window, document, console});
+
+const first = createContainer();
+assert.strictEqual(window.AmbientGroundVanta.start(first), true);
+assert.strictEqual(calls.created, 1);
+assert.strictEqual(lastOptions.mouseControls, false);
+assert.strictEqual(lastOptions.touchControls, false);
+assert.strictEqual(lastOptions.gyroControls, false);
+assert.strictEqual(lastOptions.color, 0x36C98F);
+assert.strictEqual(lastOptions.backgroundAlpha, 0);
+
+themeAccent = '#FF8C00';
+window.AmbientGroundVanta.updateThemeColor();
+assert.strictEqual(lastOptions.updated.color, 0xFF8C00,
+  'the active effect must follow the currently selected theme accent');
+
+assert.strictEqual(window.AmbientGroundVanta.start(first), true);
+assert.strictEqual(calls.created, 1, 'starting the active container must not create a second renderer');
+
+const second = createContainer();
+assert.strictEqual(window.AmbientGroundVanta.start(second), true);
+assert.strictEqual(calls.destroyed, 1, 'switching containers must destroy the previous effect');
+assert.strictEqual(calls.disposed, 1, 'switching containers must dispose the previous renderer');
+assert.strictEqual(calls.contextsLost, 1, 'switching containers must release the previous WebGL context');
+assert.strictEqual(first.firstChild, null, 'switching containers must remove the previous canvas');
+
+window.AmbientGroundVanta.stop();
+assert.strictEqual(calls.destroyed, 2);
+assert.strictEqual(calls.disposed, 2);
+assert.strictEqual(calls.contextsLost, 2);
+assert.strictEqual(second.firstChild, null);
+console.log('Ground ambient lifecycle tests passed.');
