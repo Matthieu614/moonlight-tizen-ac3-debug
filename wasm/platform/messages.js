@@ -35,9 +35,24 @@ function markStreamingEngineVideoReady() {
 }
 
 function getSelectedStreamingEngine(args) {
-  // The caller appends the effective engine from the persisted stream-settings
-  // snapshot. Never infer stream configuration from the current HTML control.
-  return normalizeStreamingEngine(args && args[36]);
+  // Protocol callers pass args[36]. Startup/cleanup helpers without protocol
+  // arguments resolve the same effective engine from the current launch snapshot,
+  // then the direct-launch snapshot or last confirmed active session.
+  if (args && args.length > 36 && args[36] != null) {
+    return normalizeStreamingEngine(args[36]);
+  }
+
+  var snapshot = window._streamStartupSettingsSnapshot ||
+    window._directSmartHubStreamSettings ||
+    window.configSummarySnapshot;
+  var persistedEngine = snapshot && (
+    snapshot.streamingEngine ||
+    (snapshot.preferences && snapshot.preferences.streamingEngine)
+  );
+  if (persistedEngine != null) return normalizeStreamingEngine(persistedEngine);
+
+  var activeEngine = window._activeStreamingEngine;
+  return activeEngine === 'ESPLUSPLAYER' ? 'ESPLUSPLAYER' : 'EMSS';
 }
 
 function startESPlusPlayerSession(args) {
