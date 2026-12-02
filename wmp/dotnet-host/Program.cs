@@ -43,6 +43,7 @@ namespace MoonlightWmpHost
 
                 string diagnosticDirectory = Path.Combine(dataDirectory, "wmp-diagnostics");
                 Directory.CreateDirectory(diagnosticDirectory);
+                HostProtocol.InitializeDiagnosticStorage(diagnosticDirectory);
 
                 string probePath = Path.Combine(diagnosticDirectory, "storage-probe.txt");
                 string probeLine = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) +
