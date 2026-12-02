@@ -13,6 +13,7 @@ CFLAGS=(
   -Werror
   -pthread
   -DWMP_ESPLUS_TRANSPORT_TEST
+  -DMLT_TRACE
   -ffunction-sections
   -fdata-sections
   -I"$ROOT/moonlight-common-c/src"
