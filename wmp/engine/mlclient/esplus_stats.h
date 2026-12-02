@@ -65,7 +65,7 @@ int esplus_lat_mode(void);
 int32_t esplus_correction_ms(void);
 /* Sampler sequence retained for legacy diagnostics; Stage 1 does not shed late frames. */
 uint32_t esplus_sample_seq(void);
-/* One-shot request after a flushing catch-up seek. */
+/* Persistent catch-up seek IDR gate; cleared only after native IDR SUCCESS. */
 int esplus_need_idr(void);
 int esplus_take_need_idr(void);
 /* CLOCK_MONOTONIC in ms (sampler, arrival-mode PTS). */
