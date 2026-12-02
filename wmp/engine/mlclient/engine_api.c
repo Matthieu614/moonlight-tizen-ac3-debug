@@ -561,12 +561,13 @@ int ml_engine_get_stream_info(ml_engine_stream_info *out) {
    * Mode state. These rolling averages come from total_decode_us /
    * total_render_us deltas; depth_ms is the current playback-queue depth.
    */
-  MLT("ESPlus pipeline: game_mode=%d depth_ms=%d avg_decode_us=%u avg_render_us=%u decoded=%llu rendered=%llu window_ms=%llu",
+  MLT("ESPlus pipeline: game_mode=%d depth_ms=%d avg_decode_us=%u avg_render_us=%u decoded=%llu rendered=%llu decoded_rendered_delta=%lld window_ms=%llu",
       ml_avoc_cloud_game_mode_status(),
       __atomic_load_n(&esplus_stats.depth_ms, __ATOMIC_RELAXED),
       out->average_decode_us, out->average_render_us,
       (unsigned long long)combined_decoded,
       (unsigned long long)combined_rendered,
+      (long long)combined_decoded - (long long)combined_rendered,
       (unsigned long long)combined_elapsed);
 #endif
 
