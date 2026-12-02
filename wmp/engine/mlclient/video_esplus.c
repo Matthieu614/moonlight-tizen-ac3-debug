@@ -321,8 +321,12 @@ static void *video_transport_consumer(void *unused)
         else if (result.status == WMP_ESPLUS_SUBMIT_SUCCESS) {
             uint64_t submit_end_us = entry.measure_submit_time ? LiGetMicroseconds() : 0;
 
-            if (entry.is_idr)
+            if (entry.is_idr) {
                 __atomic_store_n(&s_rebuilt_waiting_for_idr, 0, __ATOMIC_RELEASE);
+                /* A seek recovery keyframe clears its gate only after native
+                 * SUCCESS, not merely when the producer queues the IDR. */
+                (void)esplus_take_need_idr();
+            }
             if (entry.hdr_active &&
                 (__atomic_load_n(&esplus_stats.video_format, __ATOMIC_RELAXED) & VIDEO_FORMAT_H265_MAIN10))
                 __atomic_store_n(&esplus_stats.video_hdr_active, 1, __ATOMIC_RELAXED);
@@ -1260,12 +1264,8 @@ static int VidDecSubmit(PDECODE_UNIT du)
         du->frameType != FRAME_TYPE_IDR)
         return DR_NEED_IDR;
 
-    if (esplus_need_idr()) {
-        if (du->frameType != FRAME_TYPE_IDR)
-            return DR_NEED_IDR;
-        /* Consume the seek gate only when the recovery keyframe is admitted. */
-        (void)esplus_take_need_idr();
-    }
+    if (esplus_need_idr() && du->frameType != FRAME_TYPE_IDR)
+        return DR_NEED_IDR;
 
     if (du->fullLength <= 0)
         return DR_FATAL;
