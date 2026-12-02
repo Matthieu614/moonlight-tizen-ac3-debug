@@ -476,6 +476,7 @@ static int video_transport_acquire(uint32_t *index, video_payload_buffer_t **buf
                                          &s_video_transport_mutex, &deadline);
         if (wait_rc == ETIMEDOUT && s_video_free_count == 0 &&
             !s_video_transport_stopping && !s_video_transport_paused &&
+            !s_video_transport_transitioning &&
             !__atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE)) {
             __atomic_store_n(&s_video_transport_fatal, 1, __ATOMIC_RELEASE);
             __atomic_fetch_add(&esplus_stats.transport_errors, 1, __ATOMIC_RELAXED);
