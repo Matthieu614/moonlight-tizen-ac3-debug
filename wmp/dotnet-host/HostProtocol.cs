@@ -428,8 +428,7 @@ namespace MoonlightWmpHost
             else if (value.AudioConfig != "Stereo" && value.AudioConfig != "51Surround" &&
                      value.AudioConfig != "71Surround") invalidField = "audioConfig";
 
-            // Optional for older Web clients; default to the EMSS behavior (warnings enabled).
-            // Optional for older Web clients; preserve the historical WMP behavior (off).
+            // Optional for older Web clients; default off when no saved preference is supplied.
             if (!TryBool(Arg(bundle, "framePacing"), out value.FramePacing))
                 value.FramePacing = 0;
 
