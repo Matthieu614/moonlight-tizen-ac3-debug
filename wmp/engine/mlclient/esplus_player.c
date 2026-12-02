@@ -6,6 +6,11 @@
  * decide that a session should be aborted; it can adjust video PTS and perform
  * a one-shot playback-queue catch-up seek when the configured threshold is exceeded.
  */
+/* Expose POSIX.1-2008 condition-variable clock selection under -std=c11. */
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <pthread.h>
 #include <errno.h>
 #include <stdint.h>
