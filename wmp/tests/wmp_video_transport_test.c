@@ -121,6 +121,9 @@ static int wait_for_pacing_waiter(void)
     }
 }
 
+static int enqueue_idr_pts(uint64_t pts_ns);
+static int enqueue_idr(void);
+
 static int run_pacing_cancel(void)
 {
     pthread_t thread;
