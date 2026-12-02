@@ -110,6 +110,19 @@ uint64_t LiGetMicroseconds(void)
 
 void esplus_reveal_window(void) {}
 /* The consumer harness links the transport boundary, not the player module. */
+int esplus_frame_pacing_enabled(void) { return 0; }
+int esplus_frame_pacing_get_generation(uint64_t *generation)
+{
+    if (!generation) return -1;
+    *generation = 0;
+    return 0;
+}
+esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_generation)
+{
+    (void)pts_ns;
+    (void)expected_generation;
+    return ESPLUS_FRAME_PACE_COMPLETED;
+}
 void esplus_frame_pacing_cancel_waiters(void) {}
 void esplus_frame_pacing_invalidate(void) {}
 void LiReportVideoRendererError(void)
