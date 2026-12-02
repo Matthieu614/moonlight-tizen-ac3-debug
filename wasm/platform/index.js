@@ -7762,9 +7762,8 @@ function logStreamModeClosing() {
 
 function showStreamMode(streamWidth, streamHeight, startupGeneration) {
   console.log('%c[index.js, showStreamMode]', 'color: green;', 'Entering "Show Stream" mode.');
-  // Stop ambient rendering as soon as stream startup begins, rather than
-  // waiting for the transition layer to cover the main UI.
-  updateAmbientBackgroundActivation(false);
+  // Ambient background teardown is handled by showStreamTransitionBackground()
+  // after the transition layer has fully covered the main UI.
   return new Promise(function(resolve, reject) {
     var isDirectLaunch = !!window._directSmartHubLaunch;
     var enterFullscreenStreamLayout = function() {
