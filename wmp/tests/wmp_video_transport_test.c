@@ -170,17 +170,22 @@ static int run_seek_baseline(void)
     CHECK(esplus_frame_pacing_test_snapshot(&generation, &origin_set,
           &pts, &clock_origin, NULL, NULL) == 0 && origin_set);
 
+    /* Hold the consumer in a real monotonic pacing wait. BeginSeek must
+     * cancel that wait before it waits for submit_inflight to drain. */
+    CHECK(enqueue_idr_pts(6000000000ull) == 0);
+    CHECK(wait_for_pacing_waiter() == 0);
     VidEsplus_BeginSeek();
     VidEsplus_EndSeek(0);
+    CHECK(video_mock_calls() == 0);
     CHECK(esplus_frame_pacing_test_snapshot(&after_generation, &after_set,
-          &after_pts, &after_clock, NULL) == 0);
+          &after_pts, &after_clock, NULL, NULL) == 0);
     CHECK(after_set == 1 && after_generation == generation + 1);
     CHECK(after_pts == pts && after_clock == clock_origin);
 
     VidEsplus_BeginSeek();
     VidEsplus_EndSeek(1);
     CHECK(esplus_frame_pacing_test_snapshot(&after_generation, &after_set,
-          &after_pts, &after_clock, NULL) == 0);
+          &after_pts, &after_clock, NULL, NULL) == 0);
     CHECK(after_set == 0 && after_generation == generation + 3);
     video_transport_stop();
     esplus_set_frame_pacing_enabled(0);
@@ -252,7 +257,7 @@ fail:
     return -1;
 }
 
-static int enqueue_idr(void)
+static int enqueue_idr_pts(uint64_t pts_ns)
 {
     uint32_t index;
     video_payload_buffer_t *payload;
@@ -266,10 +271,15 @@ static int enqueue_idr(void)
     entry.packet.type = WMP_ESPLUS_STREAM_VIDEO;
     entry.packet.data = payload->data;
     entry.packet.size = 1;
-    entry.packet.pts_ns = 1000000;
+    entry.packet.pts_ns = pts_ns;
     entry.packet.duration_ns = 16666667;
     entry.is_idr = 1;
     return video_transport_enqueue(index, &entry) == 1 ? 0 : -1;
+}
+
+static int enqueue_idr(void)
+{
+    return enqueue_idr_pts(1000000);
 }
 
 static void *seek_thread(void *arg)
