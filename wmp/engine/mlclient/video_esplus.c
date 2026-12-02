@@ -431,8 +431,15 @@ static void *video_transport_consumer(void *unused)
                         submit_end_us - submit_start_us, __ATOMIC_RELAXED);
             }
             if (!__atomic_exchange_n(&s_first_video_submit_accepted, 1, __ATOMIC_ACQ_REL)) {
-                MLT_DIAG("first ESPlus video submit accepted asynchronously size=%u pts_ns=%llu",
-                         entry.packet.size, (unsigned long long)entry.packet.pts_ns);
+                uint64_t accepted_ms = esplus_mono_ms();
+                uint64_t first_ms = __atomic_load_n(&s_video_preroll_first_ms, __ATOMIC_RELAXED);
+                uint64_t ready_ms = __atomic_load_n(&s_video_preroll_ready_ms, __ATOMIC_RELAXED);
+                MLT_DIAG("first_video_submit_accepted generation=%llu size=%u pts_ns=%llu first_au_to_submit_ms=%llu preroll_ready_to_submit_ms=%llu mono_ms=%llu",
+                         (unsigned long long)entry.generation, entry.packet.size,
+                         (unsigned long long)entry.packet.pts_ns,
+                         (unsigned long long)(accepted_ms >= first_ms ? accepted_ms - first_ms : 0),
+                         (unsigned long long)(accepted_ms >= ready_ms ? accepted_ms - ready_ms : 0),
+                         (unsigned long long)accepted_ms);
                 esplus_reveal_window();
             }
         }
