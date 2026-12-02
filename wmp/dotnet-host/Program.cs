@@ -33,6 +33,33 @@ namespace MoonlightWmpHost
             }
         }
 
+        private static void InitializeDiagnosticStorage()
+        {
+            try
+            {
+                string dataDirectory = Application.Current.DirectoryInfo.Data;
+                if (String.IsNullOrEmpty(dataDirectory))
+                    throw new InvalidOperationException("Tizen returned an empty application data directory");
+
+                string diagnosticDirectory = Path.Combine(dataDirectory, "wmp-diagnostics");
+                Directory.CreateDirectory(diagnosticDirectory);
+
+                string probePath = Path.Combine(diagnosticDirectory, "storage-probe.txt");
+                string probeLine = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) +
+                    " pid=" + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture) +
+                    Environment.NewLine;
+                File.AppendAllText(probePath, probeLine);
+
+                Lifecycle("diagnostic_storage_ready",
+                    "directory=" + diagnosticDirectory + " probe=" + probePath);
+            }
+            catch (Exception ex)
+            {
+                Lifecycle("diagnostic_storage_failed", ex.ToString());
+                Log.Error("WMP diagnostic storage initialization failed: " + ex);
+            }
+        }
+
         // Direct Smart Hub launches keep WMP alive after stream termination so
         // Moonlight can still use its native HTTP client to send /cancel and
         // complete the follow-up host refresh. Other launch paths retain the
@@ -129,6 +156,8 @@ namespace MoonlightWmpHost
                 Lifecycle("supervisor_on_create_complete", null);
                 return;
             }
+
+            InitializeDiagnosticStorage();
 
             try
             {
