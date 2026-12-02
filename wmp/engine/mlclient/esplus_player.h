@@ -29,7 +29,8 @@ typedef enum {
     ESPLUS_FRAME_PACE_ERROR
 } esplus_frame_pace_result_t;
 
-esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns);
+int esplus_frame_pacing_get_generation(uint64_t *generation);
+esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_generation);
 void esplus_frame_pacing_cancel_waiters(void);
 void esplus_frame_pacing_invalidate(void);
 int64_t esplus_correction_us(void);
