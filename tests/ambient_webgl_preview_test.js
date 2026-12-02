@@ -107,8 +107,10 @@ assert.match(styles,
   /#systemInfoBtn\s*\{[\s\S]*?isolation:\s*isolate;[\s\S]*?background-color:\s*var\(--theme-surface\);/,
   'The system information button must isolate its background layers');
 assert.match(styles,
-  /#systemInfoWebGLPreview\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?inset:\s*0;/,
-  'The preview container must cover the entire button without margins');
+  /#systemInfoWebGLPreview\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?z-index:\s*1;[\s\S]*?inset:\s*0;/,
+  'The preview container must occupy the visible layer above the card background');
+assert.doesNotMatch(styles, /#systemInfoWebGLPreview::after/,
+  'An overlay must not be composited above and obscure the animated preview');
 assert.match(styles,
   /#systemInfoText\s*\{[\s\S]*?z-index:\s*2;/,
   'System information text must be layered above the WebGL preview');
