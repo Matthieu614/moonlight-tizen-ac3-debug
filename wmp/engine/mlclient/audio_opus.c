@@ -187,6 +187,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
 
     (void)context;
     (void)flags;
+    MLT_DIAG("audio renderer init ENTER audio_config=0x%x", audioConfig);
     s_opus_head_size = 0;
     opus_software_decoder_destroy();
     opus_eac3_transcoder_cleanup();
@@ -209,6 +210,8 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
     s_dolby = LiIsAc3AudioNegotiated() || LiIsEac3AudioNegotiated();
     s_dolby_mime = LiIsEac3AudioNegotiated()
         ? WMP_ESPLUS_AUDIO_MIME_EAC3 : WMP_ESPLUS_AUDIO_MIME_AC3;
+    MLT_DIAG("audio renderer negotiated dolby=%d eac3=%d passthrough=%d", s_dolby,
+             LiIsEac3AudioNegotiated(), s_dolby_passthrough_enabled);
 
     if (s_dolby) {
         channel_count = CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(audioConfig);
@@ -240,6 +243,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
         }
     }
 
+    MLT_DIAG("audio renderer calling esplus_create_open");
     if (!esplus_create_open()) {
         ALOG("ESPlus player unavailable during audio init\n");
         opus_eac3_transcoder_cleanup();
@@ -248,6 +252,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
         return -1;
     }
 
+    MLT_DIAG("audio renderer esplus_create_open RETURN player_ready=1");
     memset(&info, 0, sizeof(info));
     if (s_dolby) {
         info.mime_type = s_dolby_mime;
@@ -266,7 +271,10 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
         info.sample_rate = (uint32_t)s_sample_rate;
     }
 
+    MLT_DIAG("audio renderer calling esplus_set_audio_info mime=%d channels=%u rate=%u codec_data_size=%u",
+             (int)info.mime_type, info.channels, info.sample_rate, info.codec_data_size);
     result = esplus_set_audio_info(&info);
+    MLT_DIAG("audio renderer esplus_set_audio_info RETURN result=%d", result);
     MLT("audio stream registration %s -> %d",
         s_dolby
             ? (s_dolby_mime == WMP_ESPLUS_AUDIO_MIME_EAC3 ? "eac3" : "ac3")
@@ -313,7 +321,9 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
         __atomic_store_n(&esplus_stats.audio_input_channels, (uint32_t)s_channel_count, __ATOMIC_RELAXED);
 
     /* This is the lifecycle barrier: prepare_async cannot run before this. */
+    MLT_DIAG("audio renderer audio_registration_complete ENTER success=1");
     esplus_audio_registration_complete(1);
+    MLT_DIAG("audio renderer audio_registration_complete RETURN");
 
     if (s_dolby)
         ALOG("registered %s passthrough: %d channels at %u Hz\n",
