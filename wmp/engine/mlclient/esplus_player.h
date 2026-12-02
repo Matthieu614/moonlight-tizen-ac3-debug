@@ -20,6 +20,7 @@ int esplus_recover_opus_as_pcm(const wmp_esplus_audio_info_t *pcm_info);
 void esplus_stream_clock_reset(void);
 void esplus_stream_clock_start(void);
 uint64_t esplus_stream_clock_pts_ns(void);
+int64_t esplus_correction_us(void);
 wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet);
 int esplus_video_ready(void);
 void esplus_close(void);
