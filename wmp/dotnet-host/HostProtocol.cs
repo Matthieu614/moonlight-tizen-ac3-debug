@@ -2,6 +2,8 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Tizen.Applications;
@@ -44,6 +46,7 @@ namespace MoonlightWmpHost
         private static string _esplusState = "unknown";
         private static string _esplusFamily = "none";
         private static string _loadError;
+        private static string _diagnosticTracePath;
         private static readonly Queue<string> StageMessages = new Queue<string>();
         private static readonly Queue<string> ConnectionStatusMessages = new Queue<string>();
         private static bool _connectionStatusDispatchScheduled;
@@ -77,6 +80,46 @@ namespace MoonlightWmpHost
         private static string _stageRemotePort;
         private static string _activeSessionAppId;
         private static string _activeSessionRemotePort;
+
+        // Native callbacks only enqueue bounded records. This file is written by
+        // the managed diagnostic dispatcher, never from a packet/native callback.
+        internal static void InitializeDiagnosticStorage(string directory)
+        {
+            if (String.IsNullOrEmpty(directory)) return;
+            try
+            {
+                Directory.CreateDirectory(directory);
+                _diagnosticTracePath = Path.Combine(directory, "esplus-startup.log");
+                File.AppendAllText(_diagnosticTracePath,
+                    Environment.NewLine + "=== WMP service diagnostic session " +
+                    DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) +
+                    " pid=" + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture) +
+                    " ===" + Environment.NewLine);
+            }
+            catch (Exception ex)
+            {
+                _diagnosticTracePath = null;
+                Log.Error("WMP persistent diagnostic trace initialization failed: " + ex);
+            }
+        }
+
+        private static void PersistDiagnosticLines(string source, string[] lines, int start)
+        {
+            string path = _diagnosticTracePath;
+            if (String.IsNullOrEmpty(path) || lines == null || start >= lines.Length) return;
+            try
+            {
+                StringBuilder output = new StringBuilder();
+                for (int i = Math.Max(0, start); i < lines.Length; i++)
+                    output.Append('[').Append(source).Append("] ").Append(lines[i])
+                        .Append(Environment.NewLine);
+                if (output.Length != 0) File.AppendAllText(path, output.ToString());
+            }
+            catch (Exception ex)
+            {
+                Log.Error("WMP persistent diagnostic trace append failed: " + ex.Message);
+            }
+        }
 
         private sealed class StartRequest
         {
@@ -700,6 +743,15 @@ namespace MoonlightWmpHost
                 markerSequence = _nativeDiagnosticMarkerSequence;
                 markerDropped = _nativeDiagnosticMarkerDroppedCount;
             }
+
+            // Persist each newly drained slice before advancing beyond the current
+            // dispatch. This runs on the managed worker, not on native callbacks.
+            if (!gateBusy)
+            {
+                PersistDiagnosticLines("NATIVE", snapshot, start);
+                PersistDiagnosticLines("HOST", hostSnapshot, hostStart);
+            }
+            PersistDiagnosticLines("ESPLUS", markerSnapshot, markerStart);
 
             // A request is acknowledged before forwarding the event burst. The
             // same routine is also called asynchronously whenever a log is queued.

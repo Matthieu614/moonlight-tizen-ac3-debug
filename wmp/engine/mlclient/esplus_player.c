@@ -1864,6 +1864,12 @@ void esplus_audio_registration_complete(int success)
         pthread_cond_broadcast(&s_state_cv);
     }
     pthread_mutex_unlock(&s_lock);
+    MLT_DIAG("audio_registration_complete success=%d audio_enabled=%d preroll_packets=%llu preroll_bytes=%llu first_packet_ns=%llu mono_ns=%llu",
+             success != 0, __atomic_load_n(&s_audio_enabled, __ATOMIC_ACQUIRE),
+             (unsigned long long)__atomic_load_n(&s_audio_preroll_packets, __ATOMIC_RELAXED),
+             (unsigned long long)__atomic_load_n(&s_audio_preroll_bytes, __ATOMIC_RELAXED),
+             (unsigned long long)__atomic_load_n(&s_audio_preroll_first_ns, __ATOMIC_RELAXED),
+             (unsigned long long)esplus_mono_ns());
     if (!success) MLT("audio stream registration failed");
     if (!success) {
         pthread_mutex_lock(&s_lock);
