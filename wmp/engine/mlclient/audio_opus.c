@@ -371,6 +371,8 @@ static void ar_decodePlay(char *data, int len)
 
     if (!data || len <= 0 || s_opus_fallback_failed) return;
 
+    esplus_audio_preroll_record((uint32_t)len, __atomic_load_n(&s_audio_codec_candidate, __ATOMIC_ACQUIRE));
+
     if (__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
         __atomic_fetch_add(&esplus_stats.audio_bytes_received, (uint64_t)len, __ATOMIC_RELAXED);
 

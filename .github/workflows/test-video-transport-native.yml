@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - 1.3.5-pre
+      - feature/video-preroll-watchdog
     paths:
       - "wmp/engine/mlclient/video_esplus.c"
       - "wmp/engine/mlclient/esplus_player.c"

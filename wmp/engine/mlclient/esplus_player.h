@@ -12,6 +12,23 @@ int esplus_set_window(int width, int height);
 /* Reveal the initially transparent video window after the first video submit. */
 void esplus_reveal_window(void);
 int esplus_prepare(void);
+void esplus_video_preroll_ready(void);
+int esplus_video_feed_enabled(void);
+void esplus_audio_preroll_record(uint32_t bytes, uint32_t codec);
+
+#ifdef WMP_ESPLUS_PACING_HARNESS
+#define ESPLUS_TEST_WATCHDOG_PREROLL 1
+#define ESPLUS_TEST_WATCHDOG_AUDIO_REGISTRATION 2
+#define ESPLUS_TEST_WATCHDOG_PREPARE 3
+int esplus_prepare_watchdog_test_fire(int stage, unsigned callback_mask,
+                                      int stale_player, int stale_transport);
+int esplus_prepare_watchdog_test_is_armed(void);
+void esplus_prepare_watchdog_test_set_call_inflight(int active);
+int esplus_prepare_watchdog_test_is_waiting_for_call(void);
+#endif
+#ifdef WMP_ESPLUS_PACING_HARNESS
+void esplus_video_feed_test_set(int enabled);
+#endif
 void esplus_set_audio_enabled(int enabled);
 void esplus_audio_registration_complete(int success);
 /* True after an OPUS format rejection has been recovered by a fresh PCM player registration. */
@@ -47,6 +64,8 @@ int esplus_video_ready(void);
 /* Serialize accepted catch-up seeks with the asynchronous video transport. */
 void VidEsplus_BeginSeek(void);
 void VidEsplus_EndSeek(int accepted);
+void VidEsplus_NotifyVideoReady(void);
+uint64_t VidEsplus_GetTransportGeneration(void);
 void esplus_close(void);
 
 #endif

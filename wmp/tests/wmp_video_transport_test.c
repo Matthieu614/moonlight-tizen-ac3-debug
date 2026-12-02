@@ -124,6 +124,167 @@ static int wait_for_pacing_waiter(void)
 static int enqueue_idr_pts(uint64_t pts_ns);
 static int enqueue_idr(void);
 
+static int wait_for_queue_depth(uint32_t wanted)
+{
+    struct timespec deadline = deadline_after_ms(TEST_TIMEOUT_MS), pause = {0, 1000000L};
+    for (;;) {
+        test_state_t state;
+        struct timespec now;
+        get_state(&state);
+        if (state.queue_depth >= wanted) return 0;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        if (now.tv_sec > deadline.tv_sec || (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec)) return -1;
+        nanosleep(&pause, NULL);
+    }
+}
+static int run_preroll_gate(void)
+{
+    CHECK(video_transport_start() == 0);
+    esplus_video_feed_test_set(0);
+    pthread_mutex_lock(&s_video_transport_mutex);
+    s_video_preroll_state = VIDEO_PREROLL_COLLECTING;
+    pthread_mutex_unlock(&s_video_transport_mutex);
+    CHECK(enqueue_idr() == 0 && enqueue_idr() == 0 && enqueue_idr() == 0);
+    CHECK(wait_for_queue_depth(3) == 0);
+    {
+        int preroll_state;
+        pthread_mutex_lock(&s_video_transport_mutex);
+        preroll_state = s_video_preroll_state;
+        pthread_mutex_unlock(&s_video_transport_mutex);
+        CHECK(preroll_state == VIDEO_PREROLL_READY);
+    }
+    CHECK(video_mock_calls() == 0);
+    esplus_video_feed_test_set(1);
+    VidEsplus_NotifyVideoReady();
+    {
+        int preroll_state;
+        pthread_mutex_lock(&s_video_transport_mutex);
+        preroll_state = s_video_preroll_state;
+        pthread_mutex_unlock(&s_video_transport_mutex);
+        CHECK(preroll_state == VIDEO_PREROLL_FEED_ENABLED);
+    }
+    {
+        struct timespec deadline = deadline_after_ms(TEST_TIMEOUT_MS);
+        CHECK(video_mock_wait_bp(&deadline) == 0);
+    }
+    video_mock_release();
+    CHECK(wait_state(0, 0, 1) == 0);
+    CHECK(video_mock_calls() == 4);
+    video_transport_stop();
+    return 0;
+fail:
+    video_mock_release();
+    video_transport_stop();
+    return -1;
+}
+
+
+typedef struct { int stage, mask, stale_player, stale_transport, result; volatile int done; } watchdog_test_args_t;
+static void *watchdog_test_thread(void *arg)
+{
+    watchdog_test_args_t *a = arg;
+    a->result = esplus_prepare_watchdog_test_fire(a->stage, (unsigned)a->mask,
+                                                   a->stale_player, a->stale_transport);
+    __atomic_store_n(&a->done, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+static int run_watchdog_case(const char *name, int stage, unsigned mask,
+                             int stale_player, int stale_transport, int expected_terminal,
+                             int expected_armed)
+{
+    int terminal;
+    CHECK(video_transport_start() == 0);
+    terminal = esplus_prepare_watchdog_test_fire(stage, mask, stale_player, stale_transport);
+    CHECK(terminal == expected_terminal);
+    CHECK(esplus_prepare_watchdog_test_is_armed() == expected_armed);
+    CHECK(video_mock_errors() == (expected_terminal ? 1 : 0));
+    if (expected_terminal) CHECK(wait_state(1, 0, 0) == 0);
+    video_transport_stop();
+    esplus_close();
+    return 0;
+fail:
+    video_transport_stop();
+    esplus_close();
+    fprintf(stderr, "watchdog case failed: %s\n", name);
+    return -1;
+}
+static int run_watchdog_prepare_inflight(void)
+{
+    pthread_t thread;
+    watchdog_test_args_t args = {
+        ESPLUS_TEST_WATCHDOG_PREPARE, 0, 0, 0, -1, 0
+    };
+    struct timespec deadline = deadline_after_ms(TEST_TIMEOUT_MS);
+    struct timespec pause = {0, 1000000L};
+    int thread_started = 0;
+    CHECK(video_transport_start() == 0);
+    esplus_prepare_watchdog_test_set_call_inflight(1);
+    CHECK(pthread_create(&thread, NULL, watchdog_test_thread, &args) == 0);
+    thread_started = 1;
+    CHECK(wait_state(1, 0, 0) == 0);
+    for (;;) {
+        struct timespec now;
+        if (esplus_prepare_watchdog_test_is_waiting_for_call()) break;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        CHECK(now.tv_sec < deadline.tv_sec ||
+              (now.tv_sec == deadline.tv_sec && now.tv_nsec < deadline.tv_nsec));
+        nanosleep(&pause, NULL);
+    }
+    CHECK(!__atomic_load_n(&args.done, __ATOMIC_ACQUIRE));
+    esplus_prepare_watchdog_test_set_call_inflight(0);
+    CHECK(pthread_join(thread, NULL) == 0);
+    thread_started = 0;
+    CHECK(args.result == 1);
+    CHECK(__atomic_load_n(&args.done, __ATOMIC_ACQUIRE));
+    CHECK(video_mock_errors() == 1);
+    video_transport_stop();
+    esplus_close();
+    return 0;
+fail:
+    esplus_prepare_watchdog_test_set_call_inflight(0);
+    if (thread_started) pthread_join(thread, NULL);
+    video_transport_stop();
+    esplus_close();
+    return -1;
+}
+
+static int run_watchdog_close_submit_race(void)
+{
+    pthread_t thread;
+    watchdog_test_args_t args = {
+        ESPLUS_TEST_WATCHDOG_PREPARE, 0, 0, 0, -1, 0
+    };
+    test_state_t state;
+    int thread_started = 0;
+    CHECK(video_transport_start() == 0);
+    CHECK(enqueue_idr() == 0);
+    {
+        struct timespec deadline = deadline_after_ms(TEST_TIMEOUT_MS);
+        CHECK(video_mock_wait_bp(&deadline) == 0);
+    }
+    CHECK(pthread_create(&thread, NULL, watchdog_test_thread, &args) == 0);
+    thread_started = 1;
+    CHECK(wait_state(1, 0, 0) == 0);
+    video_mock_release();
+    CHECK(pthread_join(thread, NULL) == 0);
+    thread_started = 0;
+    CHECK(args.result == 1);
+    get_state(&state);
+    CHECK(state.submit_inflight == 0 && state.queue_depth == 0);
+    CHECK(state.buffers_inflight == 0);
+    CHECK(video_mock_calls() == 1);
+    CHECK(video_mock_errors() == 1);
+    video_transport_stop();
+    esplus_close();
+    return 0;
+fail:
+    video_mock_release();
+    if (thread_started) pthread_join(thread, NULL);
+    video_transport_stop();
+    esplus_close();
+    return -1;
+}
+
 static int run_pacing_cancel(void)
 {
     pthread_t thread;
@@ -425,7 +586,7 @@ int main(int argc, char **argv)
 {
     int rc;
     if (argc != 2) {
-        fprintf(stderr, "usage: %s seek-accepted|seek-rejected|stop|stale-idr|pacing-cancel|seek-baseline|rebuild-stop-baseline|pacing-retry-once\n", argv[0]);
+        fprintf(stderr, "usage: %s seek-accepted|seek-rejected|stop|stale-idr|preroll-gate|preroll-timeout|audio-registration-timeout|prepare-timeout|prepare-callbacks-complete|prepare-missing-video-ready|prepare-missing-done|watchdog-stale-player|watchdog-stale-transport|watchdog-close-submit|watchdog-prepare-inflight|pacing-cancel|seek-baseline|rebuild-stop-baseline|pacing-retry-once\n", argv[0]);
         return 2;
     }
     if (video_mock_init() != 0) return 2;
@@ -433,6 +594,17 @@ int main(int argc, char **argv)
     else if (strcmp(argv[1], "seek-rejected") == 0) rc = run_seek(0);
     else if (strcmp(argv[1], "stop") == 0) rc = run_stop();
     else if (strcmp(argv[1], "stale-idr") == 0) rc = run_stale_idr();
+    else if (strcmp(argv[1], "preroll-gate") == 0) rc = run_preroll_gate();
+    else if (strcmp(argv[1], "preroll-timeout") == 0) rc = run_watchdog_case(argv[1], ESPLUS_TEST_WATCHDOG_PREROLL, 0, 0, 0, 1, 0);
+    else if (strcmp(argv[1], "audio-registration-timeout") == 0) rc = run_watchdog_case(argv[1], ESPLUS_TEST_WATCHDOG_AUDIO_REGISTRATION, 0, 0, 0, 1, 0);
+    else if (strcmp(argv[1], "prepare-timeout") == 0) rc = run_watchdog_case(argv[1], ESPLUS_TEST_WATCHDOG_PREPARE, 0, 0, 0, 1, 0);
+    else if (strcmp(argv[1], "prepare-callbacks-complete") == 0) rc = run_watchdog_case(argv[1], ESPLUS_TEST_WATCHDOG_PREPARE, 13, 0, 0, 0, 0);
+    else if (strcmp(argv[1], "prepare-missing-video-ready") == 0) rc = run_watchdog_case(argv[1], ESPLUS_TEST_WATCHDOG_PREPARE, 12, 0, 0, 1, 0);
+    else if (strcmp(argv[1], "prepare-missing-done") == 0) rc = run_watchdog_case(argv[1], ESPLUS_TEST_WATCHDOG_PREPARE, 1, 0, 0, 1, 0);
+    else if (strcmp(argv[1], "watchdog-stale-player") == 0) rc = run_watchdog_case(argv[1], ESPLUS_TEST_WATCHDOG_PREPARE, 0, 1, 0, 0, 0);
+    else if (strcmp(argv[1], "watchdog-stale-transport") == 0) rc = run_watchdog_case(argv[1], ESPLUS_TEST_WATCHDOG_PREPARE, 0, 0, 1, 0, 1);
+    else if (strcmp(argv[1], "watchdog-close-submit") == 0) rc = run_watchdog_close_submit_race();
+    else if (strcmp(argv[1], "watchdog-prepare-inflight") == 0) rc = run_watchdog_prepare_inflight();
     else if (strcmp(argv[1], "pacing-cancel") == 0) rc = run_pacing_cancel();
     else if (strcmp(argv[1], "seek-baseline") == 0) rc = run_seek_baseline();
     else if (strcmp(argv[1], "rebuild-stop-baseline") == 0) rc = run_rebuild_stop_baseline();
