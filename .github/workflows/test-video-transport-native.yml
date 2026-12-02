@@ -9,6 +9,7 @@ on:
       - "wmp/engine/mlclient/esplus_*.h"
       - "wmp/engine/mlclient/video_pts.h"
       - "wmp/tests/wmp_video_transport_*.sh"
+      - "wmp/tests/wmp_video_transport_*.c"
       - ".github/workflows/test-video-transport-native.yml"
   workflow_dispatch:
 
@@ -37,3 +38,6 @@ jobs:
 
       - name: Compile production translation unit and report unresolved symbols
         run: bash wmp/tests/wmp_video_transport_compile_probe.sh
+
+      - name: Run real consumer concurrency tests and sanitizers
+        run: bash wmp/tests/wmp_video_transport_test.sh
