@@ -1595,6 +1595,7 @@ int esplus_video_payload_copy_verified(void)
     return wmp_esplus_adapter_validate_video_packet_abi(&s_adapter);
 }
 
+#ifndef WMP_ESPLUS_TRANSPORT_TEST
 wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
 {
     wmp_esplus_submit_result_t result;
@@ -1766,6 +1767,7 @@ wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
                  (int)result.status, result.raw_status);
     return result;
 }
+#endif /* WMP_ESPLUS_TRANSPORT_TEST */
 
 int esplus_opus_fallback_ready(void)
 {
