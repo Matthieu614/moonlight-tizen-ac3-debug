@@ -70,7 +70,7 @@ assert.strictEqual(lastOptions.scaleMobile, 3,
   'the reduced render scale must also apply on mobile-class devices');
 assert.strictEqual(lastOptions.color1, 0x72B69B,
   'the brighter Cells color must retain the active theme hue');
-assert.strictEqual(lastOptions.color2, 0x346552,
+assert.strictEqual(lastOptions.color2, 0x1C362C,
   'the darker Cells color must retain the active theme hue');
 assert.strictEqual(first.firstChild.className, 'ambient-cells-vanta');
 assert.strictEqual(first.firstChild.style.opacity, '0.35',
