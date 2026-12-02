@@ -10,6 +10,15 @@
 esplus_stats_t esplus_stats;
 volatile int esplus_performance_stats_enabled;
 
+/* audio_opus.c is compiled directly into this isolated WMP test translation
+ * unit. Keep the preroll telemetry dependency local to the harness instead
+ * of linking the full ESPlus player implementation into this test. */
+void esplus_audio_preroll_record(uint32_t bytes, uint32_t codec)
+{
+    (void)bytes;
+    (void)codec;
+}
+
 void ml_engine_notify_audio_ready(void) {}
 void LiReportVideoRendererError(void) {}
 
