@@ -110,7 +110,7 @@ static int wait_for_pacing_waiter(void)
     for (;;) {
         unsigned waiters = 0;
         struct timespec now;
-        if (esplus_frame_pacing_test_snapshot(NULL, NULL, NULL, NULL, &waiters) != 0)
+        if (esplus_frame_pacing_test_snapshot(NULL, NULL, NULL, NULL, &waiters, NULL) != 0)
             return -1;
         if (waiters != 0) return 0;
         clock_gettime(CLOCK_MONOTONIC, &now);
@@ -133,7 +133,7 @@ static int run_pacing_cancel(void)
     esplus_frame_pacing_invalidate();
     CHECK(pace_anchor(1000000000ull) == 0);
     CHECK(esplus_frame_pacing_test_snapshot(&before_generation, &before_set,
-          &before_pts, &before_clock, NULL) == 0);
+          &before_pts, &before_clock, NULL, NULL) == 0);
     CHECK(before_set == 1 && before_pts == 1000000000ull);
     CHECK(esplus_frame_pacing_get_generation(&args.generation) == 0);
     args.pts_ns = 6000000000ull;
@@ -144,7 +144,7 @@ static int run_pacing_cancel(void)
     CHECK(pthread_join(thread, NULL) == 0);
     CHECK(args.result == ESPLUS_FRAME_PACE_CANCELLED);
     CHECK(esplus_frame_pacing_test_snapshot(&after_generation, &after_set,
-          &after_pts, &after_clock, NULL) == 0);
+          &after_pts, &after_clock, NULL, NULL) == 0);
     CHECK(after_generation == before_generation + 1);
     CHECK(after_set == before_set && after_pts == before_pts &&
           after_clock == before_clock);
@@ -168,7 +168,7 @@ static int run_seek_baseline(void)
     CHECK(video_transport_start() == 0);
     CHECK(pace_anchor(2000000000ull) == 0);
     CHECK(esplus_frame_pacing_test_snapshot(&generation, &origin_set,
-          &pts, &clock_origin, NULL) == 0 && origin_set);
+          &pts, &clock_origin, NULL, NULL) == 0 && origin_set);
 
     VidEsplus_BeginSeek();
     VidEsplus_EndSeek(0);
@@ -191,6 +191,40 @@ fail:
     return -1;
 }
 
+static int run_pacing_retry_once(void)
+{
+    uint64_t calls_before, calls_after;
+    int origin_set;
+
+    esplus_set_frame_pacing_enabled(1);
+    esplus_frame_pacing_invalidate();
+    CHECK(video_transport_start() == 0);
+    CHECK(esplus_frame_pacing_test_snapshot(NULL, NULL, NULL, NULL, NULL,
+          &calls_before) == 0);
+    CHECK(enqueue_idr() == 0);
+    {
+        struct timespec deadline = deadline_after_ms(TEST_TIMEOUT_MS);
+        CHECK(video_mock_wait_bp(&deadline) == 0);
+    }
+    CHECK(esplus_frame_pacing_test_snapshot(NULL, NULL, NULL, NULL, NULL,
+          &calls_after) == 0);
+    CHECK(calls_after == calls_before + 1);
+    video_mock_release();
+    CHECK(wait_state(0, 0, 1) == 0);
+    CHECK(video_mock_calls() == 2);
+    CHECK(esplus_frame_pacing_test_snapshot(NULL, &origin_set, NULL, NULL,
+          NULL, &calls_after) == 0);
+    CHECK(origin_set == 1 && calls_after == calls_before + 1);
+    video_transport_stop();
+    esplus_set_frame_pacing_enabled(0);
+    return 0;
+fail:
+    video_mock_release();
+    video_transport_stop();
+    esplus_set_frame_pacing_enabled(0);
+    return -1;
+}
+
 static int run_rebuild_stop_baseline(void)
 {
     int origin_set;
@@ -201,7 +235,7 @@ static int run_rebuild_stop_baseline(void)
     CHECK(video_transport_start() == 0);
     CHECK(pace_anchor(3000000000ull) == 0);
     video_transport_pause();
-    CHECK(esplus_frame_pacing_test_snapshot(NULL, &origin_set, NULL, NULL, NULL) == 0);
+    CHECK(esplus_frame_pacing_test_snapshot(NULL, &origin_set, NULL, NULL, NULL, NULL) == 0);
     CHECK(origin_set == 0);
     video_transport_resume();
     CHECK(pace_anchor(4000000000ull) == 0);
@@ -378,7 +412,7 @@ int main(int argc, char **argv)
 {
     int rc;
     if (argc != 2) {
-        fprintf(stderr, "usage: %s seek-accepted|seek-rejected|stop|stale-idr|pacing-cancel|seek-baseline|rebuild-stop-baseline\n", argv[0]);
+        fprintf(stderr, "usage: %s seek-accepted|seek-rejected|stop|stale-idr|pacing-cancel|seek-baseline|rebuild-stop-baseline|pacing-retry-once\n", argv[0]);
         return 2;
     }
     if (video_mock_init() != 0) return 2;
@@ -389,6 +423,7 @@ int main(int argc, char **argv)
     else if (strcmp(argv[1], "pacing-cancel") == 0) rc = run_pacing_cancel();
     else if (strcmp(argv[1], "seek-baseline") == 0) rc = run_seek_baseline();
     else if (strcmp(argv[1], "rebuild-stop-baseline") == 0) rc = run_rebuild_stop_baseline();
+    else if (strcmp(argv[1], "pacing-retry-once") == 0) rc = run_pacing_retry_once();
     else rc = -1;
     video_mock_release();
     video_mock_destroy();
