@@ -9251,7 +9251,6 @@ function saveStreamingEngine() {
   // rendered. Apply the new engine policy only after its preference is committed.
   readStreamingSettingsSnapshot().then(function(snapshot) {
     configSummarySnapshot = snapshot;
-    updateFramePacingAvailability();
     var currentEngine = snapshot.preferences.streamingEngine === 'WMP'
       ? 'ESPLUSPLAYER' : String(snapshot.preferences.streamingEngine || 'EMSS');
     if (chosenEngine === currentEngine) return;
@@ -9275,6 +9274,7 @@ function saveStreamingEngine() {
     }).then(function() {
       applyAudioBackendPolicy(chosenEngine === 'ESPLUSPLAYER'
         ? 'enter-esplusplayer' : 'leave-esplusplayer');
+      updateFramePacingAvailability();
     });
   }).catch(function(error) {
     console.error('%c[index.js, saveStreamingEngine]', 'color: red;', 'Could not apply the persisted streaming-engine preference:', error);
@@ -10820,6 +10820,7 @@ function completeAudioBackendPolicyLoad() {
   readStreamingSettingsSnapshot().then(function(snapshot) {
     configSummarySnapshot = snapshot;
     refreshPersistedSettingDependencies();
+    updateFramePacingAvailability();
     var dolbyValue = snapshot.preferences.ac3AudioMode;
     updateAc3AudioModeUI(dolbyValue === true || dolbyValue === 'true' || dolbyValue === 1, 'startup');
     configSummaryValuesReady = true;
