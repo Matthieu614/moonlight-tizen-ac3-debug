@@ -742,10 +742,12 @@ int wmp_esplus_adapter_validate_video_packet_abi(wmp_esplus_adapter_t *adapter)
 
     ABI_LOG("SET packet ABI validated runtime_prefix=%d adapter_descriptor=%lu consumed_prefix_end=48",
             packet_size, (unsigned long)sizeof(set_packet_t));
-    if (tz_size_fn)
+    if (tz_size_fn) {
         ABI_LOG("TrustZone packet ABI observed runtime_size=%d expected_reference=40; TZ path remains disabled",
                 tz_size);
-    else
+        /* ABI_LOG may compile away; retain the query result as a used value. */
+        (void)tz_size;
+    } else
         ABI_LOG("TrustZone packet size query unavailable; TZ path remains disabled");
     return 1;
 }
