@@ -1260,8 +1260,12 @@ static int VidDecSubmit(PDECODE_UNIT du)
         du->frameType != FRAME_TYPE_IDR)
         return DR_NEED_IDR;
 
-    if (esplus_take_need_idr() && du->frameType != FRAME_TYPE_IDR)
-        return DR_NEED_IDR;
+    if (esplus_need_idr()) {
+        if (du->frameType != FRAME_TYPE_IDR)
+            return DR_NEED_IDR;
+        /* Consume the seek gate only when the recovery keyframe is admitted. */
+        (void)esplus_take_need_idr();
+    }
 
     if (du->fullLength <= 0)
         return DR_FATAL;
