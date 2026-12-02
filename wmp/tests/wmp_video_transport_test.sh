@@ -25,7 +25,7 @@ SOURCES=(
 build_and_run() {
   local name="$1"
   shift
-  echo "::group::Build native video transport test ($name)"
+  echo "::group::Build native video transport test with real ESPlus frame pacer ($name)"
   "$CC" "${COMMON[@]}" "$@" "${SOURCES[@]}" \
     -Wl,--gc-sections -Wl,--no-undefined -ldl -o "$TMP/wmp-video-transport-test"
   echo "::endgroup::"
