@@ -209,7 +209,7 @@ NvHTTP.prototype = {
     return this.isNvidiaServerSoftware ? '0123456789ABCDEF' : this.clientUid;
   },
 
-  _openUrlWithTimeout: function(url, ppkstr) {
+  _openUrlWithTimeout: function(url, ppkstr, onRequestDispatched) {
     // Pre-flight check using native JS fetch to prevent dead IPs (like unreachable external IPs 
     // or unresolvable .local addresses) from permanently freezing the single-threaded C++ WASM network stack.
     var abortCtrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
@@ -245,7 +245,15 @@ NvHTTP.prototype = {
         typeof window.ESPlusPlayerTransport.openUrl === 'function';
 
       if (useNativeWmpHttp) {
-        return window.ESPlusPlayerTransport.openUrl(url, ppkstr).then(function(response) {
+        var nativeRequest = window.ESPlusPlayerTransport.openUrl(url, ppkstr);
+        if (typeof onRequestDispatched === 'function') {
+          try {
+            onRequestDispatched();
+          } catch (dispatchCallbackError) {
+            console.warn('%c[utils.js, _openUrlWithTimeout]', 'color: gray;', 'Request-dispatched callback failed:', dispatchCallbackError);
+          }
+        }
+        return nativeRequest.then(function(response) {
           var payload = response && response.payload ? response.payload : {};
           if (!response || response.status !== 'ok' ||
               typeof payload.dataBase64 !== 'string') {
@@ -271,7 +279,15 @@ NvHTTP.prototype = {
 
       // Normal startup, EMSS, and every non-deeplink request continue using
       // the original authenticated WASM HTTP bridge.
-      return sendMessage('openUrl', [url, ppkstr, false, 5000]);
+      var wasmRequest = sendMessage('openUrl', [url, ppkstr, false, 5000]);
+      if (typeof onRequestDispatched === 'function') {
+        try {
+          onRequestDispatched();
+        } catch (dispatchCallbackError) {
+          console.warn('%c[utils.js, _openUrlWithTimeout]', 'color: gray;', 'Request-dispatched callback failed:', dispatchCallbackError);
+        }
+      }
+      return wasmRequest;
     }, function(e) {
       clearTimeout(timeoutId);
       // A timeout or network-level failure (including DNS and connection refused)
@@ -1322,7 +1338,7 @@ NvHTTP.prototype = {
       : sendMessage('openUrl', [resumeUrl, this.ppkstr, false]);
   },
 
-  quitApp: function() {
+  quitApp: function(onRequestDispatched, skipServerInfoRefresh) {
     var cancelUrl = this._baseUrlHttps + '/cancel?' + this._buildUidStr();
 
     // Direct Smart Hub launches using WMP must perform /cancel through the
@@ -1334,8 +1350,12 @@ NvHTTP.prototype = {
       typeof window.ESPlusPlayerTransport.openUrl === 'function';
 
     var quitRequest = useNativeWmpHttp
-      ? this._openUrlWithTimeout(cancelUrl, this.ppkstr)
+      ? this._openUrlWithTimeout(cancelUrl, this.ppkstr, onRequestDispatched)
       : sendMessage('openUrl', [cancelUrl, this.ppkstr, false]);
+
+    if (skipServerInfoRefresh === true) {
+      return quitRequest;
+    }
 
     // Refresh server info only after the cancellation request has completed.
     return quitRequest.then(function() {
