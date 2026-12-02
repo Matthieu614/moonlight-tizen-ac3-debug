@@ -83,6 +83,141 @@ static int wait_state(int want_transition, int want_stopping, int want_idle)
     }
 }
 
+typedef struct {
+    uint64_t pts_ns;
+    uint64_t generation;
+    esplus_frame_pace_result_t result;
+} pacing_thread_args_t;
+
+static void *pacing_wait_thread(void *arg)
+{
+    pacing_thread_args_t *args = arg;
+    args->result = esplus_frame_pace(args->pts_ns, args->generation);
+    return NULL;
+}
+
+static int pace_anchor(uint64_t pts_ns)
+{
+    uint64_t generation;
+    if (esplus_frame_pacing_get_generation(&generation) != 0) return -1;
+    return esplus_frame_pace(pts_ns, generation) == ESPLUS_FRAME_PACE_COMPLETED ? 0 : -1;
+}
+
+static int wait_for_pacing_waiter(void)
+{
+    struct timespec deadline = deadline_after_ms(TEST_TIMEOUT_MS);
+    struct timespec pause = {0, 1000000L};
+    for (;;) {
+        unsigned waiters = 0;
+        struct timespec now;
+        if (esplus_frame_pacing_test_snapshot(NULL, NULL, NULL, NULL, &waiters) != 0)
+            return -1;
+        if (waiters != 0) return 0;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        if (now.tv_sec > deadline.tv_sec ||
+            (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec))
+            return -1;
+        nanosleep(&pause, NULL);
+    }
+}
+
+static int run_pacing_cancel(void)
+{
+    pthread_t thread;
+    pacing_thread_args_t args;
+    uint64_t before_generation, after_generation, before_pts, after_pts;
+    uint64_t before_clock, after_clock;
+    int before_set, after_set;
+
+    esplus_set_frame_pacing_enabled(1);
+    esplus_frame_pacing_invalidate();
+    CHECK(pace_anchor(1000000000ull) == 0);
+    CHECK(esplus_frame_pacing_test_snapshot(&before_generation, &before_set,
+          &before_pts, &before_clock, NULL) == 0);
+    CHECK(before_set == 1 && before_pts == 1000000000ull);
+    CHECK(esplus_frame_pacing_get_generation(&args.generation) == 0);
+    args.pts_ns = 6000000000ull;
+    args.result = ESPLUS_FRAME_PACE_ERROR;
+    CHECK(pthread_create(&thread, NULL, pacing_wait_thread, &args) == 0);
+    CHECK(wait_for_pacing_waiter() == 0);
+    esplus_frame_pacing_cancel_waiters();
+    CHECK(pthread_join(thread, NULL) == 0);
+    CHECK(args.result == ESPLUS_FRAME_PACE_CANCELLED);
+    CHECK(esplus_frame_pacing_test_snapshot(&after_generation, &after_set,
+          &after_pts, &after_clock, NULL) == 0);
+    CHECK(after_generation == before_generation + 1);
+    CHECK(after_set == before_set && after_pts == before_pts &&
+          after_clock == before_clock);
+    esplus_set_frame_pacing_enabled(0);
+    esplus_frame_pacing_invalidate();
+    return 0;
+fail:
+    esplus_frame_pacing_cancel_waiters();
+    esplus_set_frame_pacing_enabled(0);
+    return -1;
+}
+
+static int run_seek_baseline(void)
+{
+    uint64_t generation, pts, clock_origin;
+    uint64_t after_generation, after_pts, after_clock;
+    int origin_set, after_set;
+
+    esplus_set_frame_pacing_enabled(1);
+    esplus_frame_pacing_invalidate();
+    CHECK(video_transport_start() == 0);
+    CHECK(pace_anchor(2000000000ull) == 0);
+    CHECK(esplus_frame_pacing_test_snapshot(&generation, &origin_set,
+          &pts, &clock_origin, NULL) == 0 && origin_set);
+
+    VidEsplus_BeginSeek();
+    VidEsplus_EndSeek(0);
+    CHECK(esplus_frame_pacing_test_snapshot(&after_generation, &after_set,
+          &after_pts, &after_clock, NULL) == 0);
+    CHECK(after_set == 1 && after_generation == generation + 1);
+    CHECK(after_pts == pts && after_clock == clock_origin);
+
+    VidEsplus_BeginSeek();
+    VidEsplus_EndSeek(1);
+    CHECK(esplus_frame_pacing_test_snapshot(&after_generation, &after_set,
+          &after_pts, &after_clock, NULL) == 0);
+    CHECK(after_set == 0 && after_generation == generation + 3);
+    video_transport_stop();
+    esplus_set_frame_pacing_enabled(0);
+    return 0;
+fail:
+    video_transport_stop();
+    esplus_set_frame_pacing_enabled(0);
+    return -1;
+}
+
+static int run_rebuild_stop_baseline(void)
+{
+    int origin_set;
+    uint64_t generation, pts, clock_origin;
+
+    esplus_set_frame_pacing_enabled(1);
+    esplus_frame_pacing_invalidate();
+    CHECK(video_transport_start() == 0);
+    CHECK(pace_anchor(3000000000ull) == 0);
+    video_transport_pause();
+    CHECK(esplus_frame_pacing_test_snapshot(NULL, &origin_set, NULL, NULL, NULL) == 0);
+    CHECK(origin_set == 0);
+    video_transport_resume();
+    CHECK(pace_anchor(4000000000ull) == 0);
+    CHECK(esplus_frame_pacing_test_snapshot(&generation, &origin_set,
+          &pts, &clock_origin, NULL) == 0 && origin_set);
+    video_transport_stop();
+    CHECK(esplus_frame_pacing_test_snapshot(NULL, &origin_set, NULL, NULL, NULL) == 0);
+    CHECK(origin_set == 0);
+    esplus_set_frame_pacing_enabled(0);
+    return 0;
+fail:
+    video_transport_stop();
+    esplus_set_frame_pacing_enabled(0);
+    return -1;
+}
+
 static int enqueue_idr(void)
 {
     uint32_t index;
@@ -243,7 +378,7 @@ int main(int argc, char **argv)
 {
     int rc;
     if (argc != 2) {
-        fprintf(stderr, "usage: %s seek-accepted|seek-rejected|stop|stale-idr\n", argv[0]);
+        fprintf(stderr, "usage: %s seek-accepted|seek-rejected|stop|stale-idr|pacing-cancel|seek-baseline|rebuild-stop-baseline\n", argv[0]);
         return 2;
     }
     if (video_mock_init() != 0) return 2;
@@ -251,6 +386,9 @@ int main(int argc, char **argv)
     else if (strcmp(argv[1], "seek-rejected") == 0) rc = run_seek(0);
     else if (strcmp(argv[1], "stop") == 0) rc = run_stop();
     else if (strcmp(argv[1], "stale-idr") == 0) rc = run_stale_idr();
+    else if (strcmp(argv[1], "pacing-cancel") == 0) rc = run_pacing_cancel();
+    else if (strcmp(argv[1], "seek-baseline") == 0) rc = run_seek_baseline();
+    else if (strcmp(argv[1], "rebuild-stop-baseline") == 0) rc = run_rebuild_stop_baseline();
     else rc = -1;
     video_mock_release();
     video_mock_destroy();
