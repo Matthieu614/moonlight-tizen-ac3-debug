@@ -41,6 +41,8 @@ typedef struct {
     void *stop;
     void *submit_packet;
     void *submit_eos_packet; /* optional */
+    void *get_size_of_es_packet; /* optional SDK ABI-size query */
+    void *get_size_of_es_tz_packet; /* optional; TZ path is not used by WMP video */
 
     /* Display entry points: capabilities, not ABI-generation discriminators. */
     void *set_display_ecore_subsurface;

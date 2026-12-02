@@ -139,16 +139,30 @@ static void video_transport_return_buffer_locked(uint32_t index)
     pthread_cond_broadcast(&s_video_transport_cond);
 }
 
-/* SPSC dequeue: acquire observes the producer's release publication;
- * release of tail makes this ring slot reusable by the producer. */
-static int video_transport_pop(video_transport_entry_t *entry)
+/* Peek leaves the SPSC slot owned by the consumer until native submit
+ * (including all BACKPRESSURE retries) has returned. */
+static int video_transport_peek(video_transport_entry_t *entry)
 {
     uint32_t tail = __atomic_load_n(&s_video_ring_tail, __ATOMIC_RELAXED);
     uint32_t head = __atomic_load_n(&s_video_ring_head, __ATOMIC_ACQUIRE);
     if (tail == head) return 0;
     *entry = s_video_ring[tail % VIDEO_TRANSPORT_CAPACITY];
+    return 1;
+}
+
+/* Release the current slot only after its payload has finished native use. */
+static void video_transport_release_slot(void)
+{
+    uint32_t tail = __atomic_load_n(&s_video_ring_tail, __ATOMIC_RELAXED);
     __atomic_store_n(&s_video_ring_tail, tail + 1, __ATOMIC_RELEASE);
     video_transport_update_queue_stats(video_transport_queue_depth());
+}
+
+/* Drain-only dequeue for teardown/pause paths that never submit the entry. */
+static int video_transport_pop(video_transport_entry_t *entry)
+{
+    if (!video_transport_peek(entry)) return 0;
+    video_transport_release_slot();
     return 1;
 }
 
@@ -215,7 +229,7 @@ static void *video_transport_consumer(void *unused)
             continue;
         }
 
-        if (!video_transport_pop(&entry)) {
+        if (!video_transport_peek(&entry)) {
             pthread_mutex_unlock(&s_video_transport_mutex);
             continue;
         }
@@ -293,6 +307,9 @@ static void *video_transport_consumer(void *unused)
         }
 
         pthread_mutex_lock(&s_video_transport_mutex);
+        /* The native call and every retry have ended: now both ownership
+         * domains may be released, slot first and payload second. */
+        video_transport_release_slot();
         video_transport_return_buffer_locked(entry.buffer_index);
         pthread_cond_broadcast(&s_video_transport_cond);
         pthread_mutex_unlock(&s_video_transport_mutex);

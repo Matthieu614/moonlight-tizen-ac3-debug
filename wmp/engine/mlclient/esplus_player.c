@@ -1249,10 +1249,11 @@ int esplus_prepare(void)
 
 int esplus_video_payload_copy_verified(void)
 {
-    /* The supplied SET-family libesplusplayer.so was audited through
-     * convert_espacket_(): it allocates an internal array and memcpy()s the
-     * caller payload before entering the renderer. ADD remains unaudited. */
-    return s_api.selected_family == WMP_ESPLUS_FAMILY_SET;
+    /* Only the conventional SET packet path is eligible for pool recycling.
+     * The encrypted and TrustZone entry points are not called by this adapter. */
+    if (s_api.selected_family != WMP_ESPLUS_FAMILY_SET)
+        return 0;
+    return wmp_esplus_adapter_validate_video_packet_abi(&s_adapter);
 }
 
 wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)

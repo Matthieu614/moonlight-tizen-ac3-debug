@@ -687,6 +687,57 @@ static int native_stream_type(wmp_esplus_stream_e type, uint32_t *native_type)
     }
 }
 
+int wmp_esplus_adapter_validate_video_packet_abi(wmp_esplus_adapter_t *adapter)
+{
+    typedef int (*size_fn)(void);
+    size_fn packet_size_fn;
+    size_fn tz_size_fn;
+    int packet_size;
+    int tz_size = -1;
+
+    if (!adapter || !adapter->api || !adapter->player ||
+        adapter->api->selected_family != WMP_ESPLUS_FAMILY_SET)
+        return 0;
+
+    packet_size_fn = (size_fn)adapter->api->get_size_of_es_packet;
+    if (!packet_size_fn) {
+        ABI_LOG("SET packet ABI validation failed: get_size_of_esplusplayer_es_packet missing");
+        return 0;
+    }
+
+    packet_size = packet_size_fn();
+    tz_size_fn = (size_fn)adapter->api->get_size_of_es_tz_packet;
+    if (tz_size_fn)
+        tz_size = tz_size_fn();
+
+    /*
+     * The supplied ARM32 SET library reports a 48-byte es_packet prefix.
+     * The adapter's SET descriptor is 112 bytes because it reserves an
+     * extended tail; the native submit wrapper consumes fields only through
+     * offset 0x2c. Keep this explicit rather than comparing sizeof() blindly.
+     */
+    if (packet_size != 48 ||
+        sizeof(set_packet_t) != 112 ||
+        offsetof(set_packet_t, reserved) != 44 ||
+        offsetof(set_packet_t, reserved) + sizeof(uint32_t) > (size_t)packet_size ||
+        offsetof(set_packet_t, hdr10p_metadata) + sizeof(((set_packet_t *)0)->hdr10p_metadata) > (size_t)packet_size) {
+        ABI_LOG("SET packet ABI mismatch runtime=%d adapter_size=%lu hdr_end=%lu",
+                packet_size, (unsigned long)sizeof(set_packet_t),
+                (unsigned long)(offsetof(set_packet_t, hdr10p_metadata) +
+                                sizeof(((set_packet_t *)0)->hdr10p_metadata)));
+        return 0;
+    }
+
+    ABI_LOG("SET packet ABI validated runtime_prefix=%d adapter_descriptor=%lu consumed_prefix_end=48",
+            packet_size, (unsigned long)sizeof(set_packet_t));
+    if (tz_size_fn)
+        ABI_LOG("TrustZone packet ABI observed runtime_size=%d expected_reference=40; TZ path remains disabled",
+                tz_size);
+    else
+        ABI_LOG("TrustZone packet size query unavailable; TZ path remains disabled");
+    return 1;
+}
+
 wmp_esplus_submit_result_t wmp_esplus_adapter_submit(
     wmp_esplus_adapter_t *adapter, const wmp_esplus_packet_t *packet)
 {
@@ -695,7 +746,11 @@ wmp_esplus_submit_result_t wmp_esplus_adapter_submit(
     submit_fn fn;
 
     if (!adapter || !adapter->api || !adapter->player || !packet ||
-        native_stream_type(packet->type, &type) != 0) {
+        native_stream_type(packet->type, &type) != 0 ||
+        (packet->type == WMP_ESPLUS_STREAM_VIDEO &&
+         (!packet->data || packet->size == 0 ||
+          packet->matroska_color_info != 0 ||
+          packet->hdr_metadata_size != 0 || packet->hdr_metadata != NULL))) {
         result.status = WMP_ESPLUS_SUBMIT_INVALID_PACKET;
         return result;
     }
