@@ -28,6 +28,9 @@ wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet);
 /* True only for the SET ABI whose synchronous input-payload copy was audited. */
 int esplus_video_payload_copy_verified(void);
 int esplus_video_ready(void);
+/* Serialize accepted catch-up seeks with the asynchronous video transport. */
+void VidEsplus_BeginSeek(void);
+void VidEsplus_EndSeek(int accepted);
 void esplus_close(void);
 
 #endif
