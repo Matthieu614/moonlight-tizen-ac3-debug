@@ -1591,6 +1591,8 @@ namespace MoonlightWmpHost
         private static void StopSession(string appId, string remotePort, string id)
         {
             Log.Info("WMP_LIFECYCLE stop_session_begin requestId=" + id);
+            RecordDiagnostic("session_stop_requested reason=stop_session_command requestId=" +
+                (id ?? "<missing>"));
             bool active;
             lock (Gate)
             {
