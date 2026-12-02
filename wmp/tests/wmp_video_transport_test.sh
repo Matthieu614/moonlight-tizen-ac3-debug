@@ -33,6 +33,9 @@ build_and_run() {
   "$TMP/wmp-video-transport-test" seek-rejected
   "$TMP/wmp-video-transport-test" stop
   "$TMP/wmp-video-transport-test" stale-idr
+  "$TMP/wmp-video-transport-test" pacing-cancel
+  "$TMP/wmp-video-transport-test" seek-baseline
+  "$TMP/wmp-video-transport-test" rebuild-stop-baseline
 }
 
 build_and_run normal
