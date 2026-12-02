@@ -258,10 +258,10 @@ static void load_cfg(void)
     /* Stage-1 asynchronous video transport never sheds dependent access units. */
     esplus_cfg.drop_after_ms = 0;
     esplus_cfg.depth_poll_ms = mlc_env_int("MLENGINE_DEPTH_POLL_MS", 150);
-    /* Catch-up is opt-in until seek acceptance and seek_done have been
-     * observed on the target player. Set MLENGINE_CATCHUP_MS=150 for the
-     * controlled hardware validation; two consecutive samples are required. */
-    esplus_cfg.catchup_ms = mlc_env_int("MLENGINE_CATCHUP_MS", 0);
+    /* Enable bounded catch-up by default: require two consecutive samples
+     * above 150 ms before requesting a seek. The environment variable can
+     * override the threshold; zero explicitly disables catch-up. */
+    esplus_cfg.catchup_ms = mlc_env_int("MLENGINE_CATCHUP_MS", 150);
     if (!s_api.get_playing_time || !s_api.seek) esplus_cfg.catchup_ms = 0;
     /* Arrival timestamps need no player query; nudge requires the optional playback clock. */
     if (esplus_cfg.latency_mode == ESPLUS_LAT_NUDGE && !s_api.get_playing_time)
@@ -270,7 +270,7 @@ static void load_cfg(void)
         MLT("catchup validation ENABLED threshold=%dms consecutive_samples=2 seek_api=%d; seek_done setter registration is logged by adapter_bind",
             esplus_cfg.catchup_ms, s_api.seek != NULL);
     else
-        MLT("catchup disabled; set MLENGINE_CATCHUP_MS=150 only for target-player seek/callback validation");
+        MLT("catchup disabled by configuration or unavailable native seek API");
     MLT("cfg latency=%d target=%d nudge=%d drop_after=%d poll=%d catchup=%d family=%s",
         esplus_cfg.latency_mode, esplus_cfg.target_depth_ms,
         esplus_cfg.nudge_max_ms_per_s, esplus_cfg.drop_after_ms,
