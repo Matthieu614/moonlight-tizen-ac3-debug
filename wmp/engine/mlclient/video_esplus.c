@@ -53,6 +53,7 @@ static int s_hevc_hdr_status_logged;
 #define VIDEO_TRANSPORT_CAPACITY 8u
 #define VIDEO_TRANSPORT_INITIAL_BUFFER_SIZE (256u * 1024u)
 #define VIDEO_TRANSPORT_BACKPRESSURE_TIMEOUT_MS 1000u
+#define VIDEO_TRANSPORT_PREROLL_WAIT_TIMEOUT_MS 6000u
 
 typedef struct {
     uint8_t *data;
@@ -88,6 +89,17 @@ static uint32_t s_video_transport_producers;
 static uint64_t s_video_transport_generation = 1;
 static int s_video_transport_transitioning;
 static int s_video_transport_submit_inflight;
+static uint32_t s_video_preroll_count;
+static int s_video_preroll_has_idr, s_video_preroll_notified;
+static uint64_t s_video_preroll_generation;
+typedef enum {
+    VIDEO_PREROLL_COLLECTING = 0,
+    VIDEO_PREROLL_READY,
+    VIDEO_PREROLL_FEED_ENABLED,
+    VIDEO_PREROLL_CANCELLED
+} video_preroll_state_e;
+static video_preroll_state_e s_video_preroll_state = VIDEO_PREROLL_COLLECTING;
+#define VIDEO_PREROLL_MIN_ACCESS_UNITS 3u
 static volatile int s_video_transport_fatal;
 
 static int ensure_payload_capacity(video_payload_buffer_t *buffer, size_t need)
@@ -225,7 +237,9 @@ static void *video_transport_consumer(void *unused)
         while (!s_video_transport_stopping &&
                (s_video_transport_transitioning || s_video_transport_paused ||
                 __atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE) ||
-                video_transport_queue_depth() == 0)) {
+                video_transport_queue_depth() == 0 ||
+                s_video_preroll_state != VIDEO_PREROLL_FEED_ENABLED ||
+                !esplus_video_feed_enabled())) {
             if (s_video_transport_transitioning && !s_video_transport_paused &&
                 !s_video_transport_stopping &&
                 !__atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE)) {
@@ -234,7 +248,9 @@ static void *video_transport_consumer(void *unused)
             }
             if (!s_video_transport_paused &&
                 !__atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE) &&
-                video_transport_queue_depth() == 0) {
+                (video_transport_queue_depth() == 0 ||
+                 s_video_preroll_state != VIDEO_PREROLL_FEED_ENABLED ||
+                 !esplus_video_feed_enabled())) {
                 pthread_cond_wait(&s_video_transport_cond, &s_video_transport_mutex);
                 continue;
             }
@@ -478,6 +494,12 @@ static int video_transport_start(void)
     s_video_transport_transitioning = 0;
     s_video_transport_submit_inflight = 0;
     ++s_video_transport_generation;
+    s_video_preroll_generation = s_video_transport_generation;
+    s_video_preroll_count = 0;
+    s_video_preroll_has_idr = 0;
+    s_video_preroll_notified = 0;
+    s_video_preroll_state = esplus_video_feed_enabled()
+        ? VIDEO_PREROLL_FEED_ENABLED : VIDEO_PREROLL_COLLECTING;
     s_video_transport_paused = 0;
     s_video_transport_pause_ack = 0;
     s_video_transport_producers = 0;
@@ -516,6 +538,8 @@ static int video_transport_acquire(uint32_t *index, video_payload_buffer_t **buf
                                    uint64_t *generation)
 {
     int wait_started = 0;
+    uint32_t wait_timeout_ms = esplus_video_feed_enabled()
+        ? VIDEO_TRANSPORT_BACKPRESSURE_TIMEOUT_MS : VIDEO_TRANSPORT_PREROLL_WAIT_TIMEOUT_MS;
     struct timespec deadline;
 
     pthread_mutex_lock(&s_video_transport_mutex);
@@ -539,8 +563,8 @@ static int video_transport_acquire(uint32_t *index, video_payload_buffer_t **buf
                 pthread_mutex_unlock(&s_video_transport_mutex);
                 return -1;
             }
-            deadline.tv_sec += VIDEO_TRANSPORT_BACKPRESSURE_TIMEOUT_MS / 1000u;
-            deadline.tv_nsec += (long)(VIDEO_TRANSPORT_BACKPRESSURE_TIMEOUT_MS % 1000u) * 1000000L;
+            deadline.tv_sec += wait_timeout_ms / 1000u;
+            deadline.tv_nsec += (long)(wait_timeout_ms % 1000u) * 1000000L;
             if (deadline.tv_nsec >= 1000000000L) {
                 ++deadline.tv_sec;
                 deadline.tv_nsec -= 1000000000L;
@@ -560,7 +584,7 @@ static int video_transport_acquire(uint32_t *index, video_payload_buffer_t **buf
             pthread_cond_broadcast(&s_video_transport_cond);
             pthread_mutex_unlock(&s_video_transport_mutex);
             MLT("video payload pool exhausted for %u ms; terminating without dropping a queued access unit",
-                VIDEO_TRANSPORT_BACKPRESSURE_TIMEOUT_MS);
+                wait_timeout_ms);
             return -1;
         }
         if (wait_rc != 0 && wait_rc != ETIMEDOUT) {
@@ -634,12 +658,36 @@ static int video_transport_enqueue(uint32_t index, const video_transport_entry_t
         return -1;
     }
 
+    int preroll_ready = 0;
+    uint32_t preroll_count = 0;
     s_video_ring[head % VIDEO_TRANSPORT_CAPACITY] = *entry;
+    if (entry->generation != s_video_preroll_generation) {
+        s_video_preroll_generation = entry->generation;
+        s_video_preroll_count = 0;
+        s_video_preroll_has_idr = 0;
+        s_video_preroll_notified = 0;
+        if (s_video_preroll_state != VIDEO_PREROLL_FEED_ENABLED)
+            s_video_preroll_state = VIDEO_PREROLL_COLLECTING;
+    }
+    if (s_video_preroll_count < UINT32_MAX) ++s_video_preroll_count;
+    if (entry->is_idr) s_video_preroll_has_idr = 1;
+    preroll_count = s_video_preroll_count;
+    if (!s_video_preroll_notified && preroll_count >= VIDEO_PREROLL_MIN_ACCESS_UNITS && s_video_preroll_has_idr) {
+        s_video_preroll_notified = 1;
+        if (s_video_preroll_state != VIDEO_PREROLL_FEED_ENABLED)
+            s_video_preroll_state = VIDEO_PREROLL_READY;
+        preroll_ready = 1;
+    }
     __atomic_store_n(&s_video_ring_head, head + 1, __ATOMIC_RELEASE);
     video_transport_update_queue_stats(video_transport_queue_depth());
     if (s_video_transport_producers) --s_video_transport_producers;
     pthread_cond_broadcast(&s_video_transport_cond);
     pthread_mutex_unlock(&s_video_transport_mutex);
+    if (preroll_ready) {
+        MLT("video preroll threshold met generation=%llu access_units=%u idr=1",
+            (unsigned long long)entry->generation, preroll_count);
+        esplus_video_preroll_ready();
+    }
     return 1;
 }
 
@@ -652,6 +700,7 @@ static void video_transport_pause(void)
     }
     s_video_transport_transitioning = 1;
     ++s_video_transport_generation;
+    s_video_preroll_state = VIDEO_PREROLL_CANCELLED;
     s_video_transport_paused = 1;
     pthread_cond_broadcast(&s_video_transport_cond);
     pthread_mutex_unlock(&s_video_transport_mutex);
@@ -676,6 +725,12 @@ static void video_transport_resume(void)
 {
     pthread_mutex_lock(&s_video_transport_mutex);
     if (s_video_transport_running && !s_video_transport_stopping) {
+        s_video_preroll_generation = s_video_transport_generation;
+        s_video_preroll_count = 0;
+        s_video_preroll_has_idr = 0;
+        s_video_preroll_notified = 0;
+        s_video_preroll_state = esplus_video_feed_enabled()
+            ? VIDEO_PREROLL_FEED_ENABLED : VIDEO_PREROLL_COLLECTING;
         s_video_transport_paused = 0;
         s_video_transport_transitioning = 0;
         s_video_transport_pause_ack = 0;
@@ -703,6 +758,7 @@ static void video_transport_stop(void)
         ++s_video_transport_generation;
         s_video_transport_transitioning = 1;
         s_video_transport_stopping = 1;
+        s_video_preroll_state = VIDEO_PREROLL_CANCELLED;
         s_video_transport_paused = 0;
         pthread_cond_broadcast(&s_video_transport_cond);
         while (s_video_transport_producers != 0)
@@ -737,6 +793,22 @@ static void video_transport_stop(void)
         MLT("video transport stopped; consumer joined before ESPlus close");
 }
 
+void VidEsplus_NotifyVideoReady(void)
+{
+    pthread_mutex_lock(&s_video_transport_mutex);
+    if (esplus_video_feed_enabled())
+        s_video_preroll_state = VIDEO_PREROLL_FEED_ENABLED;
+    pthread_cond_broadcast(&s_video_transport_cond);
+    pthread_mutex_unlock(&s_video_transport_mutex);
+}
+uint64_t VidEsplus_GetTransportGeneration(void)
+{
+    uint64_t generation;
+    pthread_mutex_lock(&s_video_transport_mutex);
+    generation = s_video_transport_generation;
+    pthread_mutex_unlock(&s_video_transport_mutex);
+    return generation;
+}
 void VidEsplus_BeginSeek(void)
 {
     uint64_t generation;
@@ -746,6 +818,7 @@ void VidEsplus_BeginSeek(void)
         return;
     }
     s_video_transport_transitioning = 1;
+    s_video_preroll_state = VIDEO_PREROLL_CANCELLED;
     pthread_cond_broadcast(&s_video_transport_cond);
     /* Do not hold the transport mutex while entering the independent pacing
      * synchronization domain. Wake a paced submit before waiting for it to
@@ -778,6 +851,9 @@ void VidEsplus_EndSeek(int accepted)
              * previous pacing baseline has been invalidated. */
         } else {
             s_video_transport_transitioning = 0;
+            s_video_preroll_state = esplus_video_feed_enabled()
+                ? VIDEO_PREROLL_FEED_ENABLED
+                : (s_video_preroll_notified ? VIDEO_PREROLL_READY : VIDEO_PREROLL_COLLECTING);
             pthread_cond_broadcast(&s_video_transport_cond);
         }
     }
@@ -792,6 +868,9 @@ void VidEsplus_EndSeek(int accepted)
 
         pthread_mutex_lock(&s_video_transport_mutex);
         if (s_video_transport_running && !s_video_transport_stopping) {
+            s_video_preroll_state = esplus_video_feed_enabled()
+                ? VIDEO_PREROLL_FEED_ENABLED
+                : (s_video_preroll_notified ? VIDEO_PREROLL_READY : VIDEO_PREROLL_COLLECTING);
             s_video_transport_transitioning = 0;
             pthread_cond_broadcast(&s_video_transport_cond);
         }

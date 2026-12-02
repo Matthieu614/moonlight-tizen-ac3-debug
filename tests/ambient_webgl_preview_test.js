@@ -43,8 +43,8 @@ assert.match(pipelines, /gl\.clearColor\(0,\s*0,\s*0,\s*0\)/,
   'Pipelines must clear to fully transparent pixels');
 
 assert.match(platform,
-  /if\s*\(!isAboutView\)\s*updateAboutWebGLPreview\(false\);[\s\S]*?setTimeout\(\(\)\s*=>\s*\{\s*Navigation\.switch\(\);\s*if\s*\(isAboutView\)\s*updateAboutWebGLPreview\(true\);/,
-  'The About preview must start after Navigation.switch()');
+  /Navigation\.push\(view\);[\s\S]*?var isAboutView = view === Views\.AboutSettings;[\s\S]*?updateAboutWebGLPreview\(isAboutView\);[\s\S]*?setTimeout\(\(\) => Navigation\.switch\(\), 250\);/,
+  'The About preview must be requested when its view is pushed, with renderer startup deferred until layout is ready');
 assert.match(platform,
   /var aboutWebGLPreviewRenderer = null;[\s\S]*?function stopAboutWebGLPreview\(\)[\s\S]*?aboutWebGLPreviewRenderer\.stop\(\);/,
   'About preview must own and stop its renderer');
@@ -73,7 +73,7 @@ assert.match(update,
   /!ambientBackgroundPreset \|\| ambientBackgroundPreset === 'none'/,
   'Preview eligibility must not depend on a hard-coded preset whitelist');
 assert.match(update,
-  /aboutWebGLPreviewRenderer\.start\(preview\)[\s\S]*?preview\.querySelector\('canvas'\)[\s\S]*?attempt < 20/,
+  /aboutWebGLPreviewRenderer\.start\(preview\)[\s\S]*?preview\.querySelector\('canvas'\)[\s\S]*?attempt < 60/,
   'The About preview must retry until its renderer creates a canvas');
 assert.doesNotMatch(update, /!ambientWebGL2Supported/,
   'The preview must not be blocked by a deferred capability flag after the view is ready');

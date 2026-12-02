@@ -17,6 +17,7 @@ static int mock_renderer_errors;
 int video_mock_init(void)
 {
     pthread_condattr_t attr;
+    esplus_video_feed_test_set(1);
     int rc;
     if ((rc = pthread_condattr_init(&attr)) != 0) return rc;
     if ((rc = pthread_condattr_setclock(&attr, CLOCK_MONOTONIC)) != 0) {
@@ -31,6 +32,7 @@ int video_mock_init(void)
 
 void video_mock_destroy(void)
 {
+    esplus_video_feed_test_set(-1);
     if (mock_sync_ready) {
         pthread_cond_destroy(&mock_cond);
         mock_sync_ready = 0;
@@ -105,3 +107,50 @@ void LiReportVideoRendererError(void)
     ++mock_renderer_errors;
     pthread_mutex_unlock(&mock_mutex);
 }
+
+wmp_esplus_call_result_t wmp_esplus_adapter_prepare_async(wmp_esplus_adapter_t *adapter)
+{
+    wmp_esplus_call_result_t result;
+    (void)adapter;
+    result.status = WMP_ESPLUS_CALL_SUCCESS;
+    result.raw_status = 0;
+    return result;
+}
+
+int wmp_esplus_adapter_get_playing_time(wmp_esplus_adapter_t *adapter, uint64_t *playing_time_ms)
+{
+    (void)adapter;
+    if (playing_time_ms) *playing_time_ms = 0;
+    return 0;
+}
+
+int wmp_esplus_adapter_seek(wmp_esplus_adapter_t *adapter, uint64_t playing_time_ms, int *raw_status)
+{
+    (void)adapter;
+    (void)playing_time_ms;
+    if (raw_status) *raw_status = 0;
+    return 0;
+}
+
+void LiRequestIdrFrame(void) {}
+void mldiag_player(const char *what, int rc) { (void)what; (void)rc; }
+
+void wmp_esplus_close(wmp_esplus_api_t *api) { (void)api; }
+
+wmp_esplus_call_result_t wmp_esplus_adapter_stop(wmp_esplus_adapter_t *adapter)
+{
+    wmp_esplus_call_result_t result;
+    (void)adapter;
+    result.status = WMP_ESPLUS_CALL_SUCCESS;
+    result.raw_status = 0;
+    return result;
+}
+wmp_esplus_call_result_t wmp_esplus_adapter_close(wmp_esplus_adapter_t *adapter)
+{
+    wmp_esplus_call_result_t result;
+    (void)adapter;
+    result.status = WMP_ESPLUS_CALL_SUCCESS;
+    result.raw_status = 0;
+    return result;
+}
+void wmp_esplus_adapter_unbind(wmp_esplus_adapter_t *adapter) { (void)adapter; }

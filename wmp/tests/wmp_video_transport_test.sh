@@ -33,6 +33,17 @@ build_and_run() {
   "$TMP/wmp-video-transport-test" seek-rejected
   "$TMP/wmp-video-transport-test" stop
   "$TMP/wmp-video-transport-test" stale-idr
+  "$TMP/wmp-video-transport-test" preroll-gate
+  "$TMP/wmp-video-transport-test" preroll-timeout
+  "$TMP/wmp-video-transport-test" audio-registration-timeout
+  "$TMP/wmp-video-transport-test" prepare-timeout
+  "$TMP/wmp-video-transport-test" prepare-callbacks-complete
+  "$TMP/wmp-video-transport-test" prepare-missing-video-ready
+  "$TMP/wmp-video-transport-test" prepare-missing-done
+  "$TMP/wmp-video-transport-test" watchdog-stale-player
+  "$TMP/wmp-video-transport-test" watchdog-stale-transport
+  "$TMP/wmp-video-transport-test" watchdog-close-submit
+  "$TMP/wmp-video-transport-test" watchdog-prepare-inflight
   "$TMP/wmp-video-transport-test" pacing-cancel
   "$TMP/wmp-video-transport-test" seek-baseline
   "$TMP/wmp-video-transport-test" rebuild-stop-baseline
