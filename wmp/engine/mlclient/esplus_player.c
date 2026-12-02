@@ -349,6 +349,11 @@ int64_t esplus_correction_us(void)
     return __atomic_load_n(&s_corr_us, __ATOMIC_RELAXED);
 }
 uint32_t esplus_sample_seq(void) { return s_tick_seq; }
+int esplus_need_idr(void)
+{
+    return __atomic_load_n(&s_need_idr, __ATOMIC_ACQUIRE);
+}
+
 int esplus_take_need_idr(void)
 {
     return __atomic_exchange_n(&s_need_idr, 0, __ATOMIC_ACQ_REL);
