@@ -1243,18 +1243,19 @@ static void VidDecStart(void)
     }
     switch (esplus_lat_mode()) {
     case ESPLUS_LAT_NUDGE:
-        MLT("Stage-1 video transport: effective latency mode=NUDGE (bounded PTS correction enabled); arrival-time substitution disabled; frame shedding disabled (drop_after_ms=%d)",
-            esplus_cfg.drop_after_ms);
+        MLT("Stage-1 video transport: effective latency mode=NUDGE (bounded PTS correction enabled); arrival-time substitution disabled");
         break;
     case ESPLUS_LAT_ARRIVAL:
-        MLT("Stage-1 video transport: effective latency mode=ARRIVAL (arrival-time PTS substitution enabled); NUDGE disabled; frame shedding disabled (drop_after_ms=%d)",
-            esplus_cfg.drop_after_ms);
+        MLT("Stage-1 video transport: effective latency mode=ARRIVAL (arrival-time PTS substitution enabled); NUDGE disabled");
         break;
     default:
-        MLT("Stage-1 video transport: effective latency mode=OFF (source-relative PTS preserved); NUDGE and arrival-time substitution disabled; frame shedding disabled (drop_after_ms=%d)",
-            esplus_cfg.drop_after_ms);
+        MLT("Stage-1 video transport: effective latency mode=OFF (source-relative PTS preserved); NUDGE and arrival-time substitution disabled");
         break;
     }
+    if (esplus_cfg.drop_after_ms == 0)
+        MLT("Stage-1 frame shedding disabled (drop_after_ms=0)");
+    else
+        MLT("Stage-1 frame shedding threshold configured drop_after_ms=%d", esplus_cfg.drop_after_ms);
     {
         int prepare_rc = esplus_prepare();
         MLT_DIAG("VidDecStart esplus_prepare RETURN rc=%d", prepare_rc);
