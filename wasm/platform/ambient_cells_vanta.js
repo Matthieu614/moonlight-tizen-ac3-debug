@@ -6,7 +6,7 @@
 
   var effect = null;
   var activeContainer = null;
-  var CANVAS_OPACITY = '0.22';
+  var CANVAS_OPACITY = '0.35';
   var COLOR_SATURATION_FACTOR = 0.55;
   var MIN_COLOR_SATURATION = 0.28;
   var MAX_COLOR_SATURATION = 0.52;
