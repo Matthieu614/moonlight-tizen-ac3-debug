@@ -4719,8 +4719,8 @@ function updateAboutWebGLPreview(active) {
   preview.setAttribute('data-preview-preset', preset);
 
   // Releasing a WebGL context and creating its replacement can be asynchronous
-  // on TV browsers. Wait for a measurable card, then retry failed context
-  // creation instead of silently leaving the preview permanently empty.
+  // on TV browsers. Start on the next task rather than imposing a fixed visual
+  // delay; retry briefly while the card is acquiring measurable layout bounds.
   function startPreviewWhenReady(attempt) {
     if (!preview.parentNode ||
         preview.getAttribute('data-preview-preset') !== ambientBackgroundPreset) {
@@ -4730,10 +4730,10 @@ function updateAboutWebGLPreview(active) {
 
     var bounds = preview.getBoundingClientRect();
     if (!bounds.width || !bounds.height) {
-      if (attempt < 20) {
+      if (attempt < 60) {
         updateAboutWebGLPreview.startTimer = setTimeout(function() {
           startPreviewWhenReady(attempt + 1);
-        }, 250);
+        }, 16);
       } else {
         updateAboutWebGLPreview.startTimer = null;
       }
@@ -4746,19 +4746,19 @@ function updateAboutWebGLPreview(active) {
     var started = !!(aboutWebGLPreviewRenderer &&
       aboutWebGLPreviewRenderer.start(preview));
     var canvas = preview.querySelector('canvas');
-    if ((!started || !canvas) && attempt < 20) {
+    if ((!started || !canvas) && attempt < 60) {
       updateAboutWebGLPreview.startTimer = setTimeout(function() {
         startPreviewWhenReady(attempt + 1);
-      }, 250);
+      }, 16);
       return;
     }
     updateAboutWebGLPreview.startTimer = null;
   }
 
-  // Let the button finish its layout transition before measuring its bounds.
+  // Defer only until the current navigation/layout task has completed.
   updateAboutWebGLPreview.startTimer = setTimeout(function() {
     startPreviewWhenReady(0);
-  }, 350);
+  }, 0);
 }
 
 function navigateSettingsView(view, allowAboutDiagnostics) {
