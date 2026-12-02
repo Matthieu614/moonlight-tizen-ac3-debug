@@ -244,6 +244,7 @@ static int mlc_env_int(const char *name, int def)
 static int s_latency_env_unset;
 static volatile int s_auto_nudge;
 static uint64_t s_diag_nudge_log_ms;
+static uint64_t s_diag_nudge_calc_log_ms;
 static uint64_t s_diag_nudge_pts_log_ms;
 
 static void load_cfg(void)
@@ -305,7 +306,7 @@ static void nudge_reset(void)
 
 static void nudge(int32_t lead, uint64_t now_ms)
 {
-    int64_t err, step, cap, correction_us;
+    int64_t err, step, cap, correction_us, previous_correction_us;
     int target = esplus_cfg.target_depth_ms;
 
     if (esplus_lat_mode() != ESPLUS_LAT_NUDGE) return;
@@ -321,6 +322,7 @@ static void nudge(int32_t lead, uint64_t now_ms)
     step = (int64_t)esplus_cfg.nudge_max_ms_per_s *
            (int64_t)(now_ms - s_tick_prev_ms);
     correction_us = __atomic_load_n(&s_corr_us, __ATOMIC_RELAXED);
+    previous_correction_us = correction_us;
     if (err > NUDGE_HYST_MS)
         correction_us += err * 1000 < step ? err * 1000 : step;
     else if (err < -NUDGE_HYST_MS)
@@ -333,6 +335,15 @@ static void nudge(int32_t lead, uint64_t now_ms)
     if (correction_us > 1000000) correction_us = 1000000;
     if (correction_us < -1000000) correction_us = -1000000;
     __atomic_store_n(&s_corr_us, correction_us, __ATOMIC_RELAXED);
+    if (correction_us != previous_correction_us &&
+        now_ms >= s_diag_nudge_calc_log_ms &&
+        now_ms - s_diag_nudge_calc_log_ms >= 1000) {
+        s_diag_nudge_calc_log_ms = now_ms;
+        MLT("nudge correction calculated lead_ms=%d target_ms=%d elapsed_ms=%llu previous_corr_us=%lld new_corr_us=%lld delta_us=%lld",
+            lead, target, (unsigned long long)(now_ms - s_tick_prev_ms),
+            (long long)previous_correction_us, (long long)correction_us,
+            (long long)(correction_us - previous_correction_us));
+    }
 }
 
 int64_t esplus_correction_us(void)
@@ -790,7 +801,8 @@ static void on_buffer(wmp_esplus_stream_e stream, wmp_esplus_buffer_status_e sta
 }
 static void on_seek_done(void *context)
 {
-    int expected = CATCHUP_PENDING;
+    int state_before = __atomic_load_n(&s_catchup_state, __ATOMIC_ACQUIRE);
+    int expected = state_before;
 
     if (context && (unsigned)(uintptr_t)context !=
         __atomic_load_n(&s_player_generation, __ATOMIC_ACQUIRE)) {
@@ -799,7 +811,7 @@ static void on_seek_done(void *context)
     }
 
     MLT_DIAG("catchup: seek_done callback ENTER generation=%u state_before=%d",
-             (unsigned)(uintptr_t)context, expected);
+             (unsigned)(uintptr_t)context, state_before);
     if (__atomic_compare_exchange_n(&s_catchup_state, &expected,
             CATCHUP_COMPLETED, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
         MLT("catchup: seek_done received; operation completed");
