@@ -1005,6 +1005,16 @@ int esplus_set_audio_info(const wmp_esplus_audio_info_t *info)
 }
 
 
+/* Always-on diagnostics: preserve the last completed stage if Ecore blocks. */
+#define WINDOW_DIAG(stage) do { \
+    struct timespec _window_diag_ts; \
+    clock_gettime(CLOCK_MONOTONIC, &_window_diag_ts); \
+    MLT("window_diag stage=%s mono_ms=%llu tid=%lu", (stage), \
+        (unsigned long long)((uint64_t)_window_diag_ts.tv_sec * 1000ull + \
+                             (uint64_t)_window_diag_ts.tv_nsec / 1000000ull), \
+        (unsigned long)pthread_self()); \
+} while (0)
+
 static int s_window_reveal_requested;
 
 static void *window_reveal_main(void *arg)
@@ -1037,7 +1047,10 @@ static void *win_create_main(void *arg)
     wmp_esplus_call_result_t display_result, mode_result;
     int n;
 
+    WINDOW_DIAG("callback_enter");
+    WINDOW_DIAG("before_ecore_wl2_init");
     n = ecore_wl2_init();
+    MLT("window_diag stage=after_ecore_wl2_init rc=%d", n);
     if (n <= 0) {
         MLT("window setup failed: ecore_wl2_init returned %d", n);
         r->rc = -1;
@@ -1045,7 +1058,9 @@ static void *win_create_main(void *arg)
     }
     s_ecore = 1;
 
+    WINDOW_DIAG("before_display_connect");
     s_disp = ecore_wl2_display_connect(NULL);
+    MLT("window_diag stage=after_display_connect display=%p", s_disp);
     if (!s_disp) {
         MLT("window setup failed: Wayland display connection unavailable");
         r->rc = -1;
@@ -1053,15 +1068,23 @@ static void *win_create_main(void *arg)
     }
 
     if (ecore_wl2_display_screen_size_get) {
-        if (ecore_wl2_display_sync) ecore_wl2_display_sync(s_disp);
+        if (ecore_wl2_display_sync) {
+            WINDOW_DIAG("before_initial_display_sync");
+            ecore_wl2_display_sync(s_disp);
+            WINDOW_DIAG("after_initial_display_sync");
+        }
+        WINDOW_DIAG("before_screen_size_get");
         ecore_wl2_display_screen_size_get(s_disp, &sw, &sh);
+        MLT("window_diag stage=after_screen_size_get size=%dx%d", sw, sh);
     }
     if (sw <= 0 || sh <= 0) {
         sw = 1920;
         sh = 1080;
     }
 
+    WINDOW_DIAG("before_window_new");
     s_win = ecore_wl2_window_new(s_disp, NULL, 0, 0, sw, sh);
+    MLT("window_diag stage=after_window_new window=%p", s_win);
     if (!s_win) {
         MLT("window setup failed: ecore_wl2_window_new returned NULL");
         r->rc = -1;
@@ -1069,14 +1092,31 @@ static void *win_create_main(void *arg)
     }
 
     __atomic_store_n(&s_window_reveal_requested, 0, __ATOMIC_RELEASE);
+    WINDOW_DIAG("before_window_alpha_set");
     ecore_wl2_window_alpha_set(s_win, 0);
+    WINDOW_DIAG("after_window_alpha_set");
+    WINDOW_DIAG("before_window_show");
     ecore_wl2_window_show(s_win);
-    if (ecore_wl2_window_lower) ecore_wl2_window_lower(s_win);
+    WINDOW_DIAG("after_window_show");
+    if (ecore_wl2_window_lower) {
+        WINDOW_DIAG("before_window_lower");
+        ecore_wl2_window_lower(s_win);
+        WINDOW_DIAG("after_window_lower");
+    }
+    WINDOW_DIAG("before_display_flush");
     ecore_wl2_display_flush(s_disp);
-    if (ecore_wl2_display_sync) ecore_wl2_display_sync(s_disp);
+    WINDOW_DIAG("after_display_flush");
+    if (ecore_wl2_display_sync) {
+        WINDOW_DIAG("before_final_display_sync");
+        ecore_wl2_display_sync(s_disp);
+        WINDOW_DIAG("after_final_display_sync");
+    }
 
+    WINDOW_DIAG("before_set_ecore_display");
     display_result = wmp_esplus_adapter_set_ecore_display(
         &s_adapter, 1 /* OVERLAY */, s_win, 0, 0, sw, sh);
+    MLT("window_diag stage=after_set_ecore_display status=%d raw=%d",
+        (int)display_result.status, display_result.raw_status);
     if (display_result.status != WMP_ESPLUS_CALL_SUCCESS) {
         MLT("window setup failed: set_ecore_display status=%d raw=%d",
             (int)display_result.status, display_result.raw_status);
@@ -1084,22 +1124,43 @@ static void *win_create_main(void *arg)
         return NULL;
     }
 
+    WINDOW_DIAG("before_set_display_mode");
     mode_result = wmp_esplus_adapter_set_display_mode(&s_adapter, 0 /* LETTER_BOX */);
+    MLT("window_diag stage=after_set_display_mode status=%d raw=%d",
+        (int)mode_result.status, mode_result.raw_status);
     if (mode_result.status != WMP_ESPLUS_CALL_SUCCESS) {
         MLT("window setup warning: optional set_display_mode status=%d raw=%d",
             (int)mode_result.status, mode_result.raw_status);
     }
 
     r->rc = 0;
+    WINDOW_DIAG("callback_exit_success");
     return NULL;
 }
 
 static void *win_destroy_main(void *arg)
 {
     (void)arg;
-    if (s_win) { ecore_wl2_window_free(s_win); s_win = NULL; }
-    if (s_disp) { ecore_wl2_display_disconnect(s_disp); s_disp = NULL; }
-    if (s_ecore) { ecore_wl2_shutdown(); s_ecore = 0; }
+    WINDOW_DIAG("destroy_callback_enter");
+    if (s_win) {
+        WINDOW_DIAG("before_window_free");
+        ecore_wl2_window_free(s_win);
+        s_win = NULL;
+        WINDOW_DIAG("after_window_free");
+    }
+    if (s_disp) {
+        WINDOW_DIAG("before_display_disconnect");
+        ecore_wl2_display_disconnect(s_disp);
+        s_disp = NULL;
+        WINDOW_DIAG("after_display_disconnect");
+    }
+    if (s_ecore) {
+        WINDOW_DIAG("before_ecore_wl2_shutdown");
+        ecore_wl2_shutdown();
+        s_ecore = 0;
+        WINDOW_DIAG("after_ecore_wl2_shutdown");
+    }
+    WINDOW_DIAG("destroy_callback_exit");
     return NULL;
 }
 
@@ -1113,9 +1174,18 @@ int esplus_set_window(int width, int height)
             s_pl, width, height);
         return -1;
     }
-    if (!ecore_runtime_load()) return -1;
+    WINDOW_DIAG("set_window_enter");
+    MLT("window_diag requested_size=%dx%d player=%p", width, height, s_pl);
+    WINDOW_DIAG("before_ecore_runtime_load");
+    if (!ecore_runtime_load()) {
+        WINDOW_DIAG("ecore_runtime_load_failed");
+        return -1;
+    }
+    MLT("window_diag stage=after_ecore_runtime_load sync_fn=%p", p_ecore_main_loop_thread_safe_call_sync);
 
+    WINDOW_DIAG("before_ecore_init");
     n = ecore_init();
+    MLT("window_diag stage=after_ecore_init rc=%d", n);
     if (n <= 0) {
         MLT("window setup failed: ecore_init returned %d", n);
         ecore_runtime_unload();
@@ -1125,7 +1195,9 @@ int esplus_set_window(int width, int height)
     req.w = width;
     req.h = height;
     req.rc = -1;
+    WINDOW_DIAG("before_thread_safe_call_sync_create");
     ecore_main_loop_thread_safe_call_sync(win_create_main, &req);
+    MLT("window_diag stage=after_thread_safe_call_sync_create callback_rc=%d", req.rc);
 
     if (req.rc != 0) {
         ecore_main_loop_thread_safe_call_sync(win_destroy_main, NULL);
@@ -1135,10 +1207,12 @@ int esplus_set_window(int width, int height)
             req.rc == -2 ? "set_ecore_display" : "Wayland window setup");
         return -1;
     }
+    WINDOW_DIAG("set_window_success_before_cache");
     pthread_mutex_lock(&s_lock);
     s_cached_window_width = width;
     s_cached_window_height = height;
     pthread_mutex_unlock(&s_lock);
+    WINDOW_DIAG("set_window_return_success");
     return 0;
 }
 
