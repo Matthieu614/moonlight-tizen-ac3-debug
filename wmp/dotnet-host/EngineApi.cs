@@ -92,6 +92,10 @@ namespace MoonlightWmpHost
             public IntPtr Stop;
             public IntPtr SubmitPacket;
             public IntPtr SubmitEosPacket;
+            // Keep these optional ABI-discovery entries in the same position as
+            // wmp_esplus_api_t. Native probe/close write the complete structure.
+            public IntPtr GetSizeOfEsPacket;
+            public IntPtr GetSizeOfEsTzPacket;
             public IntPtr SetDisplayEcoreSubsurface;
             public IntPtr SetEcoreDisplay;
             public IntPtr SetDisplayMode;
