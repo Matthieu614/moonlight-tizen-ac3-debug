@@ -13,6 +13,7 @@ const manifest = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/tizen-
 const hostProtocol = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/HostProtocol.cs'), 'utf8');
 const engineAvoc = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/engine_avoc.c'), 'utf8');
 const engineApi = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/engine_api.c'), 'utf8');
+const videoEsplus = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/video_esplus.c'), 'utf8');
 const messagesJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/messages.js'), 'utf8');
 const supervisor = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/WmpSupervisor.cs'), 'utf8');
 const avocInvestigation = fs.readFileSync(path.join(__dirname, '../wmp/AVOC-TIZEN60-INVESTIGATION.md'), 'utf8');
@@ -52,6 +53,32 @@ assert.ok(!avocInvestigation.includes('typedef int (*avoc_get_game_mode_fn)(int 
 assert.ok(engineApi.includes('ml_avoc_cloud_game_mode_session_begin(game_mode)') &&
   engineApi.includes('ml_avoc_cloud_game_mode_session_end()'),
   'WMP must initialize and end AVOC session state around the native connection lifecycle');
+
+const transportRetryStart = videoEsplus.indexOf('for (;;) {', videoEsplus.indexOf('static void *video_transport_consumer'));
+const transportSubmitCall = videoEsplus.indexOf('result = esplus_submit(&entry.packet);', transportRetryStart);
+const transportRetryAbortCheck = videoEsplus.indexOf('video_transport_should_abort_submit(&transition_aborted)', transportRetryStart);
+const transportRetrySleep = videoEsplus.indexOf('nanosleep(&delay, NULL)', transportRetryStart);
+assert.ok(videoEsplus.includes('abort_submit = s_video_transport_transitioning ||') &&
+  videoEsplus.includes('int transition_aborted = 0;') &&
+  transportRetryAbortCheck >= 0 && transportRetryAbortCheck < transportSubmitCall &&
+  transportRetrySleep > transportSubmitCall &&
+  videoEsplus.indexOf('video_transport_should_abort_submit(&transition_aborted)', transportSubmitCall) < transportRetrySleep &&
+  videoEsplus.includes('if (transition_aborted) {'),
+  'BACKPRESSURE retries must stop at a transport transition and discard the interrupted AU through common cleanup');
+const transportCleanupStart = videoEsplus.indexOf('video_transport_release_slot();', transportRetrySleep);
+assert.ok(transportCleanupStart > transportRetrySleep &&
+  videoEsplus.indexOf('video_transport_return_buffer_locked(entry.buffer_index);', transportCleanupStart) > transportCleanupStart &&
+  videoEsplus.indexOf('s_video_transport_submit_inflight = 0;', transportCleanupStart) > transportCleanupStart &&
+  videoEsplus.indexOf('pthread_cond_broadcast(&s_video_transport_cond);', transportCleanupStart) > transportCleanupStart,
+  'transition-aborted submits must release the SPSC slot, return the payload, clear inflight, and wake transition waiters');
+const idrSuccessStart = videoEsplus.indexOf('if (entry.is_idr) {', transportSubmitCall);
+const idrSuccessEnd = videoEsplus.indexOf('if (entry.hdr_active', idrSuccessStart);
+const idrSuccessBlock = videoEsplus.slice(idrSuccessStart, idrSuccessEnd);
+assert.ok(idrSuccessBlock.includes('entry.generation == observed_generation') &&
+  idrSuccessBlock.includes('!observed_transitioning') &&
+  idrSuccessBlock.includes('pthread_mutex_lock(&s_video_transport_mutex)') &&
+  idrSuccessBlock.includes('esplus_take_need_idr()'),
+  'only an IDR SUCCESS from the current, non-transitioning transport generation may clear recovery gates');
 assert.ok(engineApi.includes('return ml_avoc_cloud_game_mode_status();'),
   'the host-visible Cloud Game Mode status must reflect the deferred session worker result');
 assert.ok(hostProtocol.includes('_engine.GetCloudGameModeStatus()') &&
