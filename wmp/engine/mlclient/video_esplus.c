@@ -183,11 +183,14 @@ static int video_transport_pop(video_transport_entry_t *entry)
     return 1;
 }
 
-static int video_transport_should_abort_submit(void)
+static int video_transport_should_abort_submit(int *transition_aborted)
 {
     int abort_submit;
     pthread_mutex_lock(&s_video_transport_mutex);
-    abort_submit = s_video_transport_stopping || s_video_transport_paused ||
+    if (transition_aborted)
+        *transition_aborted = s_video_transport_transitioning;
+    abort_submit = s_video_transport_transitioning ||
+        s_video_transport_stopping || s_video_transport_paused ||
         __atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE);
     pthread_mutex_unlock(&s_video_transport_mutex);
     return abort_submit;
@@ -213,6 +216,7 @@ static void *video_transport_consumer(void *unused)
         uint64_t submit_start_us = 0;
         uint64_t backpressure_start_ms = 0;
         int backpressure_timeout = 0;
+        int transition_aborted = 0;
         int fatal = 0;
 
         pthread_mutex_lock(&s_video_transport_mutex);
@@ -284,7 +288,11 @@ static void *video_transport_consumer(void *unused)
         result.status = WMP_ESPLUS_SUBMIT_NOT_PREPARED;
         result.raw_status = INT_MIN;
         for (;;) {
-            if (video_transport_should_abort_submit())
+            /* Check under the transport mutex before every native attempt.
+             * A transition may start immediately after this check; in that
+             * case the current call is allowed to return, but a BACKPRESSURE
+             * result is not retried once the transition is observed. */
+            if (video_transport_should_abort_submit(&transition_aborted))
                 break;
 
             result = esplus_submit(&entry.packet);
@@ -292,9 +300,9 @@ static void *video_transport_consumer(void *unused)
                 break;
 
             __atomic_fetch_add(&esplus_stats.transport_backpressure_count, 1, __ATOMIC_RELAXED);
-            /* Retain the same payload and retry; never discard a dependent AU.
-             * A persistent native flow failure terminates the stream rather
-             * than silently losing references or stalling forever. */
+            /* Keep ownership until this retry boundary. If seek/rebuild/stop
+             * has begun, discard this AU through the common cleanup path;
+             * it did not receive native SUCCESS and cannot clear an IDR gate. */
             {
                 uint64_t now_ms = esplus_mono_ms();
                 struct timespec delay = { 0, 2000000L };
@@ -305,8 +313,18 @@ static void *video_transport_consumer(void *unused)
                     backpressure_timeout = 1;
                     break;
                 }
+                /* Do not sleep for another retry interval after a transition
+                 * is already visible. The next loop check covers transitions
+                 * racing with this check, with at most the 2 ms sleep window. */
+                if (video_transport_should_abort_submit(&transition_aborted))
+                    break;
                 (void)nanosleep(&delay, NULL);
             }
+        }
+
+        if (transition_aborted) {
+            MLT_DIAG("discarding video AU interrupted by transport transition generation=%llu status=%d",
+                     (unsigned long long)entry.generation, (int)result.status);
         }
 
         if (backpressure_timeout) {
@@ -322,10 +340,32 @@ static void *video_transport_consumer(void *unused)
             uint64_t submit_end_us = entry.measure_submit_time ? LiGetMicroseconds() : 0;
 
             if (entry.is_idr) {
-                __atomic_store_n(&s_rebuilt_waiting_for_idr, 0, __ATOMIC_RELEASE);
-                /* A seek recovery keyframe clears its gate only after native
-                 * SUCCESS, not merely when the producer queues the IDR. */
-                (void)esplus_take_need_idr();
+                int current_generation;
+                /* SUCCESS is necessary but not sufficient: an IDR submitted
+                 * by an older epoch must not clear recovery gates after a
+                 * seek, rebuild, or stop has begun. Serialize this decision
+                 * with the transition/generation state. */
+                pthread_mutex_lock(&s_video_transport_mutex);
+                current_generation =
+                    entry.generation == s_video_transport_generation &&
+                    !s_video_transport_transitioning &&
+                    !s_video_transport_paused &&
+                    !s_video_transport_stopping;
+                if (current_generation) {
+                    __atomic_store_n(&s_rebuilt_waiting_for_idr, 0, __ATOMIC_RELEASE);
+                    /* A seek recovery keyframe clears its gate only after
+                     * native SUCCESS in the still-current transport epoch. */
+                    (void)esplus_take_need_idr();
+                }
+                pthread_mutex_unlock(&s_video_transport_mutex);
+                if (!current_generation) {
+                    MLT_DIAG("IDR submit SUCCESS did not clear recovery gates: slot_generation=%llu current_generation=%llu transitioning=%d paused=%d stopping=%d",
+                             (unsigned long long)entry.generation,
+                             (unsigned long long)s_video_transport_generation,
+                             s_video_transport_transitioning,
+                             s_video_transport_paused,
+                             s_video_transport_stopping);
+                }
             }
             if (entry.hdr_active &&
                 (__atomic_load_n(&esplus_stats.video_format, __ATOMIC_RELAXED) & VIDEO_FORMAT_H265_MAIN10))
