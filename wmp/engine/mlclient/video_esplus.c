@@ -447,7 +447,7 @@ static int video_transport_acquire(uint32_t *index, video_payload_buffer_t **buf
     }
     ++s_video_transport_producers;
     while (s_video_free_count == 0 && !s_video_transport_stopping &&
-           !s_video_transport_paused &&
+           !s_video_transport_paused && !s_video_transport_transitioning &&
            !__atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE)) {
         int wait_rc;
         if (!wait_started) {
@@ -493,6 +493,7 @@ static int video_transport_acquire(uint32_t *index, video_payload_buffer_t **buf
     }
 
     if (s_video_transport_stopping || s_video_transport_paused ||
+        s_video_transport_transitioning ||
         __atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE)) {
         --s_video_transport_producers;
         pthread_cond_broadcast(&s_video_transport_cond);
