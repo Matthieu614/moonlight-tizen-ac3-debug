@@ -848,7 +848,7 @@ vm.runInNewContext(source, {
   const availabilityStart = indexSource.indexOf('function updateFramePacingAvailability()');
   const availabilityEnd = indexSource.indexOf('\n}', availabilityStart);
   assert.ok(availabilityStart >= 0 && availabilityEnd > availabilityStart,
-    'frame-pacing availability helper must not depend on engine');
+    'frame-pacing availability helper must inspect the selected persisted engine');
   const availabilityBody = indexSource.slice(availabilityStart, availabilityEnd);
   assert.ok(availabilityBody.includes("engine !== 'ESPLUSPLAYER' && engine !== 'WMP'"),
     'frame pacing must remain available only for engines with a supported pacing implementation');
