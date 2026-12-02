@@ -93,7 +93,7 @@
       MIN_COLOR_SATURATION, MAX_COLOR_SATURATION);
     return {
       color1: hslToColor(hsl.h, saturation, 0.58),
-      color2: hslToColor(hsl.h, saturation, 0.26)
+      color2: hslToColor(hsl.h, saturation, 0.16)
     };
   }
 
@@ -166,7 +166,7 @@
         scaleMobile: 3,
         color1: themeColors.color1,
         color2: themeColors.color2,
-        size: 2.5,
+        size: 3.0,
         speed: 1.4,
         backgroundColor: 0x000000,
         backgroundAlpha: 0
