@@ -544,10 +544,19 @@ void esplus_sample_tick(uint64_t now_ms)
                         s_catchup_started_ms = now_ms;
                         __atomic_store_n(&s_catchup_state, CATCHUP_PENDING,
                                          __ATOMIC_RELEASE);
+                        /*
+                         * Quiesce the video transport before entering native
+                         * seek. The transition hook waits with its mutex
+                         * released by pthread_cond_wait(); it never holds the
+                         * transport mutex across the external ESPlus call.
+                         * A rejected seek leaves the current epoch untouched.
+                         */
+                        VidEsplus_BeginSeek();
                         accepted = wmp_esplus_adapter_seek(
                             &s_adapter, s_last_video_pts_ms, &seek_raw);
 
                         if (!accepted) {
+                            VidEsplus_EndSeek(0);
                             int expected = CATCHUP_PENDING;
                             (void)__atomic_compare_exchange_n(&s_catchup_state,
                                 &expected, CATCHUP_FAILED, 0,
@@ -567,6 +576,8 @@ void esplus_sample_tick(uint64_t now_ms)
                              * but do not treat that request as completion.
                              */
                             __atomic_store_n(&s_need_idr, 1, __ATOMIC_RELEASE);
+                            /* Publish the IDR gate before reopening producers. */
+                            VidEsplus_EndSeek(1);
                             request_idr = 1;
                         }
                     }
