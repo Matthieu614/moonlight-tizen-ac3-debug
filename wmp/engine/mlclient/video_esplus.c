@@ -507,6 +507,8 @@ static int video_transport_start(void)
     s_video_preroll_count = 0;
     s_video_preroll_has_idr = 0;
     s_video_preroll_notified = 0;
+    __atomic_store_n(&s_video_preroll_first_ms, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&s_video_preroll_ready_ms, 0, __ATOMIC_RELAXED);
     s_video_preroll_state = esplus_video_feed_enabled()
         ? VIDEO_PREROLL_FEED_ENABLED : VIDEO_PREROLL_COLLECTING;
     s_video_transport_paused = 0;
