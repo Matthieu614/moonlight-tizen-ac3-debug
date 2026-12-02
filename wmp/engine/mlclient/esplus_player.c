@@ -241,7 +241,6 @@ static int mlc_env_int(const char *name, int def)
     return *end || n < 0 ? def : (int)n;
 }
 
-static int s_latency_env_unset;
 static volatile int s_auto_nudge;
 static uint64_t s_diag_nudge_log_ms;
 static uint64_t s_diag_nudge_calc_log_ms;
@@ -250,7 +249,6 @@ static uint64_t s_diag_nudge_pts_log_ms;
 static void load_cfg(void)
 {
     const char *m = getenv("MLENGINE_LATENCY_MODE");
-    s_latency_env_unset = !m;
     /* Use the bounded PTS nudge by default. Arrival substitution remains an
      * explicit opt-in; AVOC Game Mode is a display mode, not a PTS policy. */
     esplus_cfg.latency_mode = (!m || !strcmp(m, "nudge")) ? ESPLUS_LAT_NUDGE :
