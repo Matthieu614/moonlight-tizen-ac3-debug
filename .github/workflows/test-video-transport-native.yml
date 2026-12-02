@@ -1,0 +1,39 @@
+name: Native Video Transport Test
+
+on:
+  push:
+    branches:
+      - 1.3.5-pre
+    paths:
+      - "wmp/engine/mlclient/video_esplus.c"
+      - "wmp/engine/mlclient/esplus_*.h"
+      - "wmp/engine/mlclient/video_pts.h"
+      - "wmp/tests/wmp_video_transport_*.sh"
+      - ".github/workflows/test-video-transport-native.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-video-transport-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile-probe:
+    name: Compile production video_esplus.c with native cc
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out branch and submodules
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Show native compiler
+        run: cc --version
+
+      - name: Compile production translation unit and report unresolved symbols
+        run: bash wmp/tests/wmp_video_transport_compile_probe.sh
