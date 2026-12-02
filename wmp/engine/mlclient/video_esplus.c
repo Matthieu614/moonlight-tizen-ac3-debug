@@ -650,6 +650,7 @@ static void video_transport_stop(void)
 
 void VidEsplus_BeginSeek(void)
 {
+    uint64_t generation;
     pthread_mutex_lock(&s_video_transport_mutex);
     if (!s_video_transport_running || s_video_transport_stopping) {
         pthread_mutex_unlock(&s_video_transport_mutex);
@@ -659,23 +660,26 @@ void VidEsplus_BeginSeek(void)
     pthread_cond_broadcast(&s_video_transport_cond);
     while (s_video_transport_producers != 0 || s_video_transport_submit_inflight)
         pthread_cond_wait(&s_video_transport_cond, &s_video_transport_mutex);
+    generation = s_video_transport_generation;
     pthread_mutex_unlock(&s_video_transport_mutex);
     MLT_DIAG("video transport seek transition quiesced generation=%llu",
-             (unsigned long long)s_video_transport_generation);
+             (unsigned long long)generation);
 }
 
 void VidEsplus_EndSeek(int accepted)
 {
+    uint64_t generation;
     pthread_mutex_lock(&s_video_transport_mutex);
     if (s_video_transport_running && !s_video_transport_stopping) {
         if (accepted) ++s_video_transport_generation;
         s_video_transport_transitioning = 0;
         pthread_cond_broadcast(&s_video_transport_cond);
     }
+    generation = s_video_transport_generation;
     pthread_mutex_unlock(&s_video_transport_mutex);
     MLT_DIAG("video transport seek transition %s generation=%llu",
              accepted ? "committed" : "aborted",
-             (unsigned long long)s_video_transport_generation);
+             (unsigned long long)generation);
 }
 
 void VidEsplus_CancelPlayerRebuild(void)
