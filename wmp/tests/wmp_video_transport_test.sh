@@ -34,3 +34,4 @@ build_and_run() {
 build_and_run normal
 build_and_run address-sanitizer -fsanitize=address -fno-omit-frame-pointer
 build_and_run undefined-behavior-sanitizer -fsanitize=undefined -fno-omit-frame-pointer
+build_and_run thread-sanitizer -fsanitize=thread -fno-omit-frame-pointer
