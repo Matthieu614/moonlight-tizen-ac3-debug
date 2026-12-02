@@ -262,7 +262,9 @@ static int mlc_env_int(const char *name, int def)
 static volatile int s_auto_nudge;
 static uint64_t s_diag_nudge_log_ms;
 static uint64_t s_diag_nudge_calc_log_ms;
+#ifndef WMP_ESPLUS_PACING_HARNESS
 static uint64_t s_diag_nudge_pts_log_ms;
+#endif
 
 static void load_cfg(void)
 {
