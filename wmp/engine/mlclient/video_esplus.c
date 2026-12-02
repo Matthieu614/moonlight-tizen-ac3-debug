@@ -434,6 +434,10 @@ static void *video_transport_consumer(void *unused)
                 uint64_t accepted_ms = esplus_mono_ms();
                 uint64_t first_ms = __atomic_load_n(&s_video_preroll_first_ms, __ATOMIC_RELAXED);
                 uint64_t ready_ms = __atomic_load_n(&s_video_preroll_ready_ms, __ATOMIC_RELAXED);
+                /* MLT_DIAG compiles out entirely in non-trace builds. */
+                (void)accepted_ms;
+                (void)first_ms;
+                (void)ready_ms;
                 MLT_DIAG("first_video_submit_accepted generation=%llu size=%u pts_ns=%llu first_au_to_submit_ms=%llu preroll_ready_to_submit_ms=%llu mono_ms=%llu",
                          (unsigned long long)entry.generation, entry.packet.size,
                          (unsigned long long)entry.packet.pts_ns,
@@ -673,6 +677,8 @@ static int video_transport_enqueue(uint32_t index, const video_transport_entry_t
     int first_access_unit = 0;
     uint64_t first_access_unit_ms = 0;
     uint32_t preroll_count = 0;
+    /* This timestamp is diagnostic-only when MLT_TRACE is enabled. */
+    (void)first_access_unit_ms;
     s_video_ring[head % VIDEO_TRANSPORT_CAPACITY] = *entry;
     if (entry->generation != s_video_preroll_generation) {
         s_video_preroll_generation = entry->generation;
@@ -716,6 +722,9 @@ static int video_transport_enqueue(uint32_t index, const video_transport_entry_t
     if (preroll_ready) {
         uint64_t first_ms = __atomic_load_n(&s_video_preroll_first_ms, __ATOMIC_RELAXED);
         uint64_t ready_ms = __atomic_load_n(&s_video_preroll_ready_ms, __ATOMIC_RELAXED);
+        /* MLT_DIAG compiles out entirely in non-trace builds. */
+        (void)first_ms;
+        (void)ready_ms;
         MLT_DIAG("video preroll threshold_met generation=%llu access_units=%u idr=1 first_to_threshold_ms=%llu mono_ms=%llu",
                  (unsigned long long)entry->generation, preroll_count,
                  (unsigned long long)(ready_ms >= first_ms ? ready_ms - first_ms : 0),
@@ -838,6 +847,9 @@ void VidEsplus_NotifyVideoReady(void)
 {
     uint64_t generation;
     uint32_t queued;
+    /* Both values are emitted only by MLT_DIAG in trace builds. */
+    (void)generation;
+    (void)queued;
     pthread_mutex_lock(&s_video_transport_mutex);
     if (esplus_video_feed_enabled())
         s_video_preroll_state = VIDEO_PREROLL_FEED_ENABLED;
@@ -848,6 +860,9 @@ void VidEsplus_NotifyVideoReady(void)
     {
         uint64_t now_ms = esplus_mono_ms();
         uint64_t first_ms = __atomic_load_n(&s_video_preroll_first_ms, __ATOMIC_RELAXED);
+        /* MLT_DIAG compiles out entirely in non-trace builds. */
+        (void)now_ms;
+        (void)first_ms;
         MLT_DIAG("video preroll feed_enabled generation=%llu queued_access_units=%u first_au_seen=%d first_to_feed_ms=%llu mono_ms=%llu",
                  (unsigned long long)generation, queued, first_ms != 0,
                  (unsigned long long)(first_ms && now_ms >= first_ms ? now_ms - first_ms : 0),
