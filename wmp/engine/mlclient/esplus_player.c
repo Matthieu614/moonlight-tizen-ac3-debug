@@ -468,6 +468,32 @@ done:
         s_frame_pacing_sync_status = 0;
 }
 
+int esplus_frame_pacing_get_generation(uint64_t *generation)
+{
+    int rc;
+
+    if (!generation)
+        return EINVAL;
+
+    rc = pthread_once(&s_frame_pacing_once, frame_pacing_sync_init);
+    if (rc != 0 || s_frame_pacing_sync_status != 0) {
+        MLT("frame pacing: generation snapshot unavailable once_rc=%d init_status=%d",
+            rc, s_frame_pacing_sync_status);
+        return rc != 0 ? rc : EINVAL;
+    }
+
+    rc = pthread_mutex_lock(&s_frame_pacing_mutex);
+    if (rc != 0) {
+        MLT("frame pacing: generation snapshot mutex lock failed: %d", rc);
+        return rc;
+    }
+    *generation = s_frame_pacing_generation;
+    rc = pthread_mutex_unlock(&s_frame_pacing_mutex);
+    if (rc != 0)
+        MLT("frame pacing: generation snapshot mutex unlock failed: %d", rc);
+    return rc;
+}
+
 void esplus_frame_pacing_cancel_waiters(void)
 {
     int rc;
@@ -532,7 +558,7 @@ void esplus_frame_pacing_invalidate(void)
     }
 }
 
-esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns)
+esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_generation)
 {
     uint64_t generation;
     uint64_t deadline_ns;
@@ -557,6 +583,12 @@ esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns)
     }
 
     generation = s_frame_pacing_generation;
+    /* The caller snapshots this token while reserving submit_inflight under
+     * the transport lock. A seek may cancel between reservation and entry. */
+    if (generation != expected_generation) {
+        result = ESPLUS_FRAME_PACE_CANCELLED;
+        goto unlock;
+    }
 
     /*
      * Anchor to the first valid frame presented to the pacer, not
