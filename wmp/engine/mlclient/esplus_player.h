@@ -2,6 +2,7 @@
 #define ESPLUS_PLAYER_H
 
 #include "wmp_esplus_adapter.h"
+#include "esplus_idr_gate.h"
 
 int esplus_detect_abi_family(void);
 int esplus_create_open(void);
