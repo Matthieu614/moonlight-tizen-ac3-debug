@@ -181,7 +181,10 @@ static volatile uint32_t s_audio_preroll_codec;
 #ifdef WMP_ESPLUS_PACING_HARNESS
 static volatile int s_test_video_feed_enabled = -1;
 #endif
-#define ESPLUS_PREROLL_TIMEOUT_MS 3000u
+/* Give the host/capture/encoder path up to 5 s to deliver a complete IDR preroll. */
+#define ESPLUS_PREROLL_TIMEOUT_MS 5000u
+/* Audio registration is a separate client-side stage; keep its existing 3 s bound. */
+#define ESPLUS_AUDIO_REGISTRATION_TIMEOUT_MS 3000u
 #define ESPLUS_PREPARE_TIMEOUT_MS 5000u
 #define ESPLUS_WATCHDOG_STAGE_NONE 0
 #define ESPLUS_WATCHDOG_STAGE_PREROLL 1
@@ -496,8 +499,10 @@ static void esplus_prepare_watchdog_expire(unsigned player_generation,
         s_prepare_terminal = 0;
         __atomic_store_n(&s_player_closing, 0, __ATOMIC_RELEASE);
         if (s_prepare_requested && !s_prepare_failed)
-            esplus_prepare_watchdog_arm_locked(stage, stage == ESPLUS_WATCHDOG_STAGE_PREPARE
-                ? ESPLUS_PREPARE_TIMEOUT_MS : ESPLUS_PREROLL_TIMEOUT_MS);
+            esplus_prepare_watchdog_arm_locked(stage,
+                stage == ESPLUS_WATCHDOG_STAGE_PREPARE ? ESPLUS_PREPARE_TIMEOUT_MS :
+                stage == ESPLUS_WATCHDOG_STAGE_AUDIO_REGISTRATION ? ESPLUS_AUDIO_REGISTRATION_TIMEOUT_MS :
+                ESPLUS_PREROLL_TIMEOUT_MS);
         pthread_cond_broadcast(&s_state_cv);
         pthread_mutex_unlock(&s_lock);
     }
@@ -641,7 +646,7 @@ void esplus_video_preroll_ready(void)
         s_video_preroll_ready = 1;
         if (s_prepare_requested && !__atomic_load_n(&s_prepare_started, __ATOMIC_ACQUIRE) && s_audio_enabled && !s_audio_registration_done)
             esplus_prepare_watchdog_arm_locked(ESPLUS_WATCHDOG_STAGE_AUDIO_REGISTRATION,
-                                               ESPLUS_PREROLL_TIMEOUT_MS);
+                                               ESPLUS_AUDIO_REGISTRATION_TIMEOUT_MS);
     }
     pthread_mutex_unlock(&s_lock);
     MLT("video preroll ready: complete access units and current-generation IDR retained");
@@ -1947,7 +1952,7 @@ int esplus_prepare(void)
         if (!s_video_preroll_ready)
             esplus_prepare_watchdog_arm_locked(ESPLUS_WATCHDOG_STAGE_PREROLL, ESPLUS_PREROLL_TIMEOUT_MS);
         else if (s_audio_enabled && !s_audio_registration_done)
-            esplus_prepare_watchdog_arm_locked(ESPLUS_WATCHDOG_STAGE_AUDIO_REGISTRATION, ESPLUS_PREROLL_TIMEOUT_MS);
+            esplus_prepare_watchdog_arm_locked(ESPLUS_WATCHDOG_STAGE_AUDIO_REGISTRATION, ESPLUS_AUDIO_REGISTRATION_TIMEOUT_MS);
         __atomic_store_n(&s_started, 0, __ATOMIC_RELEASE);
         s_idr_t0 = esplus_mono_ms();
         s_idr_last = 0;
