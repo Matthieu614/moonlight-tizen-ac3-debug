@@ -850,12 +850,16 @@ vm.runInNewContext(source, {
   assert.ok(availabilityStart >= 0 && availabilityEnd > availabilityStart,
     'frame-pacing availability helper must not depend on engine');
   const availabilityBody = indexSource.slice(availabilityStart, availabilityEnd);
-  assert.ok(availabilityBody.includes('component.enable()'),
-    'the frame-pacing switch must be enabled');
-  assert.ok(!availabilityBody.includes('component.disable') &&
-    !availabilityBody.includes('input.disabled = true') &&
-    !availabilityBody.includes("toggleClass('is-disabled'"),
-    'no streaming engine may disable the frame-pacing switch');
+  assert.ok(availabilityBody.includes("engine !== 'ESPLUSPLAYER' && engine !== 'WMP'"),
+    'frame pacing must remain available only for engines with a supported pacing implementation');
+  assert.ok(availabilityBody.includes('component.enable()') &&
+    availabilityBody.includes('component.disable()'),
+    'the frame-pacing switch must be enabled for supported engines and disabled for native ESPlus engines');
+  assert.ok(availabilityBody.includes('input.disabled = !enabled') &&
+    availabilityBody.includes("option.toggleClass('is-disabled', !enabled)"),
+    'the native-engine availability policy must cover both the switch and its containing option');
+  assert.ok(availabilityBody.includes("engine = String(configSummarySnapshot && configSummarySnapshot.streamingEngine"),
+    'frame-pacing availability must be derived from the persisted streaming-engine snapshot');
 
   console.log('ESPlusPlayer trusted MessagePort bridge tests passed.');
 })().catch(error => {
