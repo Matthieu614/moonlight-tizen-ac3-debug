@@ -821,25 +821,30 @@ vm.runInNewContext(source, {
   // from the live HTML controls.
   const indexSource = require('fs').readFileSync('wasm/platform/index.js', 'utf8');
   const messagesSource = require('fs').readFileSync('wasm/platform/messages.js', 'utf8');
-  assert.match(indexSource, /framePacing:\\s*boolValue\\(values\\.framePacing,\\s*true\\)\\s*\\?\\s*1\\s*:\\s*0/,
+  assert.ok(indexSource.includes('framePacing: boolValue(values.framePacing, true) ? 1 : 0'),
     'the stream snapshot must normalize the persisted frame-pacing preference');
-  assert.match(indexSource, /var framePacing = streamSettings\\.framePacing;/,
+  assert.ok(indexSource.includes('var framePacing = streamSettings.framePacing;'),
     'stream startup must read frame pacing from the persisted settings snapshot');
-  assert.strictEqual((indexSource.match(/framePacing, optimizeGames, rumbleFeedback/g) || []).length, 2,
+  assert.strictEqual(indexSource.split('framePacing, optimizeGames, rumbleFeedback').length - 1, 2,
     'both resume and launch requests must use the snapshot frame-pacing value');
-  assert.strictEqual((indexSource.match(/streamSettings\\.streamingEngine\\s*\\]\\);/g) || []).length, 2,
+  assert.strictEqual(indexSource.split('streamSettings.streamingEngine\n          ]);').length - 1, 2,
     'both resume and launch requests must append the persisted streaming engine');
-  assert.match(messagesSource, /function getSelectedStreamingEngine\\(args\\)[\\s\\S]*?normalizeStreamingEngine\\(args && args\\[36\\]\\)/,
+  assert.ok(messagesSource.includes('return normalizeStreamingEngine(args && args[36]);'),
     'the selected engine must come from the persisted stream request');
-  assert.doesNotMatch(messagesSource, /getElementById\\(['"]selectStreamingEngine['"]\\)/,
+  assert.ok(!messagesSource.includes("getElementById('selectStreamingEngine')"),
     'stream startup must not read the streaming-engine HTML control');
-  assert.match(messagesSource, /framePacing:\\s*args\\[12\\]/,
+  assert.ok(messagesSource.includes('framePacing: args[12]'),
     'the native WMP request must forward the persisted frame-pacing argument');
-  const availability = indexSource.match(/function updateFramePacingAvailability\\(\\)\\s*\\{([\\s\\S]*?)\\n\\}/);
-  assert.ok(availability, 'frame-pacing availability helper must not depend on engine');
-  assert.match(availability[1], /component\\.enable\\(\\)/,
+  const availabilityStart = indexSource.indexOf('function updateFramePacingAvailability()');
+  const availabilityEnd = indexSource.indexOf('\n}', availabilityStart);
+  assert.ok(availabilityStart >= 0 && availabilityEnd > availabilityStart,
+    'frame-pacing availability helper must not depend on engine');
+  const availabilityBody = indexSource.slice(availabilityStart, availabilityEnd);
+  assert.ok(availabilityBody.includes('component.enable()'),
     'the frame-pacing switch must be enabled');
-  assert.doesNotMatch(availability[1], /component\\.disable|input\\.disabled\\s*=\\s*true|is-disabled/,
+  assert.ok(!availabilityBody.includes('component.disable') &&
+    !availabilityBody.includes('input.disabled = true') &&
+    !availabilityBody.includes('is-disabled'),
     'no streaming engine may disable the frame-pacing switch');
 
   console.log('ESPlusPlayer trusted MessagePort bridge tests passed.');
