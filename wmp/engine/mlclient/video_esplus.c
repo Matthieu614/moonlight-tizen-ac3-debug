@@ -66,6 +66,7 @@ typedef struct {
     uint8_t hdr_active;
     uint8_t collect_stats;
     uint8_t measure_submit_time;
+    uint64_t generation;
 } video_transport_entry_t;
 
 static video_payload_buffer_t s_video_payload_pool[VIDEO_TRANSPORT_CAPACITY];
@@ -84,6 +85,9 @@ static int s_video_transport_stopping;
 static int s_video_transport_paused;
 static int s_video_transport_pause_ack;
 static uint32_t s_video_transport_producers;
+static uint64_t s_video_transport_generation = 1;
+static int s_video_transport_transitioning;
+static int s_video_transport_submit_inflight;
 static volatile int s_video_transport_fatal;
 
 static int ensure_payload_capacity(video_payload_buffer_t *buffer, size_t need)
@@ -212,10 +216,24 @@ static void *video_transport_consumer(void *unused)
         int fatal = 0;
 
         pthread_mutex_lock(&s_video_transport_mutex);
-        while (!s_video_transport_stopping && !s_video_transport_paused &&
-               !__atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE) &&
-               video_transport_queue_depth() == 0)
-            pthread_cond_wait(&s_video_transport_cond, &s_video_transport_mutex);
+        while (!s_video_transport_stopping &&
+               (s_video_transport_transitioning || s_video_transport_paused ||
+                __atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE) ||
+                video_transport_queue_depth() == 0)) {
+            if (s_video_transport_transitioning && !s_video_transport_paused &&
+                !s_video_transport_stopping &&
+                !__atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE)) {
+                pthread_cond_wait(&s_video_transport_cond, &s_video_transport_mutex);
+                continue;
+            }
+            if (!s_video_transport_paused &&
+                !__atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE) &&
+                video_transport_queue_depth() == 0) {
+                pthread_cond_wait(&s_video_transport_cond, &s_video_transport_mutex);
+                continue;
+            }
+            break;
+        }
 
         if (s_video_transport_stopping) {
             while (s_video_transport_producers != 0)
@@ -243,10 +261,21 @@ static void *video_transport_consumer(void *unused)
             continue;
         }
 
-        if (!video_transport_peek(&entry)) {
+        if (s_video_transport_transitioning || !video_transport_peek(&entry)) {
             pthread_mutex_unlock(&s_video_transport_mutex);
             continue;
         }
+        if (entry.generation != s_video_transport_generation) {
+            video_transport_release_slot();
+            video_transport_return_buffer_locked(entry.buffer_index);
+            pthread_cond_broadcast(&s_video_transport_cond);
+            MLT_DIAG("discarding stale video AU slot_generation=%llu current_generation=%llu",
+                     (unsigned long long)entry.generation,
+                     (unsigned long long)s_video_transport_generation);
+            pthread_mutex_unlock(&s_video_transport_mutex);
+            continue;
+        }
+        s_video_transport_submit_inflight = 1;
         pthread_mutex_unlock(&s_video_transport_mutex);
 
         if (entry.measure_submit_time)
@@ -325,6 +354,7 @@ static void *video_transport_consumer(void *unused)
          * domains may be released, slot first and payload second. */
         video_transport_release_slot();
         video_transport_return_buffer_locked(entry.buffer_index);
+        s_video_transport_submit_inflight = 0;
         pthread_cond_broadcast(&s_video_transport_cond);
         pthread_mutex_unlock(&s_video_transport_mutex);
 
@@ -365,6 +395,9 @@ static int video_transport_start(void)
         s_video_free_stack[s_video_free_count++] = i;
     }
     s_video_transport_stopping = 0;
+    s_video_transport_transitioning = 0;
+    s_video_transport_submit_inflight = 0;
+    ++s_video_transport_generation;
     s_video_transport_paused = 0;
     s_video_transport_pause_ack = 0;
     s_video_transport_producers = 0;
@@ -399,14 +432,16 @@ static int video_transport_start(void)
 
 /* Acquiring a payload also registers an active producer so pause/stop can
  * wait until no callback can publish another queue entry. */
-static int video_transport_acquire(uint32_t *index, video_payload_buffer_t **buffer)
+static int video_transport_acquire(uint32_t *index, video_payload_buffer_t **buffer,
+                                   uint64_t *generation)
 {
     int wait_started = 0;
     struct timespec deadline;
 
     pthread_mutex_lock(&s_video_transport_mutex);
     if (!s_video_transport_running || s_video_transport_stopping ||
-        s_video_transport_paused || __atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE)) {
+        s_video_transport_paused || s_video_transport_transitioning ||
+        __atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE)) {
         pthread_mutex_unlock(&s_video_transport_mutex);
         return -1;
     }
@@ -467,6 +502,7 @@ static int video_transport_acquire(uint32_t *index, video_payload_buffer_t **buf
 
     *index = s_video_free_stack[--s_video_free_count];
     *buffer = &s_video_payload_pool[*index];
+    if (generation) *generation = s_video_transport_generation;
     __atomic_fetch_add(&esplus_stats.transport_buffers_inflight, 1, __ATOMIC_RELAXED);
     pthread_mutex_unlock(&s_video_transport_mutex);
     return 0;
@@ -488,11 +524,29 @@ static void video_transport_abort_producer(uint32_t index)
  * The active-producer count lets pause/stop wait for in-progress publication. */
 static int video_transport_enqueue(uint32_t index, const video_transport_entry_t *entry)
 {
-    uint32_t head = __atomic_load_n(&s_video_ring_head, __ATOMIC_RELAXED);
-    uint32_t tail = __atomic_load_n(&s_video_ring_tail, __ATOMIC_ACQUIRE);
+    uint32_t head, tail;
+
+    pthread_mutex_lock(&s_video_transport_mutex);
+    /* A producer admitted before a transition may finish copying, but its
+     * slot is published only if its captured epoch is still current. */
+    if (s_video_transport_stopping ||
+        entry->generation != s_video_transport_generation ||
+        __atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE)) {
+        video_transport_return_buffer_locked(index);
+        if (s_video_transport_producers) --s_video_transport_producers;
+        pthread_cond_broadcast(&s_video_transport_cond);
+        pthread_mutex_unlock(&s_video_transport_mutex);
+        return 0;
+    }
+
+    head = __atomic_load_n(&s_video_ring_head, __ATOMIC_RELAXED);
+    tail = __atomic_load_n(&s_video_ring_tail, __ATOMIC_ACQUIRE);
     if (head - tail >= VIDEO_TRANSPORT_CAPACITY) {
         __atomic_store_n(&s_video_transport_fatal, 1, __ATOMIC_RELEASE);
-        video_transport_abort_producer(index);
+        video_transport_return_buffer_locked(index);
+        if (s_video_transport_producers) --s_video_transport_producers;
+        pthread_cond_broadcast(&s_video_transport_cond);
+        pthread_mutex_unlock(&s_video_transport_mutex);
         __atomic_fetch_add(&esplus_stats.transport_errors, 1, __ATOMIC_RELAXED);
         MLT("video SPSC invariant failure: ring full while a pool buffer was leased");
         return -1;
@@ -500,10 +554,8 @@ static int video_transport_enqueue(uint32_t index, const video_transport_entry_t
 
     s_video_ring[head % VIDEO_TRANSPORT_CAPACITY] = *entry;
     __atomic_store_n(&s_video_ring_head, head + 1, __ATOMIC_RELEASE);
-    pthread_mutex_lock(&s_video_transport_mutex);
     video_transport_update_queue_stats(video_transport_queue_depth());
-    if (s_video_transport_producers)
-        --s_video_transport_producers;
+    if (s_video_transport_producers) --s_video_transport_producers;
     pthread_cond_broadcast(&s_video_transport_cond);
     pthread_mutex_unlock(&s_video_transport_mutex);
     return 1;
@@ -516,6 +568,8 @@ static void video_transport_pause(void)
         pthread_mutex_unlock(&s_video_transport_mutex);
         return;
     }
+    s_video_transport_transitioning = 1;
+    ++s_video_transport_generation;
     s_video_transport_paused = 1;
     pthread_cond_broadcast(&s_video_transport_cond);
     while (s_video_transport_producers != 0 ||
@@ -531,6 +585,7 @@ static void video_transport_resume(void)
     pthread_mutex_lock(&s_video_transport_mutex);
     if (s_video_transport_running && !s_video_transport_stopping) {
         s_video_transport_paused = 0;
+        s_video_transport_transitioning = 0;
         s_video_transport_pause_ack = 0;
         pthread_cond_broadcast(&s_video_transport_cond);
     }
@@ -553,6 +608,8 @@ static void video_transport_stop(void)
     }
     if (s_video_transport_running) {
         s_video_transport_joining = 1;
+        ++s_video_transport_generation;
+        s_video_transport_transitioning = 1;
         s_video_transport_stopping = 1;
         s_video_transport_paused = 0;
         pthread_cond_broadcast(&s_video_transport_cond);
@@ -583,6 +640,36 @@ static void video_transport_stop(void)
     pthread_mutex_unlock(&s_video_transport_mutex);
     if (join)
         MLT("video transport stopped; consumer joined before ESPlus close");
+}
+
+void VidEsplus_BeginSeek(void)
+{
+    pthread_mutex_lock(&s_video_transport_mutex);
+    if (!s_video_transport_running || s_video_transport_stopping) {
+        pthread_mutex_unlock(&s_video_transport_mutex);
+        return;
+    }
+    s_video_transport_transitioning = 1;
+    pthread_cond_broadcast(&s_video_transport_cond);
+    while (s_video_transport_producers != 0 || s_video_transport_submit_inflight)
+        pthread_cond_wait(&s_video_transport_cond, &s_video_transport_mutex);
+    pthread_mutex_unlock(&s_video_transport_mutex);
+    MLT_DIAG("video transport seek transition quiesced generation=%llu",
+             (unsigned long long)s_video_transport_generation);
+}
+
+void VidEsplus_EndSeek(int accepted)
+{
+    pthread_mutex_lock(&s_video_transport_mutex);
+    if (s_video_transport_running && !s_video_transport_stopping) {
+        if (accepted) ++s_video_transport_generation;
+        s_video_transport_transitioning = 0;
+        pthread_cond_broadcast(&s_video_transport_cond);
+    }
+    pthread_mutex_unlock(&s_video_transport_mutex);
+    MLT_DIAG("video transport seek transition %s generation=%llu",
+             accepted ? "committed" : "aborted",
+             (unsigned long long)s_video_transport_generation);
 }
 
 void VidEsplus_CancelPlayerRebuild(void)
@@ -1108,6 +1195,7 @@ static int VidDecSubmit(PDECODE_UNIT du)
     video_payload_buffer_t *payload = NULL;
     video_transport_entry_t entry;
     uint32_t payload_index = 0;
+    uint64_t transport_generation = 0;
     size_t offset = 0;
     uint64_t pts_ns;
     const int collect_stats = __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE);
@@ -1177,7 +1265,7 @@ static int VidDecSubmit(PDECODE_UNIT du)
     if (du->fullLength <= 0)
         return DR_FATAL;
 
-    if (video_transport_acquire(&payload_index, &payload) != 0) {
+    if (video_transport_acquire(&payload_index, &payload, &transport_generation) != 0) {
         if (__atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE))
             return DR_FATAL;
         return DR_OK; /* concurrent rebuild/teardown; no packet is published */
@@ -1262,6 +1350,7 @@ static int VidDecSubmit(PDECODE_UNIT du)
 
     memset(&entry, 0, sizeof(entry));
     entry.buffer_index = payload_index;
+    entry.generation = transport_generation;
     entry.packet.type = WMP_ESPLUS_STREAM_VIDEO;
     entry.packet.data = payload->data;
     entry.packet.size = (uint32_t)offset;
@@ -1273,8 +1362,11 @@ static int VidDecSubmit(PDECODE_UNIT du)
         __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE);
     entry.measure_submit_time = entry.collect_stats;
 
-    if (video_transport_enqueue(payload_index, &entry) < 0)
-        return DR_FATAL;
+    {
+        int enqueue_rc = video_transport_enqueue(payload_index, &entry);
+        if (enqueue_rc < 0) return DR_FATAL;
+        if (enqueue_rc == 0) return DR_OK;
+    }
 
     if (s_video_units == 1)
         MLT_DIAG("VidDecSubmit FIRST decode unit queued size=%u pts_ns=%llu",
