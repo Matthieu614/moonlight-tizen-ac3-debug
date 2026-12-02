@@ -15,7 +15,6 @@ static int mock_bp_entered;
 static int mock_release_bp;
 static int mock_submit_calls;
 static int mock_renderer_errors;
-static int mock_idr_gate;
 
 int video_mock_init(void)
 {
@@ -74,21 +73,6 @@ int video_mock_errors(void)
     value = mock_renderer_errors;
     pthread_mutex_unlock(&mock_mutex);
     return value;
-}
-
-void video_mock_set_idr_gate(int enabled)
-{
-    __atomic_store_n(&mock_idr_gate, enabled, __ATOMIC_RELEASE);
-}
-
-int esplus_need_idr(void)
-{
-    return __atomic_load_n(&mock_idr_gate, __ATOMIC_ACQUIRE);
-}
-
-int esplus_take_need_idr(void)
-{
-    return __atomic_exchange_n(&mock_idr_gate, 0, __ATOMIC_ACQ_REL);
 }
 
 wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
