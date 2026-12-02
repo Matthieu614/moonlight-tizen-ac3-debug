@@ -726,22 +726,36 @@ void VidEsplus_EndSeek(int accepted)
 {
     uint64_t generation;
     int invalidate_baseline = 0;
+
     pthread_mutex_lock(&s_video_transport_mutex);
     if (s_video_transport_running && !s_video_transport_stopping) {
         if (accepted) {
             ++s_video_transport_generation;
             invalidate_baseline = 1;
+            /* Keep the consumer behind the transition barrier until the
+             * previous pacing baseline has been invalidated. */
+        } else {
+            s_video_transport_transitioning = 0;
+            pthread_cond_broadcast(&s_video_transport_cond);
         }
-        s_video_transport_transitioning = 0;
-        pthread_cond_broadcast(&s_video_transport_cond);
     }
     generation = s_video_transport_generation;
     pthread_mutex_unlock(&s_video_transport_mutex);
 
     /* A rejected seek keeps the prior baseline; only a committed seek starts
-     * a new pacing epoch. */
-    if (invalidate_baseline)
+     * a new pacing epoch. Do this outside the transport lock, while the
+     * transition barrier still prevents a new-generation submit. */
+    if (invalidate_baseline) {
         esplus_frame_pacing_invalidate();
+
+        pthread_mutex_lock(&s_video_transport_mutex);
+        if (s_video_transport_running && !s_video_transport_stopping) {
+            s_video_transport_transitioning = 0;
+            pthread_cond_broadcast(&s_video_transport_cond);
+        }
+        generation = s_video_transport_generation;
+        pthread_mutex_unlock(&s_video_transport_mutex);
+    }
 
     MLT_DIAG("video transport seek transition %s generation=%llu",
              accepted ? "committed" : "aborted",
