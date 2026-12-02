@@ -217,7 +217,9 @@ static void *video_transport_consumer(void *unused)
         uint64_t backpressure_start_ms = 0;
         int backpressure_timeout = 0;
         int transition_aborted = 0;
+        int pacing_error = 0;
         int fatal = 0;
+        uint64_t pacing_generation = 0;
 
         pthread_mutex_lock(&s_video_transport_mutex);
         while (!s_video_transport_stopping &&
@@ -279,15 +281,46 @@ static void *video_transport_consumer(void *unused)
             pthread_mutex_unlock(&s_video_transport_mutex);
             continue;
         }
+        /* Snapshot the pacer cancellation epoch before publishing the
+         * in-flight reservation. BeginSeek drops the transport mutex before
+         * incrementing that epoch, so cancellation cannot be lost in the
+         * gap between reservation and entering esplus_frame_pace(). */
+        if (esplus_frame_pacing_get_generation(&pacing_generation) != 0) {
+            video_transport_release_slot();
+            video_transport_return_buffer_locked(entry.buffer_index);
+            pthread_cond_broadcast(&s_video_transport_cond);
+            pthread_mutex_unlock(&s_video_transport_mutex);
+            __atomic_store_n(&s_video_transport_fatal, 1, __ATOMIC_RELEASE);
+            __atomic_fetch_add(&esplus_stats.transport_errors, 1, __ATOMIC_RELAXED);
+            LiReportVideoRendererError();
+            continue;
+        }
         s_video_transport_submit_inflight = 1;
         pthread_mutex_unlock(&s_video_transport_mutex);
+
+        /* Pacing is outside the BACKPRESSURE retry loop and before the first
+         * native submit. The pacer anchors itself on the first valid packet
+         * after an invalidation; disabled pacing remains a no-op. */
+        {
+            esplus_frame_pace_result_t pace_result =
+                esplus_frame_pace(entry.packet.pts_ns, pacing_generation);
+            if (pace_result == ESPLUS_FRAME_PACE_CANCELLED) {
+                transition_aborted = 1;
+            } else if (pace_result == ESPLUS_FRAME_PACE_ERROR) {
+                pacing_error = 1;
+                fatal = 1;
+                __atomic_store_n(&s_video_transport_fatal, 1, __ATOMIC_RELEASE);
+                __atomic_fetch_add(&esplus_stats.transport_errors, 1, __ATOMIC_RELAXED);
+                MLT("fatal frame pacing failure; refusing native video submit");
+            }
+        }
 
         if (entry.measure_submit_time)
             submit_start_us = LiGetMicroseconds();
 
         result.status = WMP_ESPLUS_SUBMIT_NOT_PREPARED;
         result.raw_status = INT_MIN;
-        for (;;) {
+        for (; !transition_aborted && !pacing_error;) {
             /* Check under the transport mutex before every native attempt.
              * A transition may start immediately after this check; in that
              * case the current call is allowed to return, but a BACKPRESSURE
