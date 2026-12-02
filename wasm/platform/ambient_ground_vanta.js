@@ -109,6 +109,7 @@
       effect = global.VANTA.WAVES({
         el: container,
         THREE: global.THREE,
+        rendererOptions: { antialias: false },
         mouseControls: false,
         touchControls: false,
         gyroControls: false,
