@@ -1349,9 +1349,19 @@ NvHTTP.prototype = {
       window.ESPlusPlayerTransport &&
       typeof window.ESPlusPlayerTransport.openUrl === 'function';
 
-    var quitRequest = useNativeWmpHttp
-      ? this._openUrlWithTimeout(cancelUrl, this.ppkstr, onRequestDispatched)
-      : sendMessage('openUrl', [cancelUrl, this.ppkstr, false]);
+    var quitRequest;
+    if (useNativeWmpHttp) {
+      quitRequest = this._openUrlWithTimeout(cancelUrl, this.ppkstr, onRequestDispatched);
+    } else {
+      quitRequest = sendMessage('openUrl', [cancelUrl, this.ppkstr, false]);
+      if (typeof onRequestDispatched === 'function') {
+        try {
+          onRequestDispatched();
+        } catch (dispatchCallbackError) {
+          console.warn('%c[utils.js, quitApp]', 'color: gray;', 'Request-dispatched callback failed:', dispatchCallbackError);
+        }
+      }
+    }
 
     if (skipServerInfoRefresh === true) {
       return quitRequest;
