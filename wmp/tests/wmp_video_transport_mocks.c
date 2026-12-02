@@ -5,8 +5,6 @@
 #include "esplus_stats.h"
 #include "esplus_player.h"
 
-esplus_stats_t esplus_stats;
-volatile int esplus_performance_stats_enabled;
 
 static pthread_mutex_t mock_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t mock_cond;
@@ -94,13 +92,6 @@ wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
     return result;
 }
 
-uint64_t esplus_mono_ms(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
-}
-
 uint64_t LiGetMicroseconds(void)
 {
     struct timespec ts;
@@ -108,23 +99,6 @@ uint64_t LiGetMicroseconds(void)
     return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
 }
 
-void esplus_reveal_window(void) {}
-/* The consumer harness links the transport boundary, not the player module. */
-int esplus_frame_pacing_enabled(void) { return 0; }
-int esplus_frame_pacing_get_generation(uint64_t *generation)
-{
-    if (!generation) return -1;
-    *generation = 0;
-    return 0;
-}
-esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_generation)
-{
-    (void)pts_ns;
-    (void)expected_generation;
-    return ESPLUS_FRAME_PACE_COMPLETED;
-}
-void esplus_frame_pacing_cancel_waiters(void) {}
-void esplus_frame_pacing_invalidate(void) {}
 void LiReportVideoRendererError(void)
 {
     pthread_mutex_lock(&mock_mutex);
