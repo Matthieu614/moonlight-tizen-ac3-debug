@@ -1039,32 +1039,35 @@ void esplus_sample_tick(uint64_t now_ms)
                 int fresh = age <= NUDGE_FRESH_MS;
                 int32_t lead = esplus_stats.depth_ms + (fresh ? (int32_t)age : 0);
                 if (play > 0 && fresh) nudge(lead, now_ms);
-                if (esplus_lat_mode() == ESPLUS_LAT_NUDGE &&
-                    now_ms >= s_diag_nudge_log_ms &&
-                    now_ms - s_diag_nudge_log_ms >= 1000) {
-                    s_diag_nudge_log_ms = now_ms;
-                    {
-                        int64_t cap_us = ((int64_t)s_lead0 - esplus_cfg.target_depth_ms) * 1000;
-                        int64_t correction_us = __atomic_load_n(&s_corr_us, __ATOMIC_RELAXED);
-                        int saturated = cap_us > 0 && correction_us >= cap_us;
-                        if (saturated) {
-                            if (s_nudge_sat_consecutive_samples == 0) {
-                                s_nudge_sat_since_ms = now_ms;
-                                ++s_nudge_sat_events;
-                            }
-                            if (s_nudge_sat_last_ms && now_ms >= s_nudge_sat_last_ms)
-                                s_nudge_sat_total_ms += now_ms - s_nudge_sat_last_ms;
-                            if (s_nudge_sat_consecutive_samples < UINT32_MAX)
-                                ++s_nudge_sat_consecutive_samples;
-                            if (s_nudge_sat_consecutive_samples > s_nudge_sat_max_consecutive_samples)
-                                s_nudge_sat_max_consecutive_samples = s_nudge_sat_consecutive_samples;
-                            s_nudge_sat_last_ms = now_ms;
-                        } else {
-                            s_nudge_sat_since_ms = 0;
-                            s_nudge_sat_last_ms = 0;
-                            s_nudge_sat_consecutive_samples = 0;
+                if (esplus_lat_mode() == ESPLUS_LAT_NUDGE) {
+                    int64_t cap_us = ((int64_t)s_lead0 - esplus_cfg.target_depth_ms) * 1000;
+                    int64_t correction_us = __atomic_load_n(&s_corr_us, __ATOMIC_RELAXED);
+                    int saturated = play > 0 && fresh && cap_us > 0 && correction_us >= cap_us;
+                    /* Count every sampler observation (normally depth_poll_ms), not just log points. */
+                    if (saturated) {
+                        if (s_nudge_sat_consecutive_samples == 0) {
+                            s_nudge_sat_since_ms = now_ms;
+                            ++s_nudge_sat_events;
                         }
-                        MLT("nudge sample active=1 depth_ms=%d lead_ms=%d corr_us=%lld cap_us=%lld saturated=%d sat_consecutive=%u sat_duration_ms=%llu sat_total_ms=%llu sat_events=%llu sat_max_consecutive=%u accepted_pts_ms=%llu playback_ms=%llu fresh=%d",
+                        if (s_nudge_sat_last_ms && now_ms >= s_nudge_sat_last_ms)
+                            s_nudge_sat_total_ms += now_ms - s_nudge_sat_last_ms;
+                        if (s_nudge_sat_consecutive_samples < UINT32_MAX)
+                            ++s_nudge_sat_consecutive_samples;
+                        if (s_nudge_sat_consecutive_samples > s_nudge_sat_max_consecutive_samples)
+                            s_nudge_sat_max_consecutive_samples = s_nudge_sat_consecutive_samples;
+                        s_nudge_sat_last_ms = now_ms;
+                    } else {
+                        if (s_nudge_sat_consecutive_samples && s_nudge_sat_last_ms &&
+                            now_ms >= s_nudge_sat_last_ms)
+                            s_nudge_sat_total_ms += now_ms - s_nudge_sat_last_ms;
+                        s_nudge_sat_since_ms = 0;
+                        s_nudge_sat_last_ms = 0;
+                        s_nudge_sat_consecutive_samples = 0;
+                    }
+                    if (now_ms >= s_diag_nudge_log_ms &&
+                        now_ms - s_diag_nudge_log_ms >= 1000) {
+                        s_diag_nudge_log_ms = now_ms;
+                        MLT("nudge sample active=1 depth_ms=%d lead_ms=%d corr_us=%lld cap_us=%lld saturated=%d sat_consecutive_samples=%u sat_duration_ms=%llu sat_total_ms=%llu sat_events=%llu sat_max_consecutive_samples=%u accepted_pts_ms=%llu playback_ms=%llu fresh=%d",
                             esplus_stats.depth_ms, lead, (long long)correction_us,
                             (long long)cap_us, saturated, s_nudge_sat_consecutive_samples,
                             (unsigned long long)(saturated && now_ms >= s_nudge_sat_since_ms ? now_ms - s_nudge_sat_since_ms : 0),
@@ -2320,7 +2323,12 @@ static void esplus_close_internal(void)
     /* Stop the playback-clock sampler before its player/API pointers are closed. */
     MLT("ESPlus close phase=sampler_stop_begin");
     sampler_stop();
-    MLT("ESPlus close phase=sampler_stop_complete nudge_sat_total_ms=%llu nudge_sat_events=%llu nudge_sat_max_consecutive=%u",
+    if (s_nudge_sat_consecutive_samples && s_nudge_sat_last_ms) {
+        uint64_t now_ms = esplus_mono_ms();
+        if (now_ms >= s_nudge_sat_last_ms)
+            s_nudge_sat_total_ms += now_ms - s_nudge_sat_last_ms;
+    }
+    MLT("ESPlus close phase=sampler_stop_complete nudge_sat_total_ms=%llu nudge_sat_events=%llu nudge_sat_max_consecutive_samples=%u",
         (unsigned long long)s_nudge_sat_total_ms,
         (unsigned long long)s_nudge_sat_events,
         s_nudge_sat_max_consecutive_samples);
