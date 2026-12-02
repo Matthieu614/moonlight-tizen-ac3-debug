@@ -670,6 +670,8 @@ static int video_transport_enqueue(uint32_t index, const video_transport_entry_t
     }
 
     int preroll_ready = 0;
+    int first_access_unit = 0;
+    uint64_t first_access_unit_ms = 0;
     uint32_t preroll_count = 0;
     s_video_ring[head % VIDEO_TRANSPORT_CAPACITY] = *entry;
     if (entry->generation != s_video_preroll_generation) {
@@ -686,10 +688,8 @@ static int video_transport_enqueue(uint32_t index, const video_transport_entry_t
         uint64_t now_ms = esplus_mono_ms();
         if (s_video_preroll_count == 0) {
             __atomic_store_n(&s_video_preroll_first_ms, now_ms, __ATOMIC_RELAXED);
-            MLT_DIAG("video preroll first_access_unit generation=%llu size=%u idr=%d pts_ns=%llu mono_ms=%llu",
-                     (unsigned long long)entry->generation, entry->packet.size,
-                     entry->is_idr, (unsigned long long)entry->packet.pts_ns,
-                     (unsigned long long)now_ms);
+            first_access_unit = 1;
+            first_access_unit_ms = now_ms;
         }
         if (s_video_preroll_count < UINT32_MAX) ++s_video_preroll_count;
         if (entry->is_idr) s_video_preroll_has_idr = 1;
@@ -707,6 +707,12 @@ static int video_transport_enqueue(uint32_t index, const video_transport_entry_t
     if (s_video_transport_producers) --s_video_transport_producers;
     pthread_cond_broadcast(&s_video_transport_cond);
     pthread_mutex_unlock(&s_video_transport_mutex);
+    if (first_access_unit) {
+        MLT_DIAG("video preroll first_access_unit generation=%llu size=%u idr=%d pts_ns=%llu mono_ms=%llu",
+                 (unsigned long long)entry->generation, entry->packet.size,
+                 entry->is_idr, (unsigned long long)entry->packet.pts_ns,
+                 (unsigned long long)first_access_unit_ms);
+    }
     if (preroll_ready) {
         uint64_t first_ms = __atomic_load_n(&s_video_preroll_first_ms, __ATOMIC_RELAXED);
         uint64_t ready_ms = __atomic_load_n(&s_video_preroll_ready_ms, __ATOMIC_RELAXED);
@@ -834,11 +840,14 @@ void VidEsplus_NotifyVideoReady(void)
     queued = video_transport_queue_depth();
     pthread_cond_broadcast(&s_video_transport_cond);
     pthread_mutex_unlock(&s_video_transport_mutex);
-    MLT_DIAG("video preroll feed_enabled generation=%llu queued_access_units=%u first_to_feed_ms=%llu mono_ms=%llu",
-             (unsigned long long)generation, queued,
-             (unsigned long long)(esplus_mono_ms() >= __atomic_load_n(&s_video_preroll_first_ms, __ATOMIC_RELAXED)
-                 ? esplus_mono_ms() - __atomic_load_n(&s_video_preroll_first_ms, __ATOMIC_RELAXED) : 0),
-             (unsigned long long)esplus_mono_ms());
+    {
+        uint64_t now_ms = esplus_mono_ms();
+        uint64_t first_ms = __atomic_load_n(&s_video_preroll_first_ms, __ATOMIC_RELAXED);
+        MLT_DIAG("video preroll feed_enabled generation=%llu queued_access_units=%u first_au_seen=%d first_to_feed_ms=%llu mono_ms=%llu",
+                 (unsigned long long)generation, queued, first_ms != 0,
+                 (unsigned long long)(first_ms && now_ms >= first_ms ? now_ms - first_ms : 0),
+                 (unsigned long long)now_ms);
+    }
 }
 uint64_t VidEsplus_GetTransportGeneration(void)
 {
