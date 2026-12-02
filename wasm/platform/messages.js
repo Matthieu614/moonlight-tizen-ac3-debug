@@ -2504,12 +2504,31 @@ function handleMessage(msg) {
 
       if (shouldQuitHostAppDuringTransition) {
         sequence = sequence.then(function() {
-          logStreamTerminationRecovery('requesting host app shutdown during closing transition', {
+          $('#loadingSpinnerMessage').text(
+            t('Requesting to close application %1$s...', activeStreamAppName));
+          logStreamTerminationRecovery('sending host app shutdown request during closing transition', {
             appName: activeStreamAppName
           });
-          return runClosingStep('Host app shutdown', t('Requesting to close application %1$s...', activeStreamAppName), function() {
-            return api.quitApp();
-          }, 10000);
+
+          // The stream is already terminating. Dispatch /cancel, but do not
+          // hold the closing transition open for its HTTP response or the
+          // refreshServerInfo() chained by api.quitApp(). Direct Smart Hub
+          // launches use a separate lifecycle path with its own WMP ordering.
+          try {
+            Promise.resolve(api.quitApp()).catch(function(error) {
+              console.warn('%c[messages.js, handleMessage]', 'color: gray;',
+                'Host app shutdown request failed during stream termination:', error);
+              logStreamTerminationRecovery('host app shutdown request failed asynchronously', {
+                message: error && error.message ? error.message : String(error)
+              });
+            });
+          } catch (error) {
+            console.warn('%c[messages.js, handleMessage]', 'color: gray;',
+              'Could not send host app shutdown request during stream termination:', error);
+            logStreamTerminationRecovery('host app shutdown request could not be started', {
+              message: error && error.message ? error.message : String(error)
+            });
+          }
         });
       }
 
