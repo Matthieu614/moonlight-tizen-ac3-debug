@@ -109,6 +109,9 @@ uint64_t LiGetMicroseconds(void)
 }
 
 void esplus_reveal_window(void) {}
+/* The consumer harness links the transport boundary, not the player module. */
+void esplus_frame_pacing_cancel_waiters(void) {}
+void esplus_frame_pacing_invalidate(void) {}
 void LiReportVideoRendererError(void)
 {
     pthread_mutex_lock(&mock_mutex);
