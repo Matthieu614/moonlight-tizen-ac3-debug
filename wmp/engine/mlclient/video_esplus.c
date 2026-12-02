@@ -192,6 +192,7 @@ static int video_transport_should_abort_submit(void)
 static void *video_transport_consumer(void *unused)
 {
     struct sched_param scheduling;
+    MLT_DIAG("video transport consumer thread ENTER");
     int priority = sched_get_priority_min(SCHED_RR);
     (void)unused;
     if (priority >= 0) {
@@ -375,7 +376,9 @@ static int video_transport_start(void)
     __atomic_store_n(&esplus_stats.transport_buffers_inflight, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&esplus_stats.transport_errors, 0, __ATOMIC_RELAXED);
     s_video_transport_running = 1;
+    MLT_DIAG("video transport creating consumer pthread");
     rc = pthread_create(&s_video_transport_thread, NULL, video_transport_consumer, NULL);
+    MLT_DIAG("video transport pthread_create RETURN rc=%d", rc);
     if (rc != 0) {
         s_video_transport_running = 0;
         for (i = 0; i < VIDEO_TRANSPORT_CAPACITY; ++i) {
