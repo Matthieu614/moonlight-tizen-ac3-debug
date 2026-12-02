@@ -23,7 +23,14 @@ void esplus_stream_clock_start(void);
 uint64_t esplus_stream_clock_pts_ns(void);
 void esplus_set_frame_pacing_enabled(int enabled);
 int esplus_frame_pacing_enabled(void);
-void esplus_frame_pace(uint64_t pts_ns);
+typedef enum {
+    ESPLUS_FRAME_PACE_COMPLETED = 0,
+    ESPLUS_FRAME_PACE_CANCELLED,
+    ESPLUS_FRAME_PACE_ERROR
+} esplus_frame_pace_result_t;
+
+esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns);
+void esplus_frame_pacing_invalidate(void);
 int64_t esplus_correction_us(void);
 wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet);
 /* True only for the SET ABI whose synchronous input-payload copy was audited. */
