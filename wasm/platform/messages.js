@@ -2077,7 +2077,11 @@ function handleMessage(msg) {
         }
       };
 
+      var directWmpSessionReleaseStarted = false;
       var releaseDirectWmpSession = function() {
+        if (directWmpSessionReleaseStarted) return;
+        directWmpSessionReleaseStarted = true;
+
         if (window._activeStreamingEngine !== 'ESPLUSPLAYER' ||
             !window.ESPlusPlayerTransport ||
             typeof window.ESPlusPlayerTransport.releaseSession !== 'function') {
@@ -2103,18 +2107,19 @@ function handleMessage(msg) {
         if (shouldQuitDirectHostApp && window.api && typeof window.api.quitApp === 'function') {
           var quitRequest;
           try {
-            // Do not impose a shorter UI timeout than the native HTTP request:
-            // releasing WMP while /cancel or the follow-up /serverinfo is still
-            // running would recreate the original lifecycle race.
-            quitRequest = window.api.quitApp();
+            // Dispatch /cancel through the native WMP HTTP client, then release
+            // the session as soon as the request is queued. releaseSession()
+            // drains queued/in-flight native HTTP work before WMP exits; do not
+            // wait for the host response or a follow-up /serverinfo request.
+            quitRequest = window.api.quitApp(releaseDirectWmpSession, true);
           } catch (failedQuitApp) {
             console.error('%c[messages.js, handleMessage]', 'color: gray;', 'Could not start host app shutdown after direct Smart Hub session:', failedQuitApp);
             releaseDirectWmpSession();
             return;
           }
 
-          Promise.resolve(quitRequest).then(releaseDirectWmpSession, function(failedQuitApp) {
-            console.error('%c[messages.js, handleMessage]', 'color: gray;', 'Failed to quit the host app after direct Smart Hub session:', failedQuitApp);
+          Promise.resolve(quitRequest).catch(function(failedQuitApp) {
+            console.error('%c[messages.js, handleMessage]', 'color: gray;', 'Host app shutdown request failed during direct Smart Hub session termination:', failedQuitApp);
             releaseDirectWmpSession();
           });
         } else {
