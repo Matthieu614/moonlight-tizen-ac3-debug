@@ -30,6 +30,7 @@ typedef enum {
 } esplus_frame_pace_result_t;
 
 esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns);
+void esplus_frame_pacing_cancel_waiters(void);
 void esplus_frame_pacing_invalidate(void);
 int64_t esplus_correction_us(void);
 wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet);
