@@ -830,8 +830,17 @@ vm.runInNewContext(source, {
   assert.ok(indexSource.includes('streamSettings.streamingEngine\n          ]);') &&
     indexSource.includes('streamSettings.streamingEngine\n        ]);'),
     'both resume and launch requests must append the persisted streaming engine');
-  assert.ok(messagesSource.includes('return normalizeStreamingEngine(args && args[36]);'),
-    'the selected engine must come from the persisted stream request');
+  assert.ok(messagesSource.includes('if (args && args.length > 36 && args[36] != null)') &&
+    messagesSource.includes('window._streamStartupSettingsSnapshot') &&
+    messagesSource.includes('window.configSummarySnapshot'),
+    'engine checks must use protocol arguments or the persisted startup snapshot when called without arguments');
+  assert.ok(indexSource.includes('window._streamStartupSettingsSnapshot = streamSettings;'),
+    'the exact snapshot used for stream startup must be published to startup helpers');
+  assert.ok(indexSource.includes('var selectedEngine = window._streamStartupSettingsSnapshot'),
+    'WMP failure cleanup must use the current startup snapshot before any stale engine marker');
+  assert.ok(indexSource.includes('AudioContext creation must remain in the initiating user gesture') &&
+    indexSource.includes('startAudioScheduler();'),
+    'audio activation must remain in the initiating gesture without using a stale backend choice as stream configuration');
   assert.ok(!messagesSource.includes("getElementById('selectStreamingEngine')"),
     'stream startup must not read the streaming-engine HTML control');
   assert.ok(messagesSource.includes('framePacing: args[12]'),
