@@ -21,6 +21,7 @@
 #endif
 
 #include "esplus_player.h"
+#include "esplus_idr_gate.h"
 #include "frame_pacer.h"
 #include "Limelight.h"
 #include "esplus_stats.h"
@@ -177,7 +178,7 @@ volatile int esplus_performance_stats_enabled;
 
 static uint64_t s_last_video_pts_ms, s_last_audio_pts_ms;
 static uint64_t s_last_video_t; /* monotonic time of newest accepted video packet */
-static volatile int s_need_idr;
+volatile int s_need_idr;
 typedef enum {
     CATCHUP_IDLE = 0,
     CATCHUP_PENDING,
@@ -349,16 +350,6 @@ int64_t esplus_correction_us(void)
     return __atomic_load_n(&s_corr_us, __ATOMIC_RELAXED);
 }
 uint32_t esplus_sample_seq(void) { return s_tick_seq; }
-int esplus_need_idr(void)
-{
-    return __atomic_load_n(&s_need_idr, __ATOMIC_ACQUIRE);
-}
-
-int esplus_take_need_idr(void)
-{
-    return __atomic_exchange_n(&s_need_idr, 0, __ATOMIC_ACQ_REL);
-}
-
 int esplus_video_ready(void)
 {
     uint64_t playing_ms = 0;
