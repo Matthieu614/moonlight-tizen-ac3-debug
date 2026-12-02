@@ -786,6 +786,7 @@ void esplus_sample_tick(uint64_t now_ms)
         MLT_DIAG("ESPlus playback clock became non-zero playing_ms=%llu",
                  (unsigned long long)play);
     if (request_idr) LiRequestIdrFrame();
+    (void)catchup_seek_depth_ms; /* Used only by MLT diagnostics in trace builds. */
 }
 
 static void *sampler(void *arg)
