@@ -468,6 +468,37 @@ done:
         s_frame_pacing_sync_status = 0;
 }
 
+void esplus_frame_pacing_cancel_waiters(void)
+{
+    int rc;
+
+    rc = pthread_once(&s_frame_pacing_once, frame_pacing_sync_init);
+    if (rc != 0 || s_frame_pacing_sync_status != 0) {
+        MLT("frame pacing: cannot cancel waiters; synchronization initialization failed once_rc=%d init_status=%d",
+            rc, s_frame_pacing_sync_status);
+        return;
+    }
+
+    rc = pthread_mutex_lock(&s_frame_pacing_mutex);
+    if (rc != 0) {
+        MLT("frame pacing: cancel-waiters mutex lock failed: %d", rc);
+        return;
+    }
+
+    /* Wake current waits without changing the stream's pacing baseline. */
+    ++s_frame_pacing_generation;
+
+    rc = pthread_cond_broadcast(&s_frame_pacing_cond);
+    if (rc != 0)
+        MLT("frame pacing: cancel-waiters condition broadcast failed: %d", rc);
+
+    {
+        int unlock_rc = pthread_mutex_unlock(&s_frame_pacing_mutex);
+        if (unlock_rc != 0)
+            MLT("frame pacing: cancel-waiters mutex unlock failed: %d", unlock_rc);
+    }
+}
+
 void esplus_frame_pacing_invalidate(void)
 {
     int rc;
