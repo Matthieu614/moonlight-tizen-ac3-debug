@@ -49,8 +49,8 @@ assert.match(platform,
   /var aboutWebGLPreviewRenderer = null;[\s\S]*?function stopAboutWebGLPreview\(\)[\s\S]*?aboutWebGLPreviewRenderer\.stop\(\);/,
   'About preview must own and stop its renderer');
 assert.match(platform,
-  /function createAboutWebGLPreviewRenderer\(preset\)[\s\S]*?AmbientPipelinesWebGL\.createInstance\(\)[\s\S]*?AmbientGroundVanta\.createInstance\(\)[\s\S]*?AmbientCellsVanta\.createInstance\(\)/,
-  'Pipelines, Ground and Cells must use isolated renderer instances');
+  /function createAboutWebGLPreviewRenderer\(preset\)[\s\S]*?Ambient' \+ moduleName \+ 'WebGLFactory'[\s\S]*?typeof candidates\[i\]\.createInstance === 'function'[\s\S]*?return candidates\[i\]\.createInstance\(\)/,
+  'About preview renderers must be discovered dynamically by preset name');
 
 const factoryStart = platform.indexOf('function createAboutWebGLPreviewRenderer(preset)');
 const factoryEnd = platform.indexOf('function updateAboutWebGLPreviewTheme', factoryStart);
@@ -68,8 +68,8 @@ assert.ok(updateStart >= 0 && updateEnd > updateStart,
   'About preview lifecycle function must exist');
 const update = platform.slice(updateStart, updateEnd);
 assert.match(update,
-  /\['waves', 'bubbles', 'symbols', 'pipelines', 'ground', 'cells'\]/,
-  'Every animated WebGL background must be eligible for preview');
+  /!ambientBackgroundPreset \|\| ambientBackgroundPreset === 'none'/,
+  'Preview eligibility must not depend on a hard-coded preset whitelist');
 assert.match(update,
   /aboutWebGLPreviewRenderer\.start\(preview\)[\s\S]*?preview\.querySelector\('canvas'\)[\s\S]*?attempt < 20/,
   'The About preview must retry until its renderer creates a canvas');
@@ -96,11 +96,10 @@ for (const moduleName of [
   assert.match(moduleSource, /function createInstance\(\)[\s\S]*?createInstance: createInstance/,
     moduleName + ' must expose isolated renderer instances');
 }
-for (const preset of ['waves', 'bubbles', 'symbols']) {
-  assert.match(factory, new RegExp('Ambient' + preset[0].toUpperCase() + preset.slice(1) +
-    'WebGLFactory\\.createInstance\\(\\)'),
-    preset + ' preview must create a renderer instance independent of the full-screen singleton');
-}
+assert.match(factory, /replace\(\/\(\^\|\[-_\]\)\(\[a-z\]\)\/g/,
+  'New ambient preset names must map to renderer globals without editing a preset switch');
+assert.match(factory, /typeof candidates\[i\]\.createInstance === 'function'/,
+  'Every discovered renderer must provide an isolated createInstance factory');
 assert.doesNotMatch(factory, /Ambient(?:Waves|Bubbles|Symbols)WebGL\.start|Ambient(?:Waves|Bubbles|Symbols)WebGL\.stop/,
   'The About preview must never start or stop a full-screen singleton renderer');
 assert.match(styles,
