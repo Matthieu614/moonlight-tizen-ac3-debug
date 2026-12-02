@@ -36,6 +36,7 @@ build_and_run() {
   "$TMP/wmp-video-transport-test" pacing-cancel
   "$TMP/wmp-video-transport-test" seek-baseline
   "$TMP/wmp-video-transport-test" rebuild-stop-baseline
+  "$TMP/wmp-video-transport-test" pacing-retry-once
 }
 
 build_and_run normal
