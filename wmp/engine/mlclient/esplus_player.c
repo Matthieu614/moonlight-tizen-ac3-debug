@@ -267,7 +267,7 @@ static void load_cfg(void)
     if (esplus_cfg.latency_mode == ESPLUS_LAT_NUDGE && !s_api.get_playing_time)
         esplus_cfg.latency_mode = ESPLUS_LAT_OFF;
     if (esplus_cfg.catchup_ms > 0)
-        MLT("catchup validation ENABLED threshold=%dms consecutive_samples=2 seek_api=%d seek_done_callback=registered",
+        MLT("catchup validation ENABLED threshold=%dms consecutive_samples=2 seek_api=%d; seek_done setter registration is logged by adapter_bind",
             esplus_cfg.catchup_ms, s_api.seek != NULL);
     else
         MLT("catchup disabled; set MLENGINE_CATCHUP_MS=150 only for target-player seek/callback validation");
