@@ -139,6 +139,19 @@ static void video_transport_return_buffer_locked(uint32_t index)
     pthread_cond_broadcast(&s_video_transport_cond);
 }
 
+/*
+ * Ownership invariant derived from the ESPlus binary audit documented in
+ * wmp/service/src/ESPLUS_BINARY_AUDIT.md:
+ *
+ * - SET's conventional submit path makes an internal payload copy before
+ *   returning, so the Moonlight payload may be recycled only after return.
+ * - BACKPRESSURE is a failed downstream GstAppSrc push; retry the same access
+ *   unit and retain both its pool buffer and this ring slot during retries.
+ * - The ring slot and payload have separate lifetimes. Do not advance tail
+ *   merely because the descriptor has been copied to a local variable.
+ * - This proof does not cover ADD, encrypted packets, TrustZone handles, or
+ *   separately referenced metadata. The adapter gate must remain in force.
+ */
 /* Peek leaves the SPSC slot owned by the consumer until native submit
  * (including all BACKPRESSURE retries) has returned. */
 static int video_transport_peek(video_transport_entry_t *entry)

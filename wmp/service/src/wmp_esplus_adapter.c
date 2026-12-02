@@ -687,6 +687,18 @@ static int native_stream_type(wmp_esplus_stream_e type, uint32_t *native_type)
     }
 }
 
+/*
+ * Binary-audit gate — see ESPLUS_BINARY_AUDIT.md in this directory.
+ *
+ * The audited SET libesplusplayer.so copies a valid conventional packet's
+ * payload into ESPlus-owned storage in convert_espacket_() before the public
+ * submit call returns. That conclusion is specific to the audited binary and
+ * esplusplayer_submit_packet(); it does NOT cover ADD, encrypted packets or
+ * TrustZone handles. The exported size query is checked at runtime because
+ * the SDK packet prefix is 48 bytes while this adapter's extended local
+ * descriptor is 112 bytes. Do not remove this gate or replace it with a
+ * sizeof-only comparison.
+ */
 int wmp_esplus_adapter_validate_video_packet_abi(wmp_esplus_adapter_t *adapter)
 {
     typedef int (*size_fn)(void);
@@ -738,6 +750,12 @@ int wmp_esplus_adapter_validate_video_packet_abi(wmp_esplus_adapter_t *adapter)
     return 1;
 }
 
+/*
+ * The asynchronous video pool is valid only for the conventional SET packet
+ * path. External HDR/color pointers are rejected: copying packet->data does
+ * not establish ownership of separately referenced metadata. Keep this
+ * restriction unless each auxiliary pointer's read/copy lifetime is audited.
+ */
 wmp_esplus_submit_result_t wmp_esplus_adapter_submit(
     wmp_esplus_adapter_t *adapter, const wmp_esplus_packet_t *packet)
 {
