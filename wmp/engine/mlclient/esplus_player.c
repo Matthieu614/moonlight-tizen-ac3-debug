@@ -7,6 +7,7 @@
  * a one-shot playback-queue catch-up seek when the configured threshold is exceeded.
  */
 #include <pthread.h>
+#include <errno.h>
 #include <stdint.h>
 #include <limits.h>
 #include <stdio.h>
@@ -20,6 +21,7 @@
 #endif
 
 #include "esplus_player.h"
+#include "frame_pacer.h"
 #include "Limelight.h"
 #include "esplus_stats.h"
 #include "mldiag.h"
@@ -190,6 +192,10 @@ static volatile int s_catchup_completion_handled;
 static uint64_t s_catchup_started_ms;
 static int s_catchup_hits;
 static uint64_t s_stream_clock_origin_ns;
+static uint64_t s_frame_pacing_pts_origin_ns;
+static uint64_t s_frame_pacing_clock_origin_ns;
+static volatile int s_frame_pacing_origin_set;
+static volatile int s_frame_pacing_enabled;
 static uint64_t s_fps_t0;
 static uint32_t s_fps_sub0;
 
@@ -363,6 +369,7 @@ static uint64_t esplus_mono_ns(void)
 void esplus_stream_clock_reset(void)
 {
     __atomic_store_n(&s_stream_clock_origin_ns, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_frame_pacing_origin_set, 0, __ATOMIC_RELEASE);
 }
 
 void esplus_stream_clock_start(void)
@@ -380,6 +387,55 @@ uint64_t esplus_stream_clock_pts_ns(void)
     if (!origin) return 0;
     now = esplus_mono_ns();
     return now >= origin ? now - origin : 0;
+}
+
+void esplus_set_frame_pacing_enabled(int enabled)
+{
+    __atomic_store_n(&s_frame_pacing_enabled, enabled != 0, __ATOMIC_RELEASE);
+}
+
+int esplus_frame_pacing_enabled(void)
+{
+    return __atomic_load_n(&s_frame_pacing_enabled, __ATOMIC_ACQUIRE);
+}
+
+void esplus_frame_pace(uint64_t pts_ns)
+{
+    uint64_t origin_pts_ns;
+    uint64_t origin_clock_ns;
+
+    if (!esplus_frame_pacing_enabled()) return;
+
+    /*
+     * Anchor pacing to the first decoded video frame, not VidDecStart().
+     * Stream setup and prepare can precede the first frame by an arbitrary
+     * interval; including that time would make the first frames appear late.
+     */
+    if (!__atomic_load_n(&s_frame_pacing_origin_set, __ATOMIC_ACQUIRE)) {
+        s_frame_pacing_pts_origin_ns = pts_ns;
+        s_frame_pacing_clock_origin_ns = esplus_mono_ns();
+        __atomic_store_n(&s_frame_pacing_origin_set, 1, __ATOMIC_RELEASE);
+        return;
+    }
+
+    origin_pts_ns = s_frame_pacing_pts_origin_ns;
+    origin_clock_ns = s_frame_pacing_clock_origin_ns;
+    if (pts_ns < origin_pts_ns) return;
+
+    for (;;) {
+        uint64_t now_ns = esplus_mono_ns();
+        uint64_t elapsed_ns = now_ns >= origin_clock_ns ? now_ns - origin_clock_ns : 0;
+        uint64_t relative_pts_ns = pts_ns - origin_pts_ns;
+        uint64_t wait_ns = wmp_frame_pacer_wait_ns(1, relative_pts_ns, elapsed_ns);
+        struct timespec delay;
+
+        if (!wait_ns) return;
+        delay.tv_sec = (time_t)(wait_ns / 1000000000ull);
+        delay.tv_nsec = (long)(wait_ns % 1000000000ull);
+        while (nanosleep(&delay, &delay) != 0) {
+            if (errno != EINTR) return;
+        }
+    }
 }
 
 uint64_t esplus_mono_ms(void)

@@ -32,6 +32,7 @@ jobs:
           node tests/ambient_pipelines_test.js
           node tests/ambient_webgl_preview_test.js
           node tests/ambient_startup_test.js
+          node tests/wmp_transport_test.js
 
       - name: Check WMP video PTS precision
         shell: bash
@@ -39,6 +40,13 @@ jobs:
           set -euo pipefail
           cc -std=c99 -Wall -Wextra -Werror wmp/tests/wmp_video_pts_test.c -o /tmp/wmp-video-pts-test
           /tmp/wmp-video-pts-test
+
+      - name: Check WMP frame-pacing timing
+        shell: bash
+        run: |
+          set -euo pipefail
+          cc -std=c99 -Wall -Wextra -Werror wmp/tests/wmp_frame_pacer_test.c -o /tmp/wmp-frame-pacer-test
+          /tmp/wmp-frame-pacer-test
 
       - name: Lint PR validation workflow
         uses: raven-actions/actionlint@v2

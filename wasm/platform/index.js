@@ -8315,7 +8315,8 @@ function startGame(host, appID) {
             dolbyDecodingMode,
             h264Level,
             selectHoldStreamMenu,
-            mouseEmulationStick
+            mouseEmulationStick,
+            streamSettings.streamingEngine
           ]);
         }, async function(failedResumeApp) {
           await abortPreparedNativeService();
@@ -8396,7 +8397,8 @@ function startGame(host, appID) {
           dolbyDecodingMode,
           h264Level,
           selectHoldStreamMenu,
-          mouseEmulationStick
+          mouseEmulationStick,
+          streamSettings.streamingEngine
         ]);
       }, async function(failedLaunchApp) {
         await abortPreparedNativeService();
@@ -10559,25 +10561,18 @@ function setAudioSliderEnabled(selector, enabled) {
   if (slider) slider.setAttribute('aria-disabled', enabled ? 'false' : 'true');
 }
 
-// Keep backend-specific tuning visible only where it applies. Controls that
-// become meaningless with Disabled remain visible but are visibly unavailable.
-function updateFramePacingAvailability(engine) {
-  // Frame pacing is implemented by EMSS only. Keep the setting visible as a
-  // child of the engine selector, but disable it for ESPlusPlayer.
-  var enabled = engine === 'EMSS';
+// Frame pacing is supported by both streaming engines and must remain editable
+// regardless of the currently selected engine.
+function updateFramePacingAvailability() {
   var option = $('#videoFramePacingSubOptions');
-  option.toggleClass('is-disabled', !enabled);
+  option.removeClass('is-disabled');
 
   var label = $('#framePacingBtn')[0];
   var input = $('#framePacingSwitch')[0];
   var component = label && label.MaterialSwitch;
-  if (component) {
-    if (enabled && typeof component.enable === 'function') component.enable();
-    else if (!enabled && typeof component.disable === 'function') component.disable();
-  } else if (input) {
-    input.disabled = !enabled;
-  }
-  if (input) input.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+  if (component && typeof component.enable === 'function') component.enable();
+  else if (input) input.disabled = false;
+  if (input) input.setAttribute('aria-disabled', 'false');
 }
 
 function updateAudioBackendSettings() {

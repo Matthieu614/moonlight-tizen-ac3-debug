@@ -91,6 +91,11 @@ void ml_engine_set_dolby_passthrough_enabled(int enabled) {
   MLT("Dolby passthrough preference %s", g_dolby_passthrough_enabled ? "enabled" : "disabled");
 }
 
+void ml_engine_set_frame_pacing_enabled(int enabled) {
+  esplus_set_frame_pacing_enabled(enabled);
+  MLT("frame pacing %s", enabled ? "enabled" : "disabled");
+}
+
 void ml_engine_set_log_cb(ml_engine_log_cb cb) {
   ml_log_cb = cb;
   MLT("log forwarding %s", cb ? "on" : "off");
