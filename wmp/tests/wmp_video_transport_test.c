@@ -175,7 +175,7 @@ static int run_stop(void)
     CHECK(video_transport_start() == 0);
     started = 1;
     __atomic_store_n(&s_rebuilt_waiting_for_idr, 1, __ATOMIC_RELEASE);
-    video_mock_set_idr_gate(1);
+    __atomic_store_n(&s_need_idr, 1, __ATOMIC_RELEASE);
     CHECK(enqueue_idr() == 0);
     {
         struct timespec deadline = deadline_after_ms(TEST_TIMEOUT_MS);
