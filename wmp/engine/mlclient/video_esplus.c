@@ -1241,7 +1241,20 @@ static void VidDecStart(void)
         MLT("native WMP frame pacing is unavailable; using asynchronous ESPlus transport without temporal pacing");
         esplus_set_frame_pacing_enabled(0);
     }
-    MLT("Stage-1 video transport preserves source-relative PTS; nudge, arrival substitution and frame shedding are disabled");
+    switch (esplus_lat_mode()) {
+    case ESPLUS_LAT_NUDGE:
+        MLT("Stage-1 video transport: effective latency mode=NUDGE (bounded PTS correction enabled); arrival-time substitution disabled; frame shedding disabled (drop_after_ms=%d)",
+            esplus_cfg.drop_after_ms);
+        break;
+    case ESPLUS_LAT_ARRIVAL:
+        MLT("Stage-1 video transport: effective latency mode=ARRIVAL (arrival-time PTS substitution enabled); NUDGE disabled; frame shedding disabled (drop_after_ms=%d)",
+            esplus_cfg.drop_after_ms);
+        break;
+    default:
+        MLT("Stage-1 video transport: effective latency mode=OFF (source-relative PTS preserved); NUDGE and arrival-time substitution disabled; frame shedding disabled (drop_after_ms=%d)",
+            esplus_cfg.drop_after_ms);
+        break;
+    }
     {
         int prepare_rc = esplus_prepare();
         MLT_DIAG("VidDecStart esplus_prepare RETURN rc=%d", prepare_rc);
