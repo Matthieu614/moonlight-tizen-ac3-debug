@@ -33,6 +33,12 @@ int esplus_frame_pacing_get_generation(uint64_t *generation);
 esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_generation);
 void esplus_frame_pacing_cancel_waiters(void);
 void esplus_frame_pacing_invalidate(void);
+#ifdef WMP_ESPLUS_PACING_HARNESS
+int esplus_frame_pacing_test_snapshot(uint64_t *generation, int *origin_set,
+                                      uint64_t *pts_origin_ns,
+                                      uint64_t *clock_origin_ns,
+                                      unsigned *waiters);
+#endif
 int64_t esplus_correction_us(void);
 wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet);
 /* True only for the SET ABI whose synchronous input-payload copy was audited. */
