@@ -4781,17 +4781,14 @@ function navigateSettingsView(view, allowAboutDiagnostics) {
   Navigation.pop();
   Navigation.push(view);
   var isAboutView = view === Views.AboutSettings;
-  // Stop the preview immediately when leaving About. When entering About,
-  // wait until the navigation transition has made its container visible before
-  // creating a WebGL context and measuring its actual dimensions.
-  if (!isAboutView) updateAboutWebGLPreview(false);
+  // Keep the preview lifecycle aligned with master: activate it as soon as
+  // the About view is pushed. updateAboutWebGLPreview() already defers renderer
+  // startup until the card has completed its layout transition and has bounds.
+  updateAboutWebGLPreview(isAboutView);
   // Diagnostics must be initiated by an actual user action on the About category.
   // Merely restoring or switching navigation state must never query TV metadata.
   if (isAboutView && allowAboutDiagnostics === true) loadSystemInfo();
-  setTimeout(() => {
-    Navigation.switch();
-    if (isAboutView) updateAboutWebGLPreview(true);
-  }, 250);
+  setTimeout(() => Navigation.switch(), 250);
 }
 
 // Handle category selection, display appropriate options, and navigate to the provided settings pane
