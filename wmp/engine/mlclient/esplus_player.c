@@ -193,9 +193,20 @@ static volatile int s_catchup_completion_handled;
 static uint64_t s_catchup_started_ms;
 static int s_catchup_hits;
 static uint64_t s_stream_clock_origin_ns;
+/*
+ * Frame pacing has an independent synchronization domain. The condition
+ * variable uses CLOCK_MONOTONIC because its deadlines are derived from the
+ * monotonic stream clock, not wall-clock time. These objects have process
+ * lifetime and are initialized exactly once on first use.
+ */
+static pthread_mutex_t s_frame_pacing_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_frame_pacing_cond;
+static pthread_once_t s_frame_pacing_once = PTHREAD_ONCE_INIT;
+static int s_frame_pacing_sync_status = -1;
+static uint64_t s_frame_pacing_generation;
 static uint64_t s_frame_pacing_pts_origin_ns;
 static uint64_t s_frame_pacing_clock_origin_ns;
-static volatile int s_frame_pacing_origin_set;
+static int s_frame_pacing_origin_set;
 static volatile int s_frame_pacing_enabled;
 static uint64_t s_fps_t0;
 static uint32_t s_fps_sub0;
@@ -378,7 +389,7 @@ static uint64_t esplus_mono_ns(void)
 void esplus_stream_clock_reset(void)
 {
     __atomic_store_n(&s_stream_clock_origin_ns, 0, __ATOMIC_RELEASE);
-    __atomic_store_n(&s_frame_pacing_origin_set, 0, __ATOMIC_RELEASE);
+    esplus_frame_pacing_invalidate();
 }
 
 void esplus_stream_clock_start(void)
@@ -408,43 +419,200 @@ int esplus_frame_pacing_enabled(void)
     return __atomic_load_n(&s_frame_pacing_enabled, __ATOMIC_ACQUIRE);
 }
 
-void esplus_frame_pace(uint64_t pts_ns)
+static void frame_pacing_sync_init(void)
 {
-    uint64_t origin_pts_ns;
-    uint64_t origin_clock_ns;
+    pthread_condattr_t attr;
+    int rc;
+    int attr_initialized = 0;
+    int cond_initialized = 0;
 
-    if (!esplus_frame_pacing_enabled()) return;
+    rc = pthread_condattr_init(&attr);
+    if (rc != 0) {
+        MLT("frame pacing: pthread_condattr_init failed: %d", rc);
+        return;
+    }
+    attr_initialized = 1;
 
-    /*
-     * Anchor pacing to the first decoded video frame, not VidDecStart().
-     * Stream setup and prepare can precede the first frame by an arbitrary
-     * interval; including that time would make the first frames appear late.
-     */
-    if (!__atomic_load_n(&s_frame_pacing_origin_set, __ATOMIC_ACQUIRE)) {
-        s_frame_pacing_pts_origin_ns = pts_ns;
-        s_frame_pacing_clock_origin_ns = esplus_mono_ns();
-        __atomic_store_n(&s_frame_pacing_origin_set, 1, __ATOMIC_RELEASE);
+    rc = pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+    if (rc != 0) {
+        MLT("frame pacing: pthread_condattr_setclock(CLOCK_MONOTONIC) failed: %d", rc);
+        goto done;
+    }
+
+    rc = pthread_cond_init(&s_frame_pacing_cond, &attr);
+    if (rc != 0) {
+        MLT("frame pacing: pthread_cond_init failed: %d", rc);
+        goto done;
+    }
+    cond_initialized = 1;
+
+done:
+    if (attr_initialized) {
+        int destroy_rc = pthread_condattr_destroy(&attr);
+        if (destroy_rc != 0) {
+            MLT("frame pacing: pthread_condattr_destroy failed: %d", destroy_rc);
+            if (cond_initialized) {
+                /* A synchronization setup error must fail pacing closed. */
+                s_frame_pacing_sync_status = -1;
+                return;
+            }
+            return;
+        }
+    }
+    if (cond_initialized)
+        s_frame_pacing_sync_status = 0;
+}
+
+void esplus_frame_pacing_invalidate(void)
+{
+    int rc;
+
+    rc = pthread_once(&s_frame_pacing_once, frame_pacing_sync_init);
+    if (rc != 0 || s_frame_pacing_sync_status != 0) {
+        MLT("frame pacing: cannot invalidate; synchronization initialization failed once_rc=%d init_status=%d",
+            rc, s_frame_pacing_sync_status);
         return;
     }
 
-    origin_pts_ns = s_frame_pacing_pts_origin_ns;
-    origin_clock_ns = s_frame_pacing_clock_origin_ns;
-    if (pts_ns < origin_pts_ns) return;
+    rc = pthread_mutex_lock(&s_frame_pacing_mutex);
+    if (rc != 0) {
+        MLT("frame pacing: invalidate mutex lock failed: %d", rc);
+        return;
+    }
+
+    ++s_frame_pacing_generation;
+    s_frame_pacing_origin_set = 0;
+    s_frame_pacing_pts_origin_ns = 0;
+    s_frame_pacing_clock_origin_ns = 0;
+
+    rc = pthread_cond_broadcast(&s_frame_pacing_cond);
+    if (rc != 0)
+        MLT("frame pacing: invalidate condition broadcast failed: %d", rc);
+
+    {
+        int unlock_rc = pthread_mutex_unlock(&s_frame_pacing_mutex);
+        if (unlock_rc != 0)
+            MLT("frame pacing: invalidate mutex unlock failed: %d", unlock_rc);
+    }
+}
+
+esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns)
+{
+    uint64_t generation;
+    uint64_t deadline_ns;
+    struct timespec deadline;
+    int rc;
+    esplus_frame_pace_result_t result = ESPLUS_FRAME_PACE_ERROR;
+
+    if (!esplus_frame_pacing_enabled())
+        return ESPLUS_FRAME_PACE_COMPLETED;
+
+    rc = pthread_once(&s_frame_pacing_once, frame_pacing_sync_init);
+    if (rc != 0 || s_frame_pacing_sync_status != 0) {
+        MLT("frame pacing: synchronization initialization unavailable once_rc=%d init_status=%d",
+            rc, s_frame_pacing_sync_status);
+        return ESPLUS_FRAME_PACE_ERROR;
+    }
+
+    rc = pthread_mutex_lock(&s_frame_pacing_mutex);
+    if (rc != 0) {
+        MLT("frame pacing: mutex lock failed: %d", rc);
+        return ESPLUS_FRAME_PACE_ERROR;
+    }
+
+    generation = s_frame_pacing_generation;
+
+    /*
+     * Anchor to the first valid frame presented to the pacer, not
+     * VidDecStart(). Stream setup and prepare can precede that frame by an
+     * arbitrary interval.
+     */
+    if (!s_frame_pacing_origin_set) {
+        struct timespec now;
+        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+            MLT("frame pacing: clock_gettime(CLOCK_MONOTONIC) failed: %d", errno);
+            result = ESPLUS_FRAME_PACE_ERROR;
+        } else {
+            s_frame_pacing_pts_origin_ns = pts_ns;
+            s_frame_pacing_clock_origin_ns =
+                (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
+            s_frame_pacing_origin_set = 1;
+            result = ESPLUS_FRAME_PACE_COMPLETED;
+        }
+        goto unlock;
+    }
+
+    if (pts_ns < s_frame_pacing_pts_origin_ns) {
+        result = ESPLUS_FRAME_PACE_COMPLETED;
+        goto unlock;
+    }
+
+    {
+        uint64_t relative_pts_ns = pts_ns - s_frame_pacing_pts_origin_ns;
+        const uint64_t margin_ns = WMP_FRAME_PACING_MARGIN_NS;
+        if (relative_pts_ns <= margin_ns) {
+            result = ESPLUS_FRAME_PACE_COMPLETED;
+            goto unlock;
+        }
+        relative_pts_ns -= margin_ns;
+        if (UINT64_MAX - s_frame_pacing_clock_origin_ns < relative_pts_ns) {
+            MLT("frame pacing: absolute deadline overflow");
+            result = ESPLUS_FRAME_PACE_ERROR;
+            goto unlock;
+        }
+        deadline_ns = s_frame_pacing_clock_origin_ns + relative_pts_ns;
+    }
+
+    deadline.tv_sec = (time_t)(deadline_ns / 1000000000ull);
+    deadline.tv_nsec = (long)(deadline_ns % 1000000000ull);
 
     for (;;) {
-        uint64_t now_ns = esplus_mono_ns();
-        uint64_t elapsed_ns = now_ns >= origin_clock_ns ? now_ns - origin_clock_ns : 0;
-        uint64_t relative_pts_ns = pts_ns - origin_pts_ns;
-        uint64_t wait_ns = wmp_frame_pacer_wait_ns(1, relative_pts_ns, elapsed_ns);
-        struct timespec delay;
+        struct timespec now;
 
-        if (!wait_ns) return;
-        delay.tv_sec = (time_t)(wait_ns / 1000000000ull);
-        delay.tv_nsec = (long)(wait_ns % 1000000000ull);
-        while (nanosleep(&delay, &delay) != 0) {
-            if (errno != EINTR) return;
+        if (s_frame_pacing_generation != generation) {
+            result = ESPLUS_FRAME_PACE_CANCELLED;
+            break;
         }
+        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+            MLT("frame pacing: clock_gettime during wait failed: %d", errno);
+            result = ESPLUS_FRAME_PACE_ERROR;
+            break;
+        }
+        if ((uint64_t)now.tv_sec > deadline_ns / 1000000000ull ||
+            ((uint64_t)now.tv_sec == deadline_ns / 1000000000ull &&
+             (uint64_t)now.tv_nsec >= deadline_ns % 1000000000ull)) {
+            result = ESPLUS_FRAME_PACE_COMPLETED;
+            break;
+        }
+
+        rc = pthread_cond_timedwait(&s_frame_pacing_cond,
+                                    &s_frame_pacing_mutex, &deadline);
+        if (rc == 0) {
+            /* Spurious wakeups are permitted; generation is checked above. */
+            continue;
+        }
+        if (rc == ETIMEDOUT) {
+            /* Recheck both the epoch and monotonic clock at the deadline. */
+            continue;
+        }
+
+        MLT("frame pacing: pthread_cond_timedwait failed: %d", rc);
+        result = ESPLUS_FRAME_PACE_ERROR;
+        break;
     }
+
+    /* Do not report a completed wait if invalidation raced with its exit. */
+    if (result == ESPLUS_FRAME_PACE_COMPLETED &&
+        s_frame_pacing_generation != generation)
+        result = ESPLUS_FRAME_PACE_CANCELLED;
+
+unlock:
+    rc = pthread_mutex_unlock(&s_frame_pacing_mutex);
+    if (rc != 0) {
+        MLT("frame pacing: mutex unlock failed: %d", rc);
+        return ESPLUS_FRAME_PACE_ERROR;
+    }
+    return result;
 }
 
 uint64_t esplus_mono_ms(void)
