@@ -213,6 +213,7 @@ static uint64_t s_frame_pacing_pts_origin_ns;
 static uint64_t s_frame_pacing_clock_origin_ns;
 static int s_frame_pacing_origin_set;
 static unsigned s_frame_pacing_waiters;
+static uint64_t s_frame_pacing_test_calls;
 static volatile int s_frame_pacing_enabled;
 static uint64_t s_fps_t0;
 static uint32_t s_fps_sub0;
@@ -571,6 +572,9 @@ esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_
 
     if (!esplus_frame_pacing_enabled())
         return ESPLUS_FRAME_PACE_COMPLETED;
+#ifdef WMP_ESPLUS_PACING_HARNESS
+    __atomic_fetch_add(&s_frame_pacing_test_calls, 1, __ATOMIC_RELAXED);
+#endif
 
     rc = pthread_once(&s_frame_pacing_once, frame_pacing_sync_init);
     if (rc != 0 || s_frame_pacing_sync_status != 0) {
@@ -693,7 +697,7 @@ unlock:
 int esplus_frame_pacing_test_snapshot(uint64_t *generation, int *origin_set,
                                       uint64_t *pts_origin_ns,
                                       uint64_t *clock_origin_ns,
-                                      unsigned *waiters)
+                                      unsigned *waiters, uint64_t *calls)
 {
     int rc = pthread_mutex_lock(&s_frame_pacing_mutex);
     if (rc != 0) return rc;
@@ -702,6 +706,7 @@ int esplus_frame_pacing_test_snapshot(uint64_t *generation, int *origin_set,
     if (pts_origin_ns) *pts_origin_ns = s_frame_pacing_pts_origin_ns;
     if (clock_origin_ns) *clock_origin_ns = s_frame_pacing_clock_origin_ns;
     if (waiters) *waiters = s_frame_pacing_waiters;
+    if (calls) *calls = __atomic_load_n(&s_frame_pacing_test_calls, __ATOMIC_RELAXED);
     rc = pthread_mutex_unlock(&s_frame_pacing_mutex);
     return rc;
 }
