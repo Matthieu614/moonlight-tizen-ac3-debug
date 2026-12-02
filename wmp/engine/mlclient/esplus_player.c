@@ -213,7 +213,9 @@ static uint64_t s_frame_pacing_pts_origin_ns;
 static uint64_t s_frame_pacing_clock_origin_ns;
 static int s_frame_pacing_origin_set;
 static unsigned s_frame_pacing_waiters;
+#ifdef WMP_ESPLUS_PACING_HARNESS
 static uint64_t s_frame_pacing_test_calls;
+#endif
 static volatile int s_frame_pacing_enabled;
 static uint64_t s_fps_t0;
 static uint32_t s_fps_sub0;
