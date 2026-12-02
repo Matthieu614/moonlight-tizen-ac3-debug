@@ -29,6 +29,7 @@ build_and_run() {
   "$TMP/wmp-video-transport-test" seek-accepted
   "$TMP/wmp-video-transport-test" seek-rejected
   "$TMP/wmp-video-transport-test" stop
+  "$TMP/wmp-video-transport-test" stale-idr
 }
 
 build_and_run normal
