@@ -122,6 +122,7 @@ static int run_seek(int accepted)
     pthread_t thread;
     test_state_t before, after;
     int started = 0;
+    int seek_started = 0;
     get_state(&before);
     CHECK(video_transport_start() == 0);
     started = 1;
@@ -133,6 +134,7 @@ static int run_seek(int accepted)
         CHECK(video_mock_wait_bp(&deadline) == 0);
     }
     CHECK(pthread_create(&thread, NULL, seek_thread, NULL) == 0);
+    seek_started = 1;
     CHECK(wait_state(1, 0, 0) == 0);
     video_mock_release();
     CHECK(pthread_join(thread, NULL) == 0);
@@ -157,6 +159,7 @@ static int run_seek(int accepted)
     return 0;
 fail:
     video_mock_release();
+    if (seek_started) pthread_join(thread, NULL);
     if (started) video_transport_stop();
     return -1;
 }
@@ -165,6 +168,7 @@ static int run_stop(void)
 {
     pthread_t thread;
     int started = 0;
+    int stop_started = 0;
     test_state_t state;
     CHECK(video_transport_start() == 0);
     started = 1;
@@ -176,6 +180,7 @@ static int run_stop(void)
         CHECK(video_mock_wait_bp(&deadline) == 0);
     }
     CHECK(pthread_create(&thread, NULL, stop_thread, NULL) == 0);
+    stop_started = 1;
     CHECK(wait_state(1, 1, 0) == 0);
     video_mock_release();
     CHECK(pthread_join(thread, NULL) == 0);
@@ -188,7 +193,8 @@ static int run_stop(void)
     return 0;
 fail:
     video_mock_release();
-    if (started) video_transport_stop();
+    if (stop_started) pthread_join(thread, NULL);
+    else if (started) video_transport_stop();
     return -1;
 }
 
