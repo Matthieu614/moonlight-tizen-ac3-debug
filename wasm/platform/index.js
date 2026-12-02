@@ -9251,6 +9251,7 @@ function saveStreamingEngine() {
   // rendered. Apply the new engine policy only after its preference is committed.
   readStreamingSettingsSnapshot().then(function(snapshot) {
     configSummarySnapshot = snapshot;
+    updateFramePacingAvailability();
     var currentEngine = snapshot.preferences.streamingEngine === 'WMP'
       ? 'ESPLUSPLAYER' : String(snapshot.preferences.streamingEngine || 'EMSS');
     if (chosenEngine === currentEngine) return;
@@ -10566,18 +10567,24 @@ function setAudioSliderEnabled(selector, enabled) {
   if (slider) slider.setAttribute('aria-disabled', enabled ? 'false' : 'true');
 }
 
-// Frame pacing is supported by both streaming engines and must remain editable
-// regardless of the currently selected engine.
+// Native ESPlus currently has no safe frame-pacing implementation. Keep the
+// preference editable for EMSS, but disable the control while WMP is selected.
 function updateFramePacingAvailability() {
+  var preferences = configSummarySnapshot && configSummarySnapshot.preferences;
+  var engine = String(configSummarySnapshot && configSummarySnapshot.streamingEngine ||
+    (preferences && preferences.streamingEngine) || 'EMSS');
+  var enabled = engine !== 'ESPLUSPLAYER' && engine !== 'WMP';
   var option = $('#videoFramePacingSubOptions');
-  option.removeClass('is-disabled');
+  option.toggleClass('is-disabled', !enabled);
 
   var label = $('#framePacingBtn')[0];
   var input = $('#framePacingSwitch')[0];
   var component = label && label.MaterialSwitch;
-  if (component && typeof component.enable === 'function') component.enable();
-  else if (input) input.disabled = false;
-  if (input) input.setAttribute('aria-disabled', 'false');
+  if (component) {
+    if (enabled && typeof component.enable === 'function') component.enable();
+    else if (!enabled && typeof component.disable === 'function') component.disable();
+  } else if (input) input.disabled = !enabled;
+  if (input) input.setAttribute('aria-disabled', enabled ? 'false' : 'true');
 }
 
 function updateAudioBackendSettings() {
