@@ -15,7 +15,7 @@ CFLAGS=(
   -DWMP_ESPLUS_TRANSPORT_TEST
   -ffunction-sections
   -fdata-sections
-  -I"$ROOT/moonlight-common/c/src"
+  -I"$ROOT/moonlight-common-c/src"
   -I"$ROOT/wmp/engine/mlclient"
   -I"$ROOT/wmp/service/src"
   -I"$ROOT/opus/include"
