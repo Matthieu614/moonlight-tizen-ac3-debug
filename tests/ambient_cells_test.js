@@ -62,7 +62,7 @@ assert.strictEqual(calls.created, 1);
 assert.strictEqual(lastOptions.mouseControls, false);
 assert.strictEqual(lastOptions.touchControls, false);
 assert.strictEqual(lastOptions.gyroControls, false);
-assert.strictEqual(lastOptions.size, 2.5);
+assert.strictEqual(lastOptions.size, 3.0);
 assert.strictEqual(lastOptions.speed, 1.4);
 assert.strictEqual(lastOptions.scale, 3,
   'Cells must render at one ninth of the native pixel count');
@@ -73,7 +73,7 @@ assert.strictEqual(lastOptions.color1, 0x72B69B,
 assert.strictEqual(lastOptions.color2, 0x346552,
   'the darker Cells color must retain the active theme hue');
 assert.strictEqual(first.firstChild.className, 'ambient-cells-vanta');
-assert.strictEqual(first.firstChild.style.opacity, '0.22',
+assert.strictEqual(first.firstChild.style.opacity, '0.35',
   'the Cells canvas must remain subtle over the application background');
 
 themeAccent = '#FF8C00';
