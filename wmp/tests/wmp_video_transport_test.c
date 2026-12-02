@@ -240,9 +240,9 @@ static int run_rebuild_stop_baseline(void)
     video_transport_resume();
     CHECK(pace_anchor(4000000000ull) == 0);
     CHECK(esplus_frame_pacing_test_snapshot(&generation, &origin_set,
-          &pts, &clock_origin, NULL) == 0 && origin_set);
+          &pts, &clock_origin, NULL, NULL) == 0 && origin_set);
     video_transport_stop();
-    CHECK(esplus_frame_pacing_test_snapshot(NULL, &origin_set, NULL, NULL, NULL) == 0);
+    CHECK(esplus_frame_pacing_test_snapshot(NULL, &origin_set, NULL, NULL, NULL, NULL) == 0);
     CHECK(origin_set == 0);
     esplus_set_frame_pacing_enabled(0);
     return 0;
