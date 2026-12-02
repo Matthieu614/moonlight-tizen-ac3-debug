@@ -625,6 +625,8 @@ static void video_transport_pause(void)
             !s_video_transport_stopping))
         pthread_cond_wait(&s_video_transport_cond, &s_video_transport_mutex);
     pthread_mutex_unlock(&s_video_transport_mutex);
+    /* Rebuild starts a new native playback epoch: cancel waiters and clear baseline. */
+    esplus_frame_pacing_invalidate();
     MLT("video transport paused and drained for ESPlus rebuild");
 }
 
@@ -669,6 +671,9 @@ static void video_transport_stop(void)
     pthread_mutex_unlock(&s_video_transport_mutex);
 
     if (join)
+        esplus_frame_pacing_invalidate();
+
+    if (join)
         pthread_join(thread, NULL);
 
     pthread_mutex_lock(&s_video_transport_mutex);
@@ -700,6 +705,14 @@ void VidEsplus_BeginSeek(void)
     }
     s_video_transport_transitioning = 1;
     pthread_cond_broadcast(&s_video_transport_cond);
+    /* Do not hold the transport mutex while entering the independent pacing
+     * synchronization domain. Wake a paced submit before waiting for it to
+     * clear submit_inflight, avoiding a seek/pacing circular wait. */
+    pthread_mutex_unlock(&s_video_transport_mutex);
+
+    esplus_frame_pacing_cancel_waiters();
+
+    pthread_mutex_lock(&s_video_transport_mutex);
     while (s_video_transport_producers != 0 || s_video_transport_submit_inflight)
         pthread_cond_wait(&s_video_transport_cond, &s_video_transport_mutex);
     generation = s_video_transport_generation;
@@ -712,14 +725,24 @@ void VidEsplus_BeginSeek(void)
 void VidEsplus_EndSeek(int accepted)
 {
     uint64_t generation;
+    int invalidate_baseline = 0;
     pthread_mutex_lock(&s_video_transport_mutex);
     if (s_video_transport_running && !s_video_transport_stopping) {
-        if (accepted) ++s_video_transport_generation;
+        if (accepted) {
+            ++s_video_transport_generation;
+            invalidate_baseline = 1;
+        }
         s_video_transport_transitioning = 0;
         pthread_cond_broadcast(&s_video_transport_cond);
     }
     generation = s_video_transport_generation;
     pthread_mutex_unlock(&s_video_transport_mutex);
+
+    /* A rejected seek keeps the prior baseline; only a committed seek starts
+     * a new pacing epoch. */
+    if (invalidate_baseline)
+        esplus_frame_pacing_invalidate();
+
     MLT_DIAG("video transport seek transition %s generation=%llu",
              accepted ? "committed" : "aborted",
              (unsigned long long)generation);
