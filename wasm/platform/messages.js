@@ -34,15 +34,10 @@ function markStreamingEngineVideoReady() {
   if (state && state.active && state.confirmed) state.videoReady = true;
 }
 
-function getSelectedStreamingEngine() {
-  if (window._directSmartHubLaunch) {
-    var directSettings = window._directSmartHubStreamSettings;
-    return directSettings ? normalizeStreamingEngine(directSettings.streamingEngine) : null;
-  }
-
-  var engineButton = document.getElementById('selectStreamingEngine');
-  var selectedEngine = engineButton && engineButton.getAttribute('data-value');
-  return normalizeStreamingEngine(selectedEngine);
+function getSelectedStreamingEngine(args) {
+  // The caller appends the effective engine from the persisted stream-settings
+  // snapshot. Never infer stream configuration from the current HTML control.
+  return normalizeStreamingEngine(args && args[36]);
 }
 
 function startESPlusPlayerSession(args) {
@@ -65,6 +60,7 @@ function startESPlusPlayerSession(args) {
     gfeVer: args[9],
     rtspUrl: args[10],
     codecMode: args[11],
+    // args[12] comes from streamSettings.framePacing in the persisted snapshot.
     framePacing: args[12] === true || args[12] === 1 || args[12] === 'true',
     debugMode: typeof DEBUG_MODE !== 'undefined' && DEBUG_MODE === true,
     audioEnabled: args[18] === 'ESPLUSPLAYER' || args[18] === 'WMP',
@@ -124,7 +120,8 @@ const SyncFunctions = {
   /* host, httpPort, width, height, fps, bitrate, rikey, rikeyid, appversion, gfeversion, rtspurl, serverCodecModeSupport,
   framePacing, optimizeGames, rumbleFeedback, mouseEmulation, flipABfaceButtons, flipXYfaceButtons, audioBackend,
   audioConfig, opticalOutputEnabled, audioSync, audioJitter, playHostAudio, decryptHostAudio, videoCodec, hdrMode,
-  fullRange, gameMode, disableWarnings, performanceStats, dolbyChannelLayout, dolbyDecodingMode, h264Level, selectHoldStreamMenu, mouseEmulationStick */
+  fullRange, gameMode, disableWarnings, performanceStats, dolbyChannelLayout, dolbyDecodingMode, h264Level,
+  selectHoldStreamMenu, mouseEmulationStick, persistedStreamingEngine */
   'startRequest': (...args) => {
     // Reset overlay state for every new session, including sessions started after
     // a previous stream set performanceStatsStreamTerminated.
@@ -132,7 +129,7 @@ const SyncFunctions = {
 
     // Use only the explicitly selected engine. An unknown/unavailable preference
     // must fail closed; it must never be interpreted as permission to use EMSS.
-    const activeStreamingEngine = getSelectedStreamingEngine();
+    const activeStreamingEngine = getSelectedStreamingEngine(args);
     window._requestedGameMode = args[28] === true || args[28] === 1 || args[28] === 'true';
     window._ambilightStreamStartRequested = false;
     window._ambilightStartedForCurrentStream = false;
