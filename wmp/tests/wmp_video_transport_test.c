@@ -200,17 +200,59 @@ fail:
     return -1;
 }
 
+
+static int run_stale_idr(void)
+{
+    uint32_t index;
+    video_payload_buffer_t *payload;
+    uint64_t generation;
+    video_transport_entry_t entry;
+    test_state_t state;
+
+    CHECK(video_transport_start() == 0);
+    __atomic_store_n(&s_rebuilt_waiting_for_idr, 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_need_idr, 1, __ATOMIC_RELEASE);
+    CHECK(video_transport_acquire(&index, &payload, &generation) == 0);
+    payload->data[0] = 0x65;
+    memset(&entry, 0, sizeof(entry));
+    entry.buffer_index = index;
+    entry.generation = generation;
+    entry.packet.type = WMP_ESPLUS_STREAM_VIDEO;
+    entry.packet.data = payload->data;
+    entry.packet.size = 1;
+    entry.is_idr = 1;
+
+    /* Simulate an epoch change after acquisition but before publication. */
+    pthread_mutex_lock(&s_video_transport_mutex);
+    ++s_video_transport_generation;
+    pthread_mutex_unlock(&s_video_transport_mutex);
+    CHECK(video_transport_enqueue(index, &entry) == 0);
+    CHECK(wait_state(0, 0, 1) == 0);
+    get_state(&state);
+    CHECK(video_mock_calls() == 0);
+    CHECK(state.rebuilt_gate == 1 && state.need_idr_gate == 1);
+    CHECK(state.buffers_inflight == 0 &&
+          state.free_buffers == VIDEO_TRANSPORT_CAPACITY);
+    CHECK(video_mock_errors() == 0);
+    video_transport_stop();
+    return 0;
+fail:
+    video_transport_stop();
+    return -1;
+}
+
 int main(int argc, char **argv)
 {
     int rc;
     if (argc != 2) {
-        fprintf(stderr, "usage: %s seek-accepted|seek-rejected|stop\n", argv[0]);
+        fprintf(stderr, "usage: %s seek-accepted|seek-rejected|stop|stale-idr\n", argv[0]);
         return 2;
     }
     if (video_mock_init() != 0) return 2;
     if (strcmp(argv[1], "seek-accepted") == 0) rc = run_seek(1);
     else if (strcmp(argv[1], "seek-rejected") == 0) rc = run_seek(0);
     else if (strcmp(argv[1], "stop") == 0) rc = run_stop();
+    else if (strcmp(argv[1], "stale-idr") == 0) rc = run_stale_idr();
     else rc = -1;
     video_mock_release();
     video_mock_destroy();
