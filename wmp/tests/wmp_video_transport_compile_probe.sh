@@ -23,6 +23,7 @@ CFLAGS=(
 
 echo "::group::Compile production video_esplus.c with native host compiler"
 "$CC" "${CFLAGS[@]}" -c "$ROOT/wmp/engine/mlclient/video_esplus.c" -o "$TMP/video_esplus.o"
+echo "Compiling ESPlus player implementation (including monotonic frame pacer)"
 "$CC" "${CFLAGS[@]}" -c "$ROOT/wmp/engine/mlclient/esplus_player.c" -o "$TMP/esplus_player.o"
 echo "::endgroup::"
 
