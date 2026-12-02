@@ -4670,25 +4670,22 @@ function stopAboutWebGLPreview() {
 }
 
 function createAboutWebGLPreviewRenderer(preset) {
-  // Every preview gets its own renderer instance. The full-screen renderer
-  // remains exclusively owned by the ambient-background lifecycle.
-  if (preset === 'waves' && window.AmbientWavesWebGLFactory) {
-    return window.AmbientWavesWebGLFactory.createInstance();
-  }
-  if (preset === 'bubbles' && window.AmbientBubblesWebGLFactory) {
-    return window.AmbientBubblesWebGLFactory.createInstance();
-  }
-  if (preset === 'symbols' && window.AmbientSymbolsWebGLFactory) {
-    return window.AmbientSymbolsWebGLFactory.createInstance();
-  }
-  if (preset === 'pipelines' && window.AmbientPipelinesWebGL) {
-    return window.AmbientPipelinesWebGL.createInstance();
-  }
-  if (preset === 'ground' && window.AmbientGroundVanta) {
-    return window.AmbientGroundVanta.createInstance();
-  }
-  if (preset === 'cells' && window.AmbientCellsVanta) {
-    return window.AmbientCellsVanta.createInstance();
+  // Preview support is discovered by convention, not by a closed preset list.
+  // A WebGL ambient module exposes createInstance() on one of these globals:
+  // Ambient<Name>WebGLFactory, Ambient<Name>WebGL, or Ambient<Name>Vanta.
+  // The full-screen renderer remains exclusively owned by its own lifecycle.
+  var moduleName = String(preset || '').replace(/(^|[-_])([a-z])/g, function(match, separator, letter) {
+    return letter.toUpperCase();
+  });
+  var candidates = [
+    window['Ambient' + moduleName + 'WebGLFactory'],
+    window['Ambient' + moduleName + 'WebGL'],
+    window['Ambient' + moduleName + 'Vanta']
+  ];
+  for (var i = 0; i < candidates.length; i++) {
+    if (candidates[i] && typeof candidates[i].createInstance === 'function') {
+      return candidates[i].createInstance();
+    }
   }
   return null;
 }
@@ -4714,7 +4711,7 @@ function updateAboutWebGLPreview(active) {
 
   stopAboutWebGLPreview();
   if (!active || !ambientBackgroundPreferenceLoaded ||
-      ['waves', 'bubbles', 'symbols', 'pipelines', 'ground', 'cells'].indexOf(ambientBackgroundPreset) === -1) {
+      !ambientBackgroundPreset || ambientBackgroundPreset === 'none') {
     return;
   }
 
