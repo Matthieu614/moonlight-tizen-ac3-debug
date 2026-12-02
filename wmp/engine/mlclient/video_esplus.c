@@ -341,16 +341,20 @@ static void *video_transport_consumer(void *unused)
 
             if (entry.is_idr) {
                 int current_generation;
+                uint64_t observed_generation;
+                int observed_transitioning, observed_paused, observed_stopping;
                 /* SUCCESS is necessary but not sufficient: an IDR submitted
                  * by an older epoch must not clear recovery gates after a
                  * seek, rebuild, or stop has begun. Serialize this decision
                  * with the transition/generation state. */
                 pthread_mutex_lock(&s_video_transport_mutex);
+                observed_generation = s_video_transport_generation;
+                observed_transitioning = s_video_transport_transitioning;
+                observed_paused = s_video_transport_paused;
+                observed_stopping = s_video_transport_stopping;
                 current_generation =
-                    entry.generation == s_video_transport_generation &&
-                    !s_video_transport_transitioning &&
-                    !s_video_transport_paused &&
-                    !s_video_transport_stopping;
+                    entry.generation == observed_generation &&
+                    !observed_transitioning && !observed_paused && !observed_stopping;
                 if (current_generation) {
                     __atomic_store_n(&s_rebuilt_waiting_for_idr, 0, __ATOMIC_RELEASE);
                     /* A seek recovery keyframe clears its gate only after
@@ -361,10 +365,8 @@ static void *video_transport_consumer(void *unused)
                 if (!current_generation) {
                     MLT_DIAG("IDR submit SUCCESS did not clear recovery gates: slot_generation=%llu current_generation=%llu transitioning=%d paused=%d stopping=%d",
                              (unsigned long long)entry.generation,
-                             (unsigned long long)s_video_transport_generation,
-                             s_video_transport_transitioning,
-                             s_video_transport_paused,
-                             s_video_transport_stopping);
+                             (unsigned long long)observed_generation,
+                             observed_transitioning, observed_paused, observed_stopping);
                 }
             }
             if (entry.hdr_active &&
