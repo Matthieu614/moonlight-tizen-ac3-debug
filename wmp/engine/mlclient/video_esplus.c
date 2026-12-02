@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <pthread.h>
 
 #include "Limelight.h"
 #include "esplus_stats.h"
@@ -37,6 +38,193 @@ static volatile int s_video_rebuild_reset_pending;
 static volatile int s_video_player_rebuilding;
 static uint32_t s_last_frame_number;
 static int s_have_frame_number;
+
+/*
+ * The Moonlight renderer callback must never wait for the presentation clock.
+ * When pacing is enabled, decoded access units are copied into this bounded
+ * queue and submitted by a dedicated feeder thread.
+ */
+#define VIDEO_PACING_QUEUE_CAPACITY 12
+
+typedef struct video_pacing_item {
+    struct video_pacing_item *next;
+    uint8_t *data;
+    uint32_t size;
+    uint64_t pts_ns;
+    uint64_t duration_ns;
+    int is_idr;
+    int hdr_active;
+    int collect_stats;
+} video_pacing_item_t;
+
+static pthread_mutex_t s_video_queue_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_video_queue_cond = PTHREAD_COND_INITIALIZER;
+static pthread_t s_video_queue_thread;
+static video_pacing_item_t *s_video_queue_head, *s_video_queue_tail;
+static unsigned s_video_queue_count;
+static int s_video_queue_running, s_video_queue_stopping;
+static int s_video_queue_thread_started;
+
+extern void LiRequestIdrFrame(void);
+
+static void video_pacing_item_free(video_pacing_item_t *item)
+{
+    if (!item) return;
+    free(item->data);
+    free(item);
+}
+
+static void video_pacing_submit_item(video_pacing_item_t *item)
+{
+    wmp_esplus_packet_t packet;
+    wmp_esplus_submit_result_t result;
+    uint64_t submit_start_us = 0;
+    int measure_submit_time;
+
+    memset(&packet, 0, sizeof(packet));
+    packet.type = WMP_ESPLUS_STREAM_VIDEO;
+    packet.data = item->data;
+    packet.size = item->size;
+    packet.pts_ns = item->pts_ns;
+    packet.duration_ns = item->duration_ns;
+
+    esplus_frame_pace(packet.pts_ns);
+    measure_submit_time = item->collect_stats &&
+        __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE);
+    if (measure_submit_time) submit_start_us = LiGetMicroseconds();
+
+    result = esplus_submit(&packet);
+    for (int i = 0; result.status == WMP_ESPLUS_SUBMIT_BACKPRESSURE && i < 3; ++i) {
+        usleep(2000);
+        result = esplus_submit(&packet);
+    }
+
+    if (result.status == WMP_ESPLUS_SUBMIT_SUCCESS) {
+        if (item->is_idr) s_rebuilt_waiting_for_idr = 0;
+        if (item->hdr_active &&
+            (__atomic_load_n(&esplus_stats.video_format, __ATOMIC_RELAXED) & VIDEO_FORMAT_H265_MAIN10) &&
+            __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
+            __atomic_store_n(&esplus_stats.video_hdr_active, 1, __ATOMIC_RELAXED);
+        if (item->collect_stats &&
+            __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE)) {
+            uint64_t submit_end_us = LiGetMicroseconds();
+            __atomic_fetch_add(&esplus_stats.video_frames_rendered, 1, __ATOMIC_RELAXED);
+            if (measure_submit_time && submit_end_us >= submit_start_us)
+                __atomic_fetch_add(&esplus_stats.total_render_us,
+                    submit_end_us - submit_start_us, __ATOMIC_RELAXED);
+        }
+        if (!__atomic_exchange_n(&s_first_video_submit_accepted, 1, __ATOMIC_ACQ_REL)) {
+            MLT_DIAG("first paced ESPlus video submit accepted size=%u pts_ns=%llu",
+                     packet.size, (unsigned long long)packet.pts_ns);
+            esplus_reveal_window();
+        }
+    } else if (result.status == WMP_ESPLUS_SUBMIT_BACKPRESSURE) {
+        if (__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
+            __atomic_fetch_add(&esplus_stats.dropped_full, 1, __ATOMIC_RELAXED);
+        MLT("paced video feeder backpressure; requesting IDR");
+        LiRequestIdrFrame();
+    } else if (result.status != WMP_ESPLUS_SUBMIT_NOT_PREPARED) {
+        MLT("paced video feeder rejected packet status=%d raw=%d",
+            (int)result.status, result.raw_status);
+        LiRequestIdrFrame();
+    }
+}
+
+static void *video_pacing_thread_main(void *unused)
+{
+    (void)unused;
+    for (;;) {
+        video_pacing_item_t *item;
+        pthread_mutex_lock(&s_video_queue_mutex);
+        while (!s_video_queue_head && !s_video_queue_stopping)
+            pthread_cond_wait(&s_video_queue_cond, &s_video_queue_mutex);
+        if (!s_video_queue_head && s_video_queue_stopping) {
+            pthread_mutex_unlock(&s_video_queue_mutex);
+            break;
+        }
+        item = s_video_queue_head;
+        s_video_queue_head = item->next;
+        if (!s_video_queue_head) s_video_queue_tail = NULL;
+        --s_video_queue_count;
+        pthread_mutex_unlock(&s_video_queue_mutex);
+
+        video_pacing_submit_item(item);
+        video_pacing_item_free(item);
+    }
+    return NULL;
+}
+
+static int video_pacing_queue_start(void)
+{
+    int rc = 0;
+    pthread_mutex_lock(&s_video_queue_mutex);
+    if (s_video_queue_thread_started) {
+        s_video_queue_stopping = 0;
+        s_video_queue_running = 1;
+        pthread_mutex_unlock(&s_video_queue_mutex);
+        return 0;
+    }
+    s_video_queue_stopping = 0;
+    s_video_queue_running = 1;
+    rc = pthread_create(&s_video_queue_thread, NULL, video_pacing_thread_main, NULL);
+    if (rc == 0) s_video_queue_thread_started = 1;
+    else s_video_queue_running = 0;
+    pthread_mutex_unlock(&s_video_queue_mutex);
+    return rc == 0 ? 0 : -1;
+}
+
+static void video_pacing_queue_stop(void)
+{
+    int join_thread = 0;
+    pthread_mutex_lock(&s_video_queue_mutex);
+    if (s_video_queue_thread_started) {
+        s_video_queue_stopping = 1;
+        s_video_queue_running = 0;
+        pthread_cond_broadcast(&s_video_queue_cond);
+        join_thread = 1;
+    }
+    pthread_mutex_unlock(&s_video_queue_mutex);
+    if (join_thread) {
+        pthread_join(s_video_queue_thread, NULL);
+        pthread_mutex_lock(&s_video_queue_mutex);
+        s_video_queue_thread_started = 0;
+        s_video_queue_stopping = 0;
+        pthread_mutex_unlock(&s_video_queue_mutex);
+    }
+}
+
+static int video_pacing_queue_push(const wmp_esplus_packet_t *packet,
+                                   int is_idr, int hdr_active, int collect_stats)
+{
+    video_pacing_item_t *item;
+    if (!packet || !packet->data || packet->size == 0) return -1;
+    item = calloc(1, sizeof(*item));
+    if (!item) return -1;
+    item->data = malloc(packet->size);
+    if (!item->data) { free(item); return -1; }
+    memcpy(item->data, packet->data, packet->size);
+    item->size = packet->size;
+    item->pts_ns = packet->pts_ns;
+    item->duration_ns = packet->duration_ns;
+    item->is_idr = is_idr;
+    item->hdr_active = hdr_active;
+    item->collect_stats = collect_stats;
+
+    pthread_mutex_lock(&s_video_queue_mutex);
+    if (!s_video_queue_running || s_video_queue_stopping ||
+        s_video_queue_count >= VIDEO_PACING_QUEUE_CAPACITY) {
+        pthread_mutex_unlock(&s_video_queue_mutex);
+        video_pacing_item_free(item);
+        return -1;
+    }
+    if (s_video_queue_tail) s_video_queue_tail->next = item;
+    else s_video_queue_head = item;
+    s_video_queue_tail = item;
+    ++s_video_queue_count;
+    pthread_cond_signal(&s_video_queue_cond);
+    pthread_mutex_unlock(&s_video_queue_mutex);
+    return 0;
+}
 static int s_hevc_mdcv_available;
 static int s_hevc_cll_available;
 static int s_hevc_sei_inspection_failed;
@@ -458,6 +646,10 @@ static void VidDecStart(void)
      * starts feeding. Audio preroll must not wait for accepted video. */
     esplus_stream_clock_reset();
     esplus_stream_clock_start();
+    if (esplus_frame_pacing_enabled() && video_pacing_queue_start() != 0) {
+        MLT("could not start asynchronous frame-pacing feeder; disabling pacing for this session");
+        esplus_set_frame_pacing_enabled(0);
+    }
     {
         int prepare_rc = esplus_prepare();
         MLT_DIAG("VidDecStart esplus_prepare RETURN rc=%d", prepare_rc);
@@ -467,6 +659,7 @@ static void VidDecStart(void)
 
 static void VidDecStop(void)
 {
+    video_pacing_queue_stop();
     __atomic_store_n(&esplus_stats.video_hdr_active, 0, __ATOMIC_RELAXED);
 }
 
@@ -474,6 +667,7 @@ static void VidDecCleanup(void)
 {
     VLOG("video renderer cleanup\n");
     MLT("video cleanup");
+    video_pacing_queue_stop();
     esplus_close();
     s_rebuilt_waiting_for_idr = 0;
     __atomic_store_n(&esplus_stats.video_hdr_active, 0, __ATOMIC_RELAXED);
@@ -715,18 +909,27 @@ static int VidDecSubmit(PDECODE_UNIT du)
     packet.pts_ns = pts_ns;
     packet.duration_ns = 1000000000ull / (uint64_t)s_fps;
 
-    /*
-     * Pace only the decoded-video feeder. The setting is supplied from the
-     * existing Moonlight switch; disabled mode adds no wait to the old path.
-     */
-    esplus_frame_pace(packet.pts_ns);
-
-    {
+    if (esplus_frame_pacing_enabled()) {
+        /*
+         * Never wait for the PTS clock in Moonlight's decode callback. The
+         * queue owns a copy because s_scratch is reused on the next callback.
+         */
+        if (video_pacing_queue_push(&packet, du->frameType == FRAME_TYPE_IDR,
+                                    du->hdrActive, collect_stats) != 0) {
+            if (__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
+                __atomic_fetch_add(&esplus_stats.dropped_full, 1, __ATOMIC_RELAXED);
+            LiRequestIdrFrame();
+            result.status = WMP_ESPLUS_SUBMIT_SUCCESS;
+            result.raw_status = 0;
+        } else {
+            result.status = WMP_ESPLUS_SUBMIT_SUCCESS;
+            result.raw_status = 0;
+        }
+    } else {
         const int measure_submit_time =
             collect_stats && __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE);
         const uint64_t submit_start_us = measure_submit_time ? LiGetMicroseconds() : 0;
         result = esplus_submit(&packet);
-        /* Preserve the upstream brief retry policy for native queue backpressure. */
         for (int i = 0; result.status == WMP_ESPLUS_SUBMIT_BACKPRESSURE && i < 3; ++i) {
             usleep(2000);
             result = esplus_submit(&packet);
@@ -734,9 +937,6 @@ static int VidDecSubmit(PDECODE_UNIT du)
         if (result.status == WMP_ESPLUS_SUBMIT_SUCCESS) {
             if (s_rebuilt_waiting_for_idr && du->frameType == FRAME_TYPE_IDR)
                 s_rebuilt_waiting_for_idr = 0;
-            /* HDR-active is a stream state, not a per-packet flag. Latch it
-             * once ESPlus accepts an HDR-active Main10 access unit; clear it
-             * only when the renderer stops or is reconfigured. */
             if (du->hdrActive &&
                 (__atomic_load_n(&esplus_stats.video_format, __ATOMIC_RELAXED) & VIDEO_FORMAT_H265_MAIN10) &&
                 __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
@@ -753,9 +953,6 @@ static int VidDecSubmit(PDECODE_UNIT du)
                          packet.size, (unsigned long long)packet.pts_ns);
                 esplus_reveal_window();
             }
-            /* Video readiness controls the UI transition only. Synthetic audio
-             * remains active until the WebApp confirms that the transition has
-             * completely disappeared and explicitly requests the handover. */
         }
     }
     if (s_video_units == 1)
