@@ -243,18 +243,16 @@ static int mlc_env_int(const char *name, int def)
 
 static int s_latency_env_unset;
 static volatile int s_auto_nudge;
+static uint64_t s_diag_nudge_log_ms;
+static uint64_t s_diag_nudge_pts_log_ms;
 
 static void load_cfg(void)
 {
     const char *m = getenv("MLENGINE_LATENCY_MODE");
-    const char *game_mode = getenv("MLENGINE_GAME_MODE");
     s_latency_env_unset = !m;
-    /* Game Mode retains arrival-based PTS. Otherwise, only an explicitly
-     * requested nudge is unconditional; the automatic default is selected
-     * after video stream registration confirms exactly 60 fps. */
-    esplus_cfg.latency_mode = (game_mode && !strcmp(game_mode, "1")) ? ESPLUS_LAT_ARRIVAL :
-        (!m ? ESPLUS_LAT_OFF :
-        !strcmp(m, "nudge") ? ESPLUS_LAT_NUDGE :
+    /* Use the bounded PTS nudge by default. Arrival substitution remains an
+     * explicit opt-in; AVOC Game Mode is a display mode, not a PTS policy. */
+    esplus_cfg.latency_mode = (!m || !strcmp(m, "nudge")) ? ESPLUS_LAT_NUDGE :
         !strcmp(m, "arrival") ? ESPLUS_LAT_ARRIVAL : ESPLUS_LAT_OFF);
     esplus_cfg.target_depth_ms = mlc_env_int("MLENGINE_TARGET_DEPTH_MS", 100);
     esplus_cfg.nudge_max_ms_per_s = mlc_env_int("MLENGINE_NUDGE_MAX_MS_PER_S", 10);
@@ -268,10 +266,14 @@ static void load_cfg(void)
     /* Arrival timestamps need no player query; nudge requires the optional playback clock. */
     if (esplus_cfg.latency_mode == ESPLUS_LAT_NUDGE && !s_api.get_playing_time)
         esplus_cfg.latency_mode = ESPLUS_LAT_OFF;
-    /* Stage 1 is transport-only: disable PTS nudge/arrival substitution and
-     * catch-up seeks until transport correctness has been validated. */
-    esplus_cfg.latency_mode = ESPLUS_LAT_OFF;
-    esplus_cfg.catchup_ms = 0;
+    /* Catch-up remains gated until its asynchronous seek/callback contract
+     * has been exercised on the target TV. The 150 ms threshold is retained
+     * as the explicit opt-in value, never as a silent default. */
+    if (esplus_cfg.catchup_ms > 0) {
+        MLT("catchup configured threshold=%dms; native seek validation required before enabling",
+            esplus_cfg.catchup_ms);
+        esplus_cfg.catchup_ms = 0;
+    }
     MLT("cfg latency=%d target=%d nudge=%d drop_after=%d poll=%d catchup=%d family=%s",
         esplus_cfg.latency_mode, esplus_cfg.target_depth_ms,
         esplus_cfg.nudge_max_ms_per_s, esplus_cfg.drop_after_ms,
@@ -499,6 +501,16 @@ void esplus_sample_tick(uint64_t now_ms)
                 int fresh = age <= NUDGE_FRESH_MS;
                 int32_t lead = esplus_stats.depth_ms + (fresh ? (int32_t)age : 0);
                 if (play > 0 && fresh) nudge(lead, now_ms);
+                if (esplus_lat_mode() == ESPLUS_LAT_NUDGE &&
+                    now_ms >= s_diag_nudge_log_ms &&
+                    now_ms - s_diag_nudge_log_ms >= 1000) {
+                    s_diag_nudge_log_ms = now_ms;
+                    MLT("nudge sample active=1 depth_ms=%d lead_ms=%d corr_us=%lld accepted_pts_ms=%llu playback_ms=%llu fresh=%d",
+                        esplus_stats.depth_ms, lead,
+                        (long long)__atomic_load_n(&s_corr_us, __ATOMIC_RELAXED),
+                        (unsigned long long)s_last_video_pts_ms,
+                        (unsigned long long)play, fresh);
+                }
             }
             /*
              * Catch-up is a single asynchronous operation. Only IDLE may
@@ -952,8 +964,10 @@ int esplus_set_video_info(const wmp_esplus_video_info_t *info)
     wmp_esplus_call_result_t result;
     if (info) {
         __atomic_store_n(&s_auto_nudge, 0, __ATOMIC_RELAXED);
-        MLT("nudge disabled for Stage-1 asynchronous video transport fps=%u env_mode=%s",
-            info->frame_rate, s_latency_env_unset ? "unset" : "set");
+        MLT("nudge activation evaluated fps=%u mode=%d target=%dms max_rate=%dms_per_s enabled=%d",
+            info->frame_rate, esplus_cfg.latency_mode,
+            esplus_cfg.target_depth_ms, esplus_cfg.nudge_max_ms_per_s,
+            esplus_cfg.latency_mode == ESPLUS_LAT_NUDGE);
     }
     result = wmp_esplus_adapter_set_video_info(&s_adapter, info);
     if (result.status != WMP_ESPLUS_CALL_SUCCESS) {
@@ -1333,6 +1347,8 @@ int esplus_video_payload_copy_verified(void)
 wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
 {
     wmp_esplus_submit_result_t result;
+    wmp_esplus_packet_t adjusted_packet;
+    const wmp_esplus_packet_t *submit_packet = packet;
     wmp_esplus_call_result_t started;
     int diag_first_video_submit = 0;
 
@@ -1439,7 +1455,34 @@ wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
         pthread_mutex_unlock(&s_lock);
         return result;
     }
-    result = wmp_esplus_adapter_submit(&s_adapter, packet);
+    if (packet && packet->type == WMP_ESPLUS_STREAM_VIDEO &&
+        esplus_lat_mode() == ESPLUS_LAT_NUDGE) {
+        int64_t correction_us = __atomic_load_n(&s_corr_us, __ATOMIC_RELAXED);
+        if (correction_us != 0) {
+            uint64_t correction_ns = (uint64_t)(correction_us < 0
+                ? -correction_us : correction_us) * 1000ull;
+            adjusted_packet = *packet;
+            if (correction_us > 0)
+                adjusted_packet.pts_ns = packet->pts_ns > correction_ns
+                    ? packet->pts_ns - correction_ns : 0;
+            else
+                adjusted_packet.pts_ns = UINT64_MAX - packet->pts_ns < correction_ns
+                    ? UINT64_MAX : packet->pts_ns + correction_ns;
+            submit_packet = &adjusted_packet;
+            {
+                uint64_t log_now = esplus_mono_ms();
+                if (log_now >= s_diag_nudge_pts_log_ms &&
+                    log_now - s_diag_nudge_pts_log_ms >= 1000) {
+                    s_diag_nudge_pts_log_ms = log_now;
+                    MLT("nudge PTS applied raw_pts_ns=%llu effective_pts_ns=%llu correction_us=%lld",
+                        (unsigned long long)packet->pts_ns,
+                        (unsigned long long)adjusted_packet.pts_ns,
+                        (long long)correction_us);
+                }
+            }
+        }
+    }
+    result = wmp_esplus_adapter_submit(&s_adapter, submit_packet);
 
     if (__atomic_load_n(&s_player_error, __ATOMIC_ACQUIRE)) {
         result.status = WMP_ESPLUS_SUBMIT_REJECTED;
@@ -1453,7 +1496,7 @@ wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
     mldiag_submit(packet && packet->type == WMP_ESPLUS_STREAM_VIDEO,
                   result.status == WMP_ESPLUS_SUBMIT_SUCCESS, result.raw_status);
     if (result.status == WMP_ESPLUS_SUBMIT_SUCCESS && packet) {
-        uint64_t ms = packet->pts_ns / 1000000ull;
+        uint64_t ms = (submit_packet ? submit_packet->pts_ns : packet->pts_ns) / 1000000ull;
         if (packet->type == WMP_ESPLUS_STREAM_VIDEO) {
             s_last_video_pts_ms = ms;
             s_last_video_t = esplus_mono_ms();
