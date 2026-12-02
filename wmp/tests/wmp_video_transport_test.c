@@ -1,0 +1,211 @@
+#define _POSIX_C_SOURCE 200809L
+#include <errno.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "../engine/mlclient/video_esplus.c"
+
+int video_mock_init(void);
+void video_mock_destroy(void);
+void video_mock_release(void);
+int video_mock_wait_bp(const struct timespec *deadline);
+int video_mock_calls(void);
+int video_mock_errors(void);
+void video_mock_set_idr_gate(int enabled);
+
+#define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); goto fail; } } while (0)
+#define TEST_TIMEOUT_MS 3000
+
+typedef struct {
+    uint32_t queue_depth;
+    uint32_t buffers_inflight;
+    uint32_t free_buffers;
+    uint64_t generation;
+    int transitioning;
+    int stopping;
+    int submit_inflight;
+    int rebuilt_gate;
+    int need_idr_gate;
+} test_state_t;
+
+static void get_state(test_state_t *state)
+{
+    pthread_mutex_lock(&s_video_transport_mutex);
+    state->queue_depth = video_transport_queue_depth();
+    state->buffers_inflight = __atomic_load_n(&esplus_stats.transport_buffers_inflight, __ATOMIC_ACQUIRE);
+    state->free_buffers = s_video_free_count;
+    state->generation = s_video_transport_generation;
+    state->transitioning = s_video_transport_transitioning;
+    state->stopping = s_video_transport_stopping;
+    state->submit_inflight = s_video_transport_submit_inflight;
+    state->rebuilt_gate = __atomic_load_n(&s_rebuilt_waiting_for_idr, __ATOMIC_ACQUIRE);
+    state->need_idr_gate = esplus_need_idr();
+    pthread_mutex_unlock(&s_video_transport_mutex);
+}
+
+static struct timespec deadline_after_ms(long ms)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    ts.tv_sec += ms / 1000;
+    ts.tv_nsec += (ms % 1000) * 1000000L;
+    if (ts.tv_nsec >= 1000000000L) {
+        ++ts.tv_sec;
+        ts.tv_nsec -= 1000000000L;
+    }
+    return ts;
+}
+
+static int wait_state(int want_transition, int want_stopping, int want_idle)
+{
+    struct timespec deadline = deadline_after_ms(TEST_TIMEOUT_MS);
+    struct timespec pause = {0, 1000000L};
+    for (;;) {
+        test_state_t s;
+        get_state(&s);
+        if ((!want_transition || s.transitioning) &&
+            (!want_stopping || s.stopping) &&
+            (!want_idle || (!s.submit_inflight && s.queue_depth == 0 &&
+                            s.buffers_inflight == 0)))
+            return 0;
+        {
+            struct timespec now;
+            clock_gettime(CLOCK_MONOTONIC, &now);
+            if (now.tv_sec > deadline.tv_sec ||
+                (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec))
+                return -1;
+        }
+        nanosleep(&pause, NULL);
+    }
+}
+
+static int enqueue_idr(void)
+{
+    uint32_t index;
+    video_payload_buffer_t *payload;
+    uint64_t generation;
+    video_transport_entry_t entry;
+    if (video_transport_acquire(&index, &payload, &generation) != 0) return -1;
+    payload->data[0] = 0x65;
+    memset(&entry, 0, sizeof(entry));
+    entry.buffer_index = index;
+    entry.generation = generation;
+    entry.packet.type = WMP_ESPLUS_STREAM_VIDEO;
+    entry.packet.data = payload->data;
+    entry.packet.size = 1;
+    entry.packet.pts_ns = 1000000;
+    entry.packet.duration_ns = 16666667;
+    entry.is_idr = 1;
+    return video_transport_enqueue(index, &entry) == 1 ? 0 : -1;
+}
+
+static void *seek_thread(void *arg)
+{
+    (void)arg;
+    VidEsplus_BeginSeek();
+    return NULL;
+}
+
+static void *stop_thread(void *arg)
+{
+    (void)arg;
+    video_transport_stop();
+    return NULL;
+}
+
+static int run_seek(int accepted)
+{
+    pthread_t thread;
+    test_state_t before, after;
+    int started = 0;
+    get_state(&before);
+    CHECK(video_transport_start() == 0);
+    started = 1;
+    __atomic_store_n(&s_rebuilt_waiting_for_idr, 1, __ATOMIC_RELEASE);
+    video_mock_set_idr_gate(1);
+    CHECK(enqueue_idr() == 0);
+    {
+        struct timespec deadline = deadline_after_ms(TEST_TIMEOUT_MS);
+        CHECK(video_mock_wait_bp(&deadline) == 0);
+    }
+    CHECK(pthread_create(&thread, NULL, seek_thread, NULL) == 0);
+    CHECK(wait_state(1, 0, 0) == 0);
+    video_mock_release();
+    CHECK(pthread_join(thread, NULL) == 0);
+    VidEsplus_EndSeek(accepted);
+    CHECK(wait_state(0, 0, 1) == 0);
+    get_state(&after);
+    CHECK(video_mock_calls() == 1);
+    CHECK(after.submit_inflight == 0 && after.queue_depth == 0);
+    CHECK(after.buffers_inflight == 0 && after.free_buffers == VIDEO_TRANSPORT_CAPACITY);
+    CHECK(after.rebuilt_gate == 1 && after.need_idr_gate == 1);
+    CHECK(video_mock_errors() == 0);
+    CHECK(__atomic_load_n(&esplus_stats.video_frames_rendered, __ATOMIC_ACQUIRE) == 0);
+    CHECK((accepted && after.generation == before.generation + 2) ||
+          (!accepted && after.generation == before.generation + 1));
+    CHECK(enqueue_idr() == 0);
+    CHECK(wait_state(0, 0, 1) == 0);
+    get_state(&after);
+    CHECK(video_mock_calls() == 2);
+    CHECK(after.rebuilt_gate == 0 && after.need_idr_gate == 0);
+    CHECK(video_mock_errors() == 0);
+    video_transport_stop();
+    return 0;
+fail:
+    video_mock_release();
+    if (started) video_transport_stop();
+    return -1;
+}
+
+static int run_stop(void)
+{
+    pthread_t thread;
+    int started = 0;
+    test_state_t state;
+    CHECK(video_transport_start() == 0);
+    started = 1;
+    __atomic_store_n(&s_rebuilt_waiting_for_idr, 1, __ATOMIC_RELEASE);
+    video_mock_set_idr_gate(1);
+    CHECK(enqueue_idr() == 0);
+    {
+        struct timespec deadline = deadline_after_ms(TEST_TIMEOUT_MS);
+        CHECK(video_mock_wait_bp(&deadline) == 0);
+    }
+    CHECK(pthread_create(&thread, NULL, stop_thread, NULL) == 0);
+    CHECK(wait_state(1, 1, 0) == 0);
+    video_mock_release();
+    CHECK(pthread_join(thread, NULL) == 0);
+    get_state(&state);
+    CHECK(video_mock_calls() == 1);
+    CHECK(state.submit_inflight == 0 && state.queue_depth == 0);
+    CHECK(state.buffers_inflight == 0 && state.free_buffers == 0);
+    CHECK(state.rebuilt_gate == 1 && state.need_idr_gate == 1);
+    CHECK(video_mock_errors() == 0);
+    return 0;
+fail:
+    video_mock_release();
+    if (started) video_transport_stop();
+    return -1;
+}
+
+int main(int argc, char **argv)
+{
+    int rc;
+    if (argc != 2) {
+        fprintf(stderr, "usage: %s seek-accepted|seek-rejected|stop\n", argv[0]);
+        return 2;
+    }
+    if (video_mock_init() != 0) return 2;
+    if (strcmp(argv[1], "seek-accepted") == 0) rc = run_seek(1);
+    else if (strcmp(argv[1], "seek-rejected") == 0) rc = run_seek(0);
+    else if (strcmp(argv[1], "stop") == 0) rc = run_stop();
+    else rc = -1;
+    video_mock_release();
+    video_mock_destroy();
+    if (rc == 0) printf("PASS: %s\n", argv[1]);
+    return rc == 0 ? 0 : 1;
+}
