@@ -37,7 +37,7 @@ void esplus_frame_pacing_invalidate(void);
 int esplus_frame_pacing_test_snapshot(uint64_t *generation, int *origin_set,
                                       uint64_t *pts_origin_ns,
                                       uint64_t *clock_origin_ns,
-                                      unsigned *waiters);
+                                      unsigned *waiters, uint64_t *calls);
 #endif
 int64_t esplus_correction_us(void);
 wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet);
