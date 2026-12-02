@@ -57,10 +57,12 @@ const factoryEnd = platform.indexOf('function updateAboutWebGLPreviewTheme', fac
 assert.ok(factoryStart >= 0 && factoryEnd > factoryStart,
   'About preview renderer factory must exist');
 const factory = platform.slice(factoryStart, factoryEnd);
-for (const preset of ['waves', 'bubbles', 'symbols', 'pipelines', 'ground', 'cells']) {
-  assert.ok(factory.includes("preset === '" + preset + "'"),
-    'About preview must support the ' + preset + ' preset');
-}
+assert.match(factory,
+  /replace\(\/\(\^\|\[-_\]\)\(\[a-z\]\)\/g/,
+  'New ambient preset names must map to renderer globals without editing a preset switch');
+assert.match(factory,
+  /typeof candidates\[i\]\.createInstance === 'function'/,
+  'Every discovered renderer must provide an isolated createInstance factory');
 
 const updateStart = platform.indexOf('function updateAboutWebGLPreview(active)');
 const updateEnd = platform.indexOf('function navigateSettingsView', updateStart);
