@@ -32,6 +32,7 @@ jobs:
           node tests/ambient_pipelines_test.js
           node tests/ambient_webgl_preview_test.js
           node tests/ambient_startup_test.js
+          node tests/stream_settings_test.js
 
       - name: Check WMP video PTS precision
         shell: bash
