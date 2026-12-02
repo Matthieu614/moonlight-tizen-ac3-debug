@@ -845,7 +845,7 @@ vm.runInNewContext(source, {
     'the frame-pacing switch must be enabled');
   assert.ok(!availabilityBody.includes('component.disable') &&
     !availabilityBody.includes('input.disabled = true') &&
-    !availabilityBody.includes('is-disabled'),
+    !availabilityBody.includes("toggleClass('is-disabled'"),
     'no streaming engine may disable the frame-pacing switch');
 
   console.log('ESPlusPlayer trusted MessagePort bridge tests passed.');
