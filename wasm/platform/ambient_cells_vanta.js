@@ -93,7 +93,7 @@
       MIN_COLOR_SATURATION, MAX_COLOR_SATURATION);
     return {
       color1: hslToColor(hsl.h, saturation, 0.58),
-      color2: hslToColor(hsl.h, saturation, 0.30)
+      color2: hslToColor(hsl.h, saturation, 0.26)
     };
   }
 
