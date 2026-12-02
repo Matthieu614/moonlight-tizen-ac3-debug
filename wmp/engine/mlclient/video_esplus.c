@@ -285,7 +285,8 @@ static void *video_transport_consumer(void *unused)
          * in-flight reservation. BeginSeek drops the transport mutex before
          * incrementing that epoch, so cancellation cannot be lost in the
          * gap between reservation and entering esplus_frame_pace(). */
-        if (esplus_frame_pacing_get_generation(&pacing_generation) != 0) {
+        if (esplus_frame_pacing_enabled() &&
+            esplus_frame_pacing_get_generation(&pacing_generation) != 0) {
             video_transport_release_slot();
             video_transport_return_buffer_locked(entry.buffer_index);
             pthread_cond_broadcast(&s_video_transport_cond);
@@ -653,12 +654,20 @@ static void video_transport_pause(void)
     ++s_video_transport_generation;
     s_video_transport_paused = 1;
     pthread_cond_broadcast(&s_video_transport_cond);
+    pthread_mutex_unlock(&s_video_transport_mutex);
+
+    /* The consumer may be asleep in frame pacing while pause waits for its
+     * acknowledgement. Cancel first, without holding the transport mutex. */
+    esplus_frame_pacing_cancel_waiters();
+
+    pthread_mutex_lock(&s_video_transport_mutex);
     while (s_video_transport_producers != 0 ||
            (!s_video_transport_pause_ack && s_video_transport_running &&
             !s_video_transport_stopping))
         pthread_cond_wait(&s_video_transport_cond, &s_video_transport_mutex);
     pthread_mutex_unlock(&s_video_transport_mutex);
-    /* Rebuild starts a new native playback epoch: cancel waiters and clear baseline. */
+
+    /* Rebuild starts a new native playback epoch: clear the old baseline. */
     esplus_frame_pacing_invalidate();
     MLT("video transport paused and drained for ESPlus rebuild");
 }
