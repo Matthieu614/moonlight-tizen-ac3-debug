@@ -212,6 +212,7 @@ static uint64_t s_frame_pacing_generation;
 static uint64_t s_frame_pacing_pts_origin_ns;
 static uint64_t s_frame_pacing_clock_origin_ns;
 static int s_frame_pacing_origin_set;
+static unsigned s_frame_pacing_waiters;
 static volatile int s_frame_pacing_enabled;
 static uint64_t s_fps_t0;
 static uint32_t s_fps_sub0;
@@ -653,8 +654,10 @@ esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_
             break;
         }
 
+        ++s_frame_pacing_waiters;
         rc = pthread_cond_timedwait(&s_frame_pacing_cond,
                                     &s_frame_pacing_mutex, &deadline);
+        --s_frame_pacing_waiters;
         if (rc == 0) {
             /* Spurious wakeups are permitted; generation is checked above. */
             continue;
@@ -682,6 +685,25 @@ unlock:
     }
     return result;
 }
+
+
+#ifdef WMP_ESPLUS_PACING_HARNESS
+int esplus_frame_pacing_test_snapshot(uint64_t *generation, int *origin_set,
+                                      uint64_t *pts_origin_ns,
+                                      uint64_t *clock_origin_ns,
+                                      unsigned *waiters)
+{
+    int rc = pthread_mutex_lock(&s_frame_pacing_mutex);
+    if (rc != 0) return rc;
+    if (generation) *generation = s_frame_pacing_generation;
+    if (origin_set) *origin_set = s_frame_pacing_origin_set;
+    if (pts_origin_ns) *pts_origin_ns = s_frame_pacing_pts_origin_ns;
+    if (clock_origin_ns) *clock_origin_ns = s_frame_pacing_clock_origin_ns;
+    if (waiters) *waiters = s_frame_pacing_waiters;
+    rc = pthread_mutex_unlock(&s_frame_pacing_mutex);
+    return rc;
+}
+#endif
 
 uint64_t esplus_mono_ms(void)
 {
@@ -1595,7 +1617,7 @@ int esplus_video_payload_copy_verified(void)
     return wmp_esplus_adapter_validate_video_packet_abi(&s_adapter);
 }
 
-#ifndef WMP_ESPLUS_TRANSPORT_TEST
+#ifndef WMP_ESPLUS_PACING_HARNESS
 wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
 {
     wmp_esplus_submit_result_t result;
