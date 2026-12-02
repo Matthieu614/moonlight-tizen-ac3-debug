@@ -15,7 +15,9 @@ void video_mock_release(void);
 int video_mock_wait_bp(const struct timespec *deadline);
 int video_mock_calls(void);
 int video_mock_errors(void);
-void video_mock_set_idr_gate(int enabled);
+
+/* The harness supplies storage; accessors are the production shared atomics. */
+volatile int s_need_idr;
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); goto fail; } } while (0)
 #define TEST_TIMEOUT_MS 3000
@@ -127,7 +129,7 @@ static int run_seek(int accepted)
     CHECK(video_transport_start() == 0);
     started = 1;
     __atomic_store_n(&s_rebuilt_waiting_for_idr, 1, __ATOMIC_RELEASE);
-    video_mock_set_idr_gate(1);
+    __atomic_store_n(&s_need_idr, 1, __ATOMIC_RELEASE);
     CHECK(enqueue_idr() == 0);
     {
         struct timespec deadline = deadline_after_ms(TEST_TIMEOUT_MS);
