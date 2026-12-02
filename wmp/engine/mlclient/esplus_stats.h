@@ -11,8 +11,12 @@
 
 typedef struct {
   volatile uint32_t submitted;      /* video packets accepted (SUCCESS) */
-  volatile uint32_t dropped_late;   /* skipped by the in-flight cap */
-  volatile uint32_t dropped_full;   /* lost after FULL retries */
+  /* Native asynchronous video transport; queue depth excludes the in-flight submit. */
+  volatile uint32_t transport_queue_depth, transport_queue_max;
+  volatile uint32_t transport_buffers_inflight, transport_backpressure_count;
+  volatile uint32_t transport_pool_wait_count, transport_errors;
+  volatile uint32_t dropped_late;   /* retained legacy counter; Stage 1 does not shed frames */
+  volatile uint32_t dropped_full;   /* retained legacy counter; Stage 1 does not drop on queue pressure */
   volatile uint32_t underruns, overruns; /* video queue-empty/full notifications, not dropped frames */
   volatile uint32_t errors, last_error;
   volatile uint32_t recoveries;     /* retained for the frozen ml_engine_stats ABI; catch-up seeks are not counted */
@@ -59,7 +63,7 @@ void esplus_sample_tick(uint64_t now_ms);
 int esplus_lat_mode(void);
 /* Latency nudge (mode nudge): ms the video sink subtracts from each PTS. Lock-free. */
 int32_t esplus_correction_ms(void);
-/* Counts sampler ticks; video uses it to skip at most one late frame per tick. */
+/* Sampler sequence retained for legacy diagnostics; Stage 1 does not shed late frames. */
 uint32_t esplus_sample_seq(void);
 /* One-shot request after a flushing catch-up seek. */
 int esplus_take_need_idr(void);

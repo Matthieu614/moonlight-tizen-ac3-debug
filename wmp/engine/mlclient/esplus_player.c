@@ -258,8 +258,8 @@ static void load_cfg(void)
         !strcmp(m, "arrival") ? ESPLUS_LAT_ARRIVAL : ESPLUS_LAT_OFF);
     esplus_cfg.target_depth_ms = mlc_env_int("MLENGINE_TARGET_DEPTH_MS", 100);
     esplus_cfg.nudge_max_ms_per_s = mlc_env_int("MLENGINE_NUDGE_MAX_MS_PER_S", 10);
-    /* Keep frame shedding opt-in: DR_NEED_IDR can discard dependent frames. */
-    esplus_cfg.drop_after_ms = mlc_env_int("MLENGINE_DROP_AFTER_MS", 0);
+    /* Stage-1 asynchronous video transport never sheds dependent access units. */
+    esplus_cfg.drop_after_ms = 0;
     esplus_cfg.depth_poll_ms = mlc_env_int("MLENGINE_DEPTH_POLL_MS", 150);
     /* Recover once when the native playback queue exceeds 150 ms for two
      * consecutive samples. Requires the verified playback clock and seek API. */
@@ -268,6 +268,10 @@ static void load_cfg(void)
     /* Arrival timestamps need no player query; nudge requires the optional playback clock. */
     if (esplus_cfg.latency_mode == ESPLUS_LAT_NUDGE && !s_api.get_playing_time)
         esplus_cfg.latency_mode = ESPLUS_LAT_OFF;
+    /* Stage 1 is transport-only: disable PTS nudge/arrival substitution and
+     * catch-up seeks until transport correctness has been validated. */
+    esplus_cfg.latency_mode = ESPLUS_LAT_OFF;
+    esplus_cfg.catchup_ms = 0;
     MLT("cfg latency=%d target=%d nudge=%d drop_after=%d poll=%d catchup=%d family=%s",
         esplus_cfg.latency_mode, esplus_cfg.target_depth_ms,
         esplus_cfg.nudge_max_ms_per_s, esplus_cfg.drop_after_ms,
@@ -947,12 +951,8 @@ int esplus_set_video_info(const wmp_esplus_video_info_t *info)
 {
     wmp_esplus_call_result_t result;
     if (info) {
-        int fps60 = info->frame_rate == 60;
-        __atomic_store_n(&s_auto_nudge,
-            s_latency_env_unset && fps60 && s_api.get_playing_time,
-            __ATOMIC_RELAXED);
-        MLT("nudge default=%d fps=%u env_mode=%s",
-            s_latency_env_unset && fps60 && s_api.get_playing_time,
+        __atomic_store_n(&s_auto_nudge, 0, __ATOMIC_RELAXED);
+        MLT("nudge disabled for Stage-1 asynchronous video transport fps=%u env_mode=%s",
             info->frame_rate, s_latency_env_unset ? "unset" : "set");
     }
     result = wmp_esplus_adapter_set_video_info(&s_adapter, info);
@@ -1247,6 +1247,14 @@ int esplus_prepare(void)
     return esplus_start_prepare_if_ready();
 }
 
+int esplus_video_payload_copy_verified(void)
+{
+    /* The supplied SET-family libesplusplayer.so was audited through
+     * convert_espacket_(): it allocates an internal array and memcpy()s the
+     * caller payload before entering the renderer. ADD remains unaudited. */
+    return s_api.selected_family == WMP_ESPLUS_FAMILY_SET;
+}
+
 wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
 {
     wmp_esplus_submit_result_t result;
@@ -1453,6 +1461,7 @@ static int opus_recovery_worker_start(void)
 extern void VidEsplus_BeginPlayerRebuild(void);
 extern void VidEsplus_CancelPlayerRebuild(void);
 extern void VidEsplus_ResetAfterPlayerRebuild(void);
+extern void VidEsplus_CompletePlayerRebuild(void);
 
 int esplus_recover_opus_as_pcm(const wmp_esplus_audio_info_t *pcm_info)
 {
@@ -1517,6 +1526,7 @@ int esplus_recover_opus_as_pcm(const wmp_esplus_audio_info_t *pcm_info)
         MLT("OPUS fallback: prepare request failed");
         goto fail_player;
     }
+    VidEsplus_CompletePlayerRebuild();
     LiRequestIdrFrame();
     __atomic_store_n(&s_opus_fallback_ready, 1, __ATOMIC_RELEASE);
     MLT("OPUS fallback: new ESPlus instance registered for PCM_S16LE");
