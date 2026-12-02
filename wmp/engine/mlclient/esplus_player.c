@@ -471,6 +471,9 @@ void esplus_sample_tick(uint64_t now_ms)
     uint64_t play;
     int request_idr = 0;
     int diag_playback_clock = 0;
+    int do_catchup_seek = 0;
+    uint64_t catchup_seek_pts_ms = 0;
+    int32_t catchup_seek_depth_ms = 0;
     pthread_mutex_lock(&s_lock);
     if (s_pl && __atomic_load_n(&s_started, __ATOMIC_ACQUIRE)) {
         /* The completion watchdog must not depend on playback-clock reads. */
@@ -539,52 +542,19 @@ void esplus_sample_tick(uint64_t now_ms)
                         s_catchup_hits = 0;
 
                     if (s_catchup_hits >= 2) {
-                        int seek_raw = INT_MIN;
-                        int accepted;
-
                         /*
-                         * Publish PENDING before entering ESPlus: seek_done
-                         * may be delivered synchronously from seek().
+                         * Publish PENDING while holding s_lock, but defer the
+                         * transport barrier and native seek until after this
+                         * lock is released. The consumer needs s_lock inside
+                         * esplus_submit(), so waiting for it here deadlocks.
+                         * seek_done may still arrive synchronously from seek().
                          */
                         s_catchup_started_ms = now_ms;
                         __atomic_store_n(&s_catchup_state, CATCHUP_PENDING,
                                          __ATOMIC_RELEASE);
-                        /*
-                         * Quiesce the video transport before entering native
-                         * seek. The transition hook waits with its mutex
-                         * released by pthread_cond_wait(); it never holds the
-                         * transport mutex across the external ESPlus call.
-                         * A rejected seek leaves the current epoch untouched.
-                         */
-                        VidEsplus_BeginSeek();
-                        accepted = wmp_esplus_adapter_seek(
-                            &s_adapter, s_last_video_pts_ms, &seek_raw);
-
-                        if (!accepted) {
-                            VidEsplus_EndSeek(0);
-                            int expected = CATCHUP_PENDING;
-                            (void)__atomic_compare_exchange_n(&s_catchup_state,
-                                &expected, CATCHUP_FAILED, 0,
-                                __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
-                            MLT("catchup: seek rejected depth=%dms pts=%llu ms raw=%d state=%d",
-                                esplus_stats.depth_ms,
-                                (unsigned long long)s_last_video_pts_ms,
-                                seek_raw,
-                                __atomic_load_n(&s_catchup_state, __ATOMIC_ACQUIRE));
-                        } else {
-                            MLT("catchup: seek accepted depth=%dms pts=%llu ms raw=%d; awaiting seek_done",
-                                esplus_stats.depth_ms,
-                                (unsigned long long)s_last_video_pts_ms, seek_raw);
-                            /*
-                             * A fresh keyframe may be needed for ESPlus to
-                             * finish the seek. Request it after acceptance,
-                             * but do not treat that request as completion.
-                             */
-                            __atomic_store_n(&s_need_idr, 1, __ATOMIC_RELEASE);
-                            /* Publish the IDR gate before reopening producers. */
-                            VidEsplus_EndSeek(1);
-                            request_idr = 1;
-                        }
+                        catchup_seek_pts_ms = s_last_video_pts_ms;
+                        catchup_seek_depth_ms = esplus_stats.depth_ms;
+                        do_catchup_seek = 1;
                     }
                 }
             }
@@ -621,6 +591,33 @@ void esplus_sample_tick(uint64_t now_ms)
     }
     ++s_tick_seq;
     pthread_mutex_unlock(&s_lock);
+    if (do_catchup_seek) {
+        int seek_raw = INT_MIN;
+        int accepted;
+
+        /* Never wait for the consumer while holding s_lock: esplus_submit()
+         * takes that lock around the native submission. */
+        VidEsplus_BeginSeek();
+        accepted = wmp_esplus_adapter_seek(&s_adapter, catchup_seek_pts_ms, &seek_raw);
+        if (!accepted) {
+            int expected = CATCHUP_PENDING;
+            VidEsplus_EndSeek(0);
+            (void)__atomic_compare_exchange_n(&s_catchup_state, &expected,
+                CATCHUP_FAILED, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+            MLT("catchup: seek rejected depth=%dms pts=%llu ms raw=%d state=%d",
+                catchup_seek_depth_ms,
+                (unsigned long long)catchup_seek_pts_ms, seek_raw,
+                __atomic_load_n(&s_catchup_state, __ATOMIC_ACQUIRE));
+        } else {
+            /* Publish the IDR gate before reopening producers in the new epoch. */
+            __atomic_store_n(&s_need_idr, 1, __ATOMIC_RELEASE);
+            VidEsplus_EndSeek(1);
+            MLT("catchup: seek accepted depth=%dms pts=%llu ms raw=%d; awaiting seek_done",
+                catchup_seek_depth_ms,
+                (unsigned long long)catchup_seek_pts_ms, seek_raw);
+            request_idr = 1;
+        }
+    }
     if (diag_playback_clock)
         MLT_DIAG("ESPlus playback clock became non-zero playing_ms=%llu",
                  (unsigned long long)play);
