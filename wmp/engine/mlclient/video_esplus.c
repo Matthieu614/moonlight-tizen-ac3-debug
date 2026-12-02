@@ -778,6 +778,7 @@ static void video_transport_resume(void)
 
 static void video_transport_stop(void)
 {
+    MLT("video transport stop phase=begin reason=renderer_cleanup");
     pthread_t thread;
     int join = 0;
     uint32_t i;
@@ -787,6 +788,7 @@ static void video_transport_stop(void)
         while (s_video_transport_running || s_video_transport_joining)
             pthread_cond_wait(&s_video_transport_cond, &s_video_transport_mutex);
         pthread_mutex_unlock(&s_video_transport_mutex);
+        MLT("video transport stop phase=already_joining_wait_complete");
         return;
     }
     if (s_video_transport_running) {
@@ -804,11 +806,13 @@ static void video_transport_stop(void)
     }
     pthread_mutex_unlock(&s_video_transport_mutex);
 
-    if (join)
+    if (join) {
+        MLT("video transport stop phase=frame_pacing_invalidate_begin");
         esplus_frame_pacing_invalidate();
-
-    if (join)
+        MLT("video transport stop phase=consumer_join_begin");
         pthread_join(thread, NULL);
+        MLT("video transport stop phase=consumer_join_complete");
+    }
 
     pthread_mutex_lock(&s_video_transport_mutex);
     if (join) {
@@ -825,6 +829,7 @@ static void video_transport_stop(void)
         pthread_cond_broadcast(&s_video_transport_cond);
     }
     pthread_mutex_unlock(&s_video_transport_mutex);
+    MLT("video transport stop phase=complete joined=%d", join);
     if (join)
         MLT("video transport stopped; consumer joined before ESPlus close");
 }

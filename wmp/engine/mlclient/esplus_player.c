@@ -288,6 +288,10 @@ static int mlc_env_int(const char *name, int def)
 static volatile int s_auto_nudge;
 static uint64_t s_diag_nudge_log_ms;
 static uint64_t s_diag_nudge_calc_log_ms;
+/* Session-scoped NUDGE upper-cap saturation telemetry; sampler-thread owned. */
+static uint64_t s_nudge_sat_since_ms, s_nudge_sat_last_ms, s_nudge_sat_total_ms;
+static uint64_t s_nudge_sat_events;
+static uint32_t s_nudge_sat_consecutive_samples, s_nudge_sat_max_consecutive_samples;
 #ifndef WMP_ESPLUS_PACING_HARNESS
 static uint64_t s_diag_nudge_pts_log_ms;
 #endif
@@ -342,6 +346,13 @@ static volatile int32_t s_lead0;
 
 static void nudge_reset(void)
 {
+    uint64_t now_ms = esplus_mono_ms();
+    if (s_nudge_sat_consecutive_samples && s_nudge_sat_last_ms &&
+        now_ms >= s_nudge_sat_last_ms)
+        s_nudge_sat_total_ms += now_ms - s_nudge_sat_last_ms;
+    s_nudge_sat_since_ms = 0;
+    s_nudge_sat_last_ms = 0;
+    s_nudge_sat_consecutive_samples = 0;
     __atomic_store_n(&s_corr_us, 0, __ATOMIC_RELAXED);
     s_base_n = 0;
     s_base_min = 0;
@@ -1028,15 +1039,44 @@ void esplus_sample_tick(uint64_t now_ms)
                 int fresh = age <= NUDGE_FRESH_MS;
                 int32_t lead = esplus_stats.depth_ms + (fresh ? (int32_t)age : 0);
                 if (play > 0 && fresh) nudge(lead, now_ms);
-                if (esplus_lat_mode() == ESPLUS_LAT_NUDGE &&
-                    now_ms >= s_diag_nudge_log_ms &&
-                    now_ms - s_diag_nudge_log_ms >= 1000) {
-                    s_diag_nudge_log_ms = now_ms;
-                    MLT("nudge sample active=1 depth_ms=%d lead_ms=%d corr_us=%lld accepted_pts_ms=%llu playback_ms=%llu fresh=%d",
-                        esplus_stats.depth_ms, lead,
-                        (long long)__atomic_load_n(&s_corr_us, __ATOMIC_RELAXED),
-                        (unsigned long long)s_last_video_pts_ms,
-                        (unsigned long long)play, fresh);
+                if (esplus_lat_mode() == ESPLUS_LAT_NUDGE) {
+                    int64_t cap_us = ((int64_t)s_lead0 - esplus_cfg.target_depth_ms) * 1000;
+                    int64_t correction_us = __atomic_load_n(&s_corr_us, __ATOMIC_RELAXED);
+                    int saturated = play > 0 && fresh && cap_us > 0 && correction_us >= cap_us;
+                    /* Count every sampler observation (normally depth_poll_ms), not just log points. */
+                    if (saturated) {
+                        if (s_nudge_sat_consecutive_samples == 0) {
+                            s_nudge_sat_since_ms = now_ms;
+                            ++s_nudge_sat_events;
+                        }
+                        if (s_nudge_sat_last_ms && now_ms >= s_nudge_sat_last_ms)
+                            s_nudge_sat_total_ms += now_ms - s_nudge_sat_last_ms;
+                        if (s_nudge_sat_consecutive_samples < UINT32_MAX)
+                            ++s_nudge_sat_consecutive_samples;
+                        if (s_nudge_sat_consecutive_samples > s_nudge_sat_max_consecutive_samples)
+                            s_nudge_sat_max_consecutive_samples = s_nudge_sat_consecutive_samples;
+                        s_nudge_sat_last_ms = now_ms;
+                    } else {
+                        if (s_nudge_sat_consecutive_samples && s_nudge_sat_last_ms &&
+                            now_ms >= s_nudge_sat_last_ms)
+                            s_nudge_sat_total_ms += now_ms - s_nudge_sat_last_ms;
+                        s_nudge_sat_since_ms = 0;
+                        s_nudge_sat_last_ms = 0;
+                        s_nudge_sat_consecutive_samples = 0;
+                    }
+                    if (now_ms >= s_diag_nudge_log_ms &&
+                        now_ms - s_diag_nudge_log_ms >= 1000) {
+                        s_diag_nudge_log_ms = now_ms;
+                        MLT("nudge sample active=1 depth_ms=%d lead_ms=%d corr_us=%lld cap_us=%lld saturated=%d sat_consecutive_samples=%u sat_duration_ms=%llu sat_total_ms=%llu sat_events=%llu sat_max_consecutive_samples=%u accepted_pts_ms=%llu playback_ms=%llu fresh=%d",
+                            esplus_stats.depth_ms, lead, (long long)correction_us,
+                            (long long)cap_us, saturated, s_nudge_sat_consecutive_samples,
+                            (unsigned long long)(saturated && now_ms >= s_nudge_sat_since_ms ? now_ms - s_nudge_sat_since_ms : 0),
+                            (unsigned long long)s_nudge_sat_total_ms,
+                            (unsigned long long)s_nudge_sat_events,
+                            s_nudge_sat_max_consecutive_samples,
+                            (unsigned long long)s_last_video_pts_ms,
+                            (unsigned long long)play, fresh);
+                    }
                 }
             }
             /*
@@ -1455,6 +1495,9 @@ int esplus_create_open(void)
     s_catchup_started_ms = 0;
     s_catchup_hits = 0;
     s_fps_t0 = 0;
+    s_nudge_sat_since_ms = s_nudge_sat_last_ms = s_nudge_sat_total_ms = 0;
+    s_nudge_sat_events = 0;
+    s_nudge_sat_consecutive_samples = s_nudge_sat_max_consecutive_samples = 0;
     nudge_reset();
     s_tick_prev_ms = 0;
     s_tick_seq = 0;
@@ -2278,11 +2321,29 @@ static void esplus_close_internal(void)
     pthread_mutex_unlock(&s_lock);
 
     /* Stop the playback-clock sampler before its player/API pointers are closed. */
+    MLT("ESPlus close phase=sampler_stop_begin");
     sampler_stop();
+    if (s_nudge_sat_consecutive_samples && s_nudge_sat_last_ms) {
+        uint64_t now_ms = esplus_mono_ms();
+        if (now_ms >= s_nudge_sat_last_ms)
+            s_nudge_sat_total_ms += now_ms - s_nudge_sat_last_ms;
+    }
+    MLT("ESPlus close phase=sampler_stop_complete nudge_sat_total_ms=%llu nudge_sat_events=%llu nudge_sat_max_consecutive_samples=%u",
+        (unsigned long long)s_nudge_sat_total_ms,
+        (unsigned long long)s_nudge_sat_events,
+        s_nudge_sat_max_consecutive_samples);
 
     if (s_pl) {
-        wmp_esplus_call_result_t stopped = wmp_esplus_adapter_stop(&s_adapter);
-        wmp_esplus_call_result_t closed = wmp_esplus_adapter_close(&s_adapter);
+        wmp_esplus_call_result_t stopped;
+        wmp_esplus_call_result_t closed;
+        MLT("ESPlus close phase=adapter_stop_begin");
+        stopped = wmp_esplus_adapter_stop(&s_adapter);
+        MLT("ESPlus close phase=adapter_stop_return status=%d raw=%d",
+            (int)stopped.status, stopped.raw_status);
+        MLT("ESPlus close phase=adapter_close_begin");
+        closed = wmp_esplus_adapter_close(&s_adapter);
+        MLT("ESPlus close phase=adapter_close_return status=%d raw=%d",
+            (int)closed.status, closed.raw_status);
         if (stopped.status != WMP_ESPLUS_CALL_SUCCESS ||
             closed.status != WMP_ESPLUS_CALL_SUCCESS) {
             MLT("ESPlus teardown warning: stop status=%d raw=%d, close status=%d raw=%d",

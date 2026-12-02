@@ -13,6 +13,7 @@ const manifest = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/tizen-
 const hostProtocol = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/HostProtocol.cs'), 'utf8');
 const engineAvoc = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/engine_avoc.c'), 'utf8');
 const engineApi = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/engine_api.c'), 'utf8');
+const esplusPlayer = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/esplus_player.c'), 'utf8');
 const videoEsplus = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/video_esplus.c'), 'utf8');
 const messagesJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/messages.js'), 'utf8');
 const supervisor = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/WmpSupervisor.cs'), 'utf8');
@@ -34,6 +35,28 @@ assert.ok(engineApi.includes('ESPlus pipeline: game_mode=%d depth_ms=%d avg_deco
   engineApi.includes('out->average_render_us') &&
   engineApi.includes('__atomic_load_n(&esplus_stats.depth_ms'),
   'Debug traces must compare ESPlus decode/render averages and queue depth against confirmed Cloud Game Mode state');
+assert.ok(engineApi.includes('decoded_rendered_delta=%lld') &&
+  engineApi.includes('(long long)combined_decoded - (long long)combined_rendered'),
+  'persistent pipeline telemetry must expose the signed decoded/rendered interval delta');
+assert.ok(esplusPlayer.includes('sat_consecutive_samples=%u') &&
+  esplusPlayer.includes('sat_duration_ms=%llu') &&
+  esplusPlayer.includes('sat_total_ms=%llu') &&
+  esplusPlayer.includes('s_nudge_sat_max_consecutive_samples') &&
+  esplusPlayer.includes('Count every sampler observation'),
+  'NUDGE telemetry must count every sampler observation and report consecutive samples, duration, cumulative time, and maximum run');
+assert.ok(esplusPlayer.includes('ESPlus close phase=adapter_stop_return status=%d raw=%d') &&
+  esplusPlayer.includes('ESPlus close phase=adapter_close_return status=%d raw=%d') &&
+  esplusPlayer.includes('nudge_sat_total_ms=%llu'),
+  'ESPlus close diagnostics must persist stop/close results and final NUDGE saturation totals');
+assert.ok(videoEsplus.includes('video transport stop phase=begin') &&
+  videoEsplus.includes('video transport stop phase=consumer_join_begin') &&
+  videoEsplus.includes('video transport stop phase=consumer_join_complete') &&
+  videoEsplus.includes('video transport stop phase=complete'),
+  'video transport shutdown diagnostics must expose each join and completion phase');
+assert.ok(hostProtocol.includes('session_stop_requested reason=stop_session_command') &&
+  hostProtocol.includes('PersistDiagnosticLines("NATIVE"') &&
+  hostProtocol.includes('PersistDiagnosticLines("ESPLUS"'),
+  'the explicit stop reason and native/ESPlus diagnostic streams must use the existing asynchronous persistent writer');
 assert.ok(engineAvoc.includes('log_avoc_state(phase)') &&
   engineAvoc.includes('attempt %d/%d returned rc=%d') &&
   engineAvoc.includes('avoc_set_cloud_game_mode_locked(1, CGM_SET_MAX_RETRIES)'),

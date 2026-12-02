@@ -561,12 +561,13 @@ int ml_engine_get_stream_info(ml_engine_stream_info *out) {
    * Mode state. These rolling averages come from total_decode_us /
    * total_render_us deltas; depth_ms is the current playback-queue depth.
    */
-  MLT("ESPlus pipeline: game_mode=%d depth_ms=%d avg_decode_us=%u avg_render_us=%u decoded=%llu rendered=%llu window_ms=%llu",
+  MLT("ESPlus pipeline: game_mode=%d depth_ms=%d avg_decode_us=%u avg_render_us=%u decoded=%llu rendered=%llu decoded_rendered_delta=%lld window_ms=%llu",
       ml_avoc_cloud_game_mode_status(),
       __atomic_load_n(&esplus_stats.depth_ms, __ATOMIC_RELAXED),
       out->average_decode_us, out->average_render_us,
       (unsigned long long)combined_decoded,
       (unsigned long long)combined_rendered,
+      (long long)combined_decoded - (long long)combined_rendered,
       (unsigned long long)combined_elapsed);
 #endif
 
@@ -673,22 +674,24 @@ void ml_engine_wait(void) {
 void ml_engine_stop(void) {
   __atomic_store_n(&g_video_ready_latched, 0, __ATOMIC_RELEASE);
   ml_engine_set_performance_stats_enabled(0);
-  MLT("ml_engine_stop started=%d", g_started);
+  MLT("ml_engine_stop phase=begin started=%d reason=host_stop_request", g_started);
   g_running = 0;
   if (g_started) {
     g_started = 0;
+    MLT("ml_engine_stop phase=connection_stop_begin");
     fprintf(stderr, "[ml] stopping, releasing overlay\n");
     input_shutdown();
     LiStopConnection();   /* tears down stages -> video sink cleanup -> esplus_close */
+    MLT("ml_engine_stop phase=connection_stop_complete");
   } else {
-    MLT("ml_engine_stop -> no active connection to tear down");
+    MLT("ml_engine_stop phase=connection_stop_skipped reason=no_active_connection");
   }
   /*
    * End the AVOC session only after ESPlus releases the player. The AVOC
    * module serializes this OFF against any in-flight activation or rollback.
    */
   ml_avoc_cloud_game_mode_session_end();
-  MLT("ml_engine_stop -> done");
+  MLT("ml_engine_stop phase=complete");
 }
 
 /* Copy for the session lifetime: moonlight-common-c keeps these pointers. */
