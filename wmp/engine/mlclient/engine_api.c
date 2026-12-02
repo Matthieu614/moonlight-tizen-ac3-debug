@@ -150,7 +150,7 @@ static int cc_log_is_important(const char *line) {
   static const char *const markers[] = {
     "failed", "FAILED", "error", "Error", "ERROR", "corrupt", "Corrupt",
     "overflow", "Overflow", "Unrecoverable", "Protected content",
-    "Received first video packet"
+    "Received first video packet", "[wmp-video-diag]"
   };
   for (unsigned i = 0; i < sizeof(markers) / sizeof(markers[0]); ++i)
     if (strstr(line, markers[i])) return 1;
