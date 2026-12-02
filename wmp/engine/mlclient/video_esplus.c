@@ -706,6 +706,7 @@ void VidEsplus_BeginSeek(void)
     pthread_mutex_unlock(&s_video_transport_mutex);
     MLT_DIAG("video transport seek transition quiesced generation=%llu",
              (unsigned long long)generation);
+    (void)generation; /* MLT_DIAG compiles away when native tracing is disabled. */
 }
 
 void VidEsplus_EndSeek(int accepted)
@@ -722,6 +723,7 @@ void VidEsplus_EndSeek(int accepted)
     MLT_DIAG("video transport seek transition %s generation=%llu",
              accepted ? "committed" : "aborted",
              (unsigned long long)generation);
+    (void)generation; /* MLT_DIAG compiles away when native tracing is disabled. */
 }
 
 void VidEsplus_CancelPlayerRebuild(void)
