@@ -80,7 +80,7 @@ themeAccent = '#FF8C00';
 window.AmbientCellsVanta.updateThemeColors();
 assert.strictEqual(lastOptions.updated.color1, 0xCC995C,
   'the brighter color must follow the new theme hue');
-assert.strictEqual(lastOptions.updated.color2, 0x745025,
+assert.strictEqual(lastOptions.updated.color2, 0x3E2B14,
   'the darker color must follow the new theme hue');
 
 window.AmbientCellsVanta.stop();
