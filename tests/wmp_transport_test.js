@@ -827,10 +827,8 @@ vm.runInNewContext(source, {
     'stream startup must read frame pacing from the persisted settings snapshot');
   assert.strictEqual(indexSource.split('framePacing, optimizeGames, rumbleFeedback').length - 1, 2,
     'both resume and launch requests must use the snapshot frame-pacing value');
-  assert.strictEqual(
-    (indexSource.split('streamSettings.streamingEngine\n            ]);').length - 1) +
-    (indexSource.split('streamSettings.streamingEngine\n          ]);').length - 1),
-    2,
+  assert.ok(indexSource.includes('streamSettings.streamingEngine\n          ]);') &&
+    indexSource.includes('streamSettings.streamingEngine\n        ]);'),
     'both resume and launch requests must append the persisted streaming engine');
   assert.ok(messagesSource.includes('return normalizeStreamingEngine(args && args[36]);'),
     'the selected engine must come from the persisted stream request');
