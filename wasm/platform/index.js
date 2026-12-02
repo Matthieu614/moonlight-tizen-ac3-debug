@@ -364,9 +364,11 @@ function armStreamStartupWatchdog(stage, timeoutMs) {
 function cleanupWmpAfterStartupFailure() {
   // The persisted/current selection is authoritative. Never let a stale active
   // engine marker route an EMSS failure through the WMP process terminator.
-  var selectedEngine = typeof getSelectedStreamingEngine === 'function'
-    ? getSelectedStreamingEngine()
-    : window._activeStreamingEngine;
+  var selectedEngine = window._streamStartupSettingsSnapshot
+    ? normalizeStreamingEngine(window._streamStartupSettingsSnapshot.streamingEngine)
+    : (typeof getSelectedStreamingEngine === 'function'
+      ? getSelectedStreamingEngine()
+      : window._activeStreamingEngine);
   if (selectedEngine !== 'ESPLUSPLAYER') return null;
 
   var transport = window.ESPlusPlayerTransport;
@@ -7891,6 +7893,8 @@ function handleOnScreenOverlays() {
 
 // Start the given appID. If another app is running, offer to quit it. Otherwise, if the given app is already running, just resume it.
 function startGame(host, appID) {
+  // A new launch must not inherit the previous attempt's settings snapshot.
+  window._streamStartupSettingsSnapshot = null;
   streamStartupGeneration++;
   var startupGeneration = streamStartupGeneration;
   streamStartupFailureHandled = false;
@@ -7927,7 +7931,10 @@ function startGame(host, appID) {
   // Start the audio scheduler of the Web Audio backend while we are still running inside the
   // handler of the key press that started the stream, because the audio context of a device
   // with an autoplay policy can only be created from a user gesture
-  if (!_directSmartHubLaunch && isWebAudioBackendSelected()) {
+  // AudioContext creation must remain in the initiating user gesture. This is
+  // only an activation warm-up; the fresh IndexedDB snapshot below remains the
+  // sole authority for the backend and all stream parameters.
+  if (!_directSmartHubLaunch) {
     startAudioScheduler();
   }
 
@@ -8034,6 +8041,10 @@ function startGame(host, appID) {
         else streamStartupTimeoutFailure('connection', t('Could not load the saved streaming settings.'));
         return;
       }
+
+      // Publish the exact snapshot used to construct this session. No-argument
+      // engine checks in startup/cleanup helpers resolve against this snapshot.
+      window._streamStartupSettingsSnapshot = streamSettings;
 
       var persistedPreferences = streamSettings.preferences || {};
       var requiredPreferenceWrites = [];
