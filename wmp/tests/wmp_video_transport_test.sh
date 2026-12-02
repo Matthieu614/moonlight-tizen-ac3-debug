@@ -8,6 +8,7 @@ CC="${CC:-cc}"
 COMMON=(
   -std=c11 -Wall -Wextra -Werror -pthread
   -D_POSIX_C_SOURCE=200809L
+  -DWMP_ESPLUS_TRANSPORT_TEST
   -ffunction-sections -fdata-sections
   -I"$ROOT/moonlight-common-c/src"
   -I"$ROOT/wmp/engine/mlclient"
@@ -17,6 +18,7 @@ COMMON=(
 SOURCES=(
   "$ROOT/wmp/tests/wmp_video_transport_test.c"
   "$ROOT/wmp/tests/wmp_video_transport_mocks.c"
+  "$ROOT/wmp/engine/mlclient/esplus_player.c"
 )
 
 build_and_run() {
