@@ -12,6 +12,8 @@
   var vertexBuffer = null;
   var texture = null;
   var frameHandle = 0;
+  var paused = false;
+  var pauseStartedAt = null;
   var particles = [];
   var vertexData = new Float32Array(PARTICLE_COUNT * 6 * 6);
   var active = false;
@@ -196,7 +198,7 @@
   }
 
   function draw(now) {
-    if (!active || !gl || contextLost) return;
+    if (!active || paused || !gl || contextLost) return;
     resize();
     readAccent();
     var width = lastWidth;
@@ -252,6 +254,8 @@
 
   function release(loseContext) {
     active = false;
+    paused = false;
+    pauseStartedAt = null;
     if (frameHandle) cancelAnimationFrame(frameHandle);
     frameHandle = 0;
     if (canvas) canvas.removeEventListener('webglcontextlost', handleContextLost, false);
@@ -336,7 +340,8 @@
       resize();
       startTime = performance.now();
       active = true;
-      frameHandle = requestAnimationFrame(draw);
+      if (paused) pauseStartedAt = startTime;
+      else frameHandle = requestAnimationFrame(draw);
       return true;
     } catch (error) {
       release(true);
@@ -389,6 +394,25 @@
     return true;
   }
 
+  function pause() {
+    if (paused) return;
+    paused = true;
+    if (active) {
+      pauseStartedAt = performance.now();
+      if (frameHandle) cancelAnimationFrame(frameHandle);
+      frameHandle = 0;
+    }
+  }
+
+  function resume() {
+    if (!paused) return;
+    var now = performance.now();
+    if (active && pauseStartedAt !== null) startTime += Math.max(0, now - pauseStartedAt);
+    pauseStartedAt = null;
+    paused = false;
+    if (active && gl && !contextLost && !frameHandle) frameHandle = requestAnimationFrame(draw);
+  }
+
   function stop() {
     startRequestId++;
     pendingStart = false;
@@ -398,6 +422,8 @@
 
     return {
       start: start,
+      pause: pause,
+      resume: resume,
       stop: stop,
       isActive: function() { return active && !!gl && !contextLost; }
     };
