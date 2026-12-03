@@ -1417,29 +1417,20 @@ function drawCaptureTimingLatencyGraph(elements, width) {
   var canvas = elements.captureCanvas;
   var waiting = elements.captureWaiting;
   if (performanceStatsCaptureTimingPresentationState === 'unsupported') return;
-  if (performanceStatsCaptureTimingPresentationState === 'waiting') {
-    if (!Number.isFinite(performanceStatsCaptureTimingLatest)) return;
+  if (performanceStatsCaptureTimingSupported === null) return;
+  if (performanceStatsCaptureTimingSupported !== true) {
+    setPerformanceStatsElementDisplay(canvas, 'none');
     setPerformanceStatsElementDisplay(waiting, 'none');
-    setPerformanceStatsElementDisplay(canvas, 'block');
-    performanceStatsCaptureTimingPresentationState = 'ready';
-  } else if (performanceStatsCaptureTimingPresentationState === null) {
-    if (performanceStatsCaptureTimingSupported === null) return;
-    if (performanceStatsCaptureTimingSupported !== true) {
-      setPerformanceStatsElementDisplay(canvas, 'none');
-      setPerformanceStatsElementDisplay(waiting, 'none');
-      performanceStatsCaptureTimingPresentationState = 'unsupported';
-      return;
-    }
-    if (!Number.isFinite(performanceStatsCaptureTimingLatest)) {
-      setPerformanceStatsElementDisplay(canvas, 'none');
-      setPerformanceStatsElementDisplay(waiting, 'flex');
-      performanceStatsCaptureTimingPresentationState = 'waiting';
-      return;
-    }
-    setPerformanceStatsElementDisplay(waiting, 'none');
-    setPerformanceStatsElementDisplay(canvas, 'block');
-    performanceStatsCaptureTimingPresentationState = 'ready';
+    performanceStatsCaptureTimingPresentationState = 'unsupported';
+    return;
   }
+
+  // Visibility is determined by the host capability announced in session info,
+  // not by the arrival of the first measurement. Keep the graph in the layout
+  // from the initial reveal and populate its series when samples become available.
+  setPerformanceStatsElementDisplay(waiting, 'none');
+  setPerformanceStatsElementDisplay(canvas, 'block');
+  performanceStatsCaptureTimingPresentationState = 'ready';
 
   // Canvas intrinsic dimensions must never feed back into the overlay's layout width.
   width = Number.isFinite(width) ? width : getPerformanceStatsOverlayCanvasWidth(elements);
@@ -1454,7 +1445,9 @@ function drawCaptureTimingLatencyGraph(elements, width) {
   context.fillStyle = 'rgba(255,255,255,0.95)';
   context.fillText(t('Host-client latency'), 4, 9);
 
-  var scaleMaximum = Math.max(5, Math.ceil((performanceStatsCaptureTimingLatest * 1.2) / 5) * 5);
+  var scaleMaximum = Number.isFinite(performanceStatsCaptureTimingLatest)
+    ? Math.max(5, Math.ceil((performanceStatsCaptureTimingLatest * 1.2) / 5) * 5)
+    : 5;
 
   var plotLeft = 34;
   var plotRight = width - 4;
@@ -1516,14 +1509,16 @@ function drawCaptureTimingLatencyGraph(elements, width) {
 function updatePerformanceStatsCaptureTimingRow(textElement) {
   var elements = performanceStatsOverlayElements;
   if (!elements || (textElement && elements.text !== textElement)) return;
-  if (!performanceStatsCaptureTimingRowVisible &&      performanceStatsCaptureTimingSupported === true &&
-      Number.isFinite(performanceStatsCaptureTimingLatest)) {
+  if (!performanceStatsCaptureTimingRowVisible &&
+      performanceStatsCaptureTimingSupported === true) {
     setPerformanceStatsElementDisplay(elements.captureTimingRow, '');
     performanceStatsCaptureTimingRowVisible = true;
   }
   if (performanceStatsCaptureTimingRowVisible) {
     setPerformanceStatsTextNode(elements.captureTimingValueText,
-      String(Math.round(performanceStatsCaptureTimingLatest)) + ' ms');
+      Number.isFinite(performanceStatsCaptureTimingLatest)
+        ? String(Math.round(performanceStatsCaptureTimingLatest)) + ' ms'
+        : '—');
   }
 }
 
