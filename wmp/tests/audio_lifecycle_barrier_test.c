@@ -545,7 +545,9 @@ static bool test_cleanup_prevents_late_resume(void)
     unsigned generation = esplus_player_generation();
     if (!AudEsplus_BeginAudioRebuild()) return false;
     ar_cleanup();
+    __atomic_store_n(&s_player_generation, generation + 2u, __ATOMIC_RELEASE);
     AudEsplus_EndAudioRebuild(generation + 2u);
+    __atomic_store_n(&s_player_generation, generation, __ATOMIC_RELEASE);
     pthread_mutex_lock(&s_audio_lifecycle_lock);
     bool ok = s_audio_closing && !s_audio_accepting && !s_audio_rebuilding;
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
