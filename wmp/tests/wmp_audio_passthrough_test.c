@@ -75,6 +75,9 @@ int opus_multistream_decode(OpusMSDecoder *decoder, const unsigned char *data,
 }
 
 static int g_ac3, g_eac3, g_submit_count, g_registration_result, g_audio_registered;
+static int g_next_submit_status = -1;
+static unsigned char g_submitted_first_byte[32];
+static uint64_t g_submitted_pts[32];
 static uint64_t g_clock_pts_ns;
 static wmp_esplus_audio_info_t g_audio_info;
 static wmp_esplus_packet_t g_last_packet;
@@ -91,13 +94,32 @@ void esplus_audio_registration_complete(int success)
 uint64_t esplus_stream_clock_pts_ns(void) { return g_clock_pts_ns; }
 wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
 {
-    wmp_esplus_submit_result_t result = {
-        g_fallback_blocked ? WMP_ESPLUS_SUBMIT_NOT_PREPARED : WMP_ESPLUS_SUBMIT_SUCCESS,
-        4
-    };
-    if (g_fallback_blocked)
+    wmp_esplus_submit_result_t result;
+    if (g_fallback_blocked) {
+        result.status = WMP_ESPLUS_SUBMIT_NOT_PREPARED;
+        result.raw_status = 0;
         return result;
+    }
+    if (packet->pts_ns == 0) {
+        result.status = WMP_ESPLUS_SUBMIT_NOT_PREPARED;
+        result.raw_status = 0;
+        return result;
+    }
+    if (g_next_submit_status >= 0) {
+        result.status = (wmp_esplus_submit_status_e)g_next_submit_status;
+        result.raw_status = result.status == WMP_ESPLUS_SUBMIT_BACKPRESSURE ? 3 : 0;
+        g_next_submit_status = -1;
+        if (result.status != WMP_ESPLUS_SUBMIT_SUCCESS)
+            return result;
+    }
+    result.status = WMP_ESPLUS_SUBMIT_SUCCESS;
+    result.raw_status = 4;
     g_last_packet = *packet;
+    if (g_submit_count < (int)(sizeof(g_submitted_first_byte) / sizeof(g_submitted_first_byte[0]))) {
+        g_submitted_first_byte[g_submit_count] =
+            packet->size ? ((const unsigned char *)packet->data)[0] : 0;
+        g_submitted_pts[g_submit_count] = packet->pts_ns;
+    }
     ++g_submit_count;
     return result;
 }
@@ -107,6 +129,9 @@ static void reset_capture(void)
     memset(&g_audio_info, 0, sizeof(g_audio_info));
     memset(&g_last_packet, 0, sizeof(g_last_packet));
     g_submit_count = 0;
+    memset(g_submitted_first_byte, 0, sizeof(g_submitted_first_byte));
+    memset(g_submitted_pts, 0, sizeof(g_submitted_pts));
+    g_next_submit_status = -1;
     g_registration_result = 0;
     g_audio_registered = 0;
     g_clock_pts_ns = 0;
@@ -160,6 +185,46 @@ static void test_dolby_passthrough(int eac3)
     assert(g_last_packet.pts_ns == 123456789ull);
     assert(g_last_packet.duration_ns == 32000000ull);
     assert(AudEsplus_GetActiveAudioCodec() == (eac3 ? 3 : 2));
+    callbacks.cleanup();
+}
+
+static void test_transient_audio_submit_retry_queue(void)
+{
+    AUDIO_RENDERER_CALLBACKS callbacks;
+    OPUS_MULTISTREAM_CONFIGURATION opus;
+    unsigned char first[] = { 0xa1, 0x02, 0x03, 0x04 };
+    unsigned char second[] = { 0xb2, 0x02, 0x03, 0x04 };
+    unsigned char third[] = { 0xc3, 0x02, 0x03, 0x04 };
+
+    reset_capture();
+    make_opus_config(&opus);
+    g_ac3 = 0;
+    g_eac3 = 1;
+    AudEsplus_SetDolbyPassthroughEnabled(1);
+    AudEsplus_FillCallbacks(&callbacks);
+    assert(callbacks.init(AUDIO_CONFIGURATION_51_SURROUND, &opus, NULL, 0) == 0);
+
+    /* A packet arriving before the shared video clock is queued, not lost. */
+    g_clock_pts_ns = 0;
+    callbacks.decodeAndPlaySample((char *)first, sizeof(first));
+    assert(g_submit_count == 0);
+
+    /* A transient native backpressure response keeps the FIFO head in place. */
+    g_clock_pts_ns = 100000000ull;
+    g_next_submit_status = WMP_ESPLUS_SUBMIT_BACKPRESSURE;
+    callbacks.decodeAndPlaySample((char *)second, sizeof(second));
+    assert(g_submit_count == 0);
+
+    /* Once capacity returns, queued packets are retried in order before new audio. */
+    g_clock_pts_ns = 132000000ull;
+    callbacks.decodeAndPlaySample((char *)third, sizeof(third));
+    assert(g_submit_count == 3);
+    assert(g_submitted_first_byte[0] == 0xa1);
+    assert(g_submitted_first_byte[1] == 0xb2);
+    assert(g_submitted_first_byte[2] == 0xc3);
+    assert(g_submitted_pts[0] == 100000000ull);
+    assert(g_submitted_pts[1] == 132000000ull);
+    assert(g_submitted_pts[2] == 164000000ull);
     callbacks.cleanup();
 }
 
@@ -332,6 +397,7 @@ int main(void)
 
     test_dolby_passthrough(0);
     test_dolby_passthrough(1);
+    test_transient_audio_submit_retry_queue();
     test_opus_passthrough();
     test_opus_to_eac3_when_dd_is_requested();
     test_opus_to_eac3_is_not_selected_when_dd_is_off();
