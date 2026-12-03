@@ -92,7 +92,7 @@
     var saturation = clamp(hsl.s * COLOR_SATURATION_FACTOR,
       MIN_COLOR_SATURATION, MAX_COLOR_SATURATION);
     return {
-      color1: hslToColor(hsl.h, saturation, 0.58),
+      color1: hslToColor(hsl.h, saturation, 0.72),
       color2: hslToColor(hsl.h, saturation, 0.16)
     };
   }
