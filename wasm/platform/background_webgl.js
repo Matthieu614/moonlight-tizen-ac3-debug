@@ -1,29 +1,35 @@
 (function(global) {
   'use strict';
 
-  var canvas = document.getElementById('background-layer');
-  if (!canvas) return;
+  var fallback = document.getElementById('background-layer');
+  var canvas = document.getElementById('background-webgl-canvas');
+  if (!fallback || !canvas) return;
 
-  // Keep the render target tiny. The browser compositor scales these four
-  // GPU-resident pixels to the full UI viewport.
+  // The application performs its WebGL 2.0 capability check during startup.
+  // Reuse that browser-global capability signal; do not probe WebGL 1.0.
+  if (!global.WebGL2RenderingContext) return;
+
   canvas.width = 2;
   canvas.height = 2;
 
-  var options = {
-    preserveDrawingBuffer: true,
-    antialias: false,
-    alpha: false,
-    depth: false,
-    stencil: false
-  };
-  var gl = canvas.getContext('webgl', options) ||
-    canvas.getContext('experimental-webgl', options);
+  var gl = null;
+  try {
+    gl = canvas.getContext('webgl2', {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      preserveDrawingBuffer: true
+    });
+  } catch (error) {
+    console.warn('[background_webgl.js] WebGL 2.0 context creation failed; retaining CSS fallback.', error);
+    return;
+  }
 
-  // A solid theme color is preferable to falling back to a full-screen CSS
-  // gradient or a software canvas if WebGL is unavailable.
+  // A constructor check alone is not sufficient if context creation fails.
+  // In that case the original gradient and SVG grain stay visible.
   if (!gl) {
-    canvas.style.display = 'none';
-    console.warn('[background_webgl.js] WebGL is unavailable; using the flat theme background.');
+    console.warn('[background_webgl.js] WebGL 2.0 context unavailable; retaining CSS fallback.');
     return;
   }
 
@@ -63,8 +69,6 @@
     var bottom = parseColor(style.getPropertyValue('--theme-background-dark'));
     var pixels = [top, top, bottom, bottom];
 
-    // WebGL's origin is bottom-left. The top two texels carry the upper
-    // theme color; the bottom two carry the darker endpoint.
     for (var i = 0; i < pixels.length; i++) {
       var pixel = pixels[i];
       gl.scissor(i % 2, i < 2 ? 1 : 0, 1, 1);
@@ -75,8 +79,10 @@
 
   renderTheme();
 
-  // Theme selection updates data-color-theme on body. Repaint only the 2x2
-  // backing surface when that attribute changes; never on navigation/focus.
+  // Reveal the WebGL surface only after successful context creation and draw.
+  canvas.style.display = 'block';
+  fallback.classList.add('background-webgl-active');
+
   var observer = new MutationObserver(function(records) {
     for (var i = 0; i < records.length; i++) {
       if (records[i].attributeName === 'data-color-theme') {
