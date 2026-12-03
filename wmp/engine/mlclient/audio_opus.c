@@ -174,6 +174,7 @@ static void audio_diag_report(int force)
     unsigned queued_packets;
     size_t queued_bytes;
     long long first_success_ms;
+    long long first_input_ms;
 
     pthread_mutex_lock(&s_audio_pending_lock);
     if (s_audio_fifo_diag.session_start_ns == 0 ||
@@ -188,6 +189,10 @@ static void audio_diag_report(int force)
     queued_bytes = s_audio_pending_bytes;
     first_success_ms = snapshot.first_success_seen
         ? (long long)snapshot.first_success_ms : -1ll;
+    first_input_ms = snapshot.first_input_ns >= snapshot.session_start_ns &&
+        snapshot.first_input_ns != 0
+        ? (long long)((snapshot.first_input_ns - snapshot.session_start_ns) / 1000000ull)
+        : -1ll;
     pthread_mutex_unlock(&s_audio_pending_lock);
 
     session_ms = now_ns >= snapshot.session_start_ns
@@ -205,7 +210,7 @@ static void audio_diag_report(int force)
         (unsigned long long)snapshot.retry_successes,
         (unsigned long long)snapshot.retry_not_prepared,
         (unsigned long long)snapshot.retry_backpressure);
-    MLT_DIAG("audio_fifo queue pending_packets=%u pending_bytes=%zu limit_packets=%u limit_bytes=%u retry_budget=%u peak_packets=%u peak_bytes=%zu enqueued=%llu dropped=%llu cleared=%llu first_success_ms=%lld last_status=%d last_raw=%d codec_candidate=%d codec_active=%d",
+    MLT_DIAG("audio_fifo queue pending_packets=%u pending_bytes=%zu limit_packets=%u limit_bytes=%u retry_budget=%u peak_packets=%u peak_bytes=%zu enqueued=%llu dropped=%llu cleared=%llu first_input_ms=%lld first_success_ms=%lld last_status=%d last_raw=%d codec_candidate=%d codec_active=%d",
         queued_packets, queued_bytes,
         AUDIO_PENDING_MAX_PACKETS, (unsigned)AUDIO_PENDING_MAX_BYTES,
         AUDIO_PENDING_RETRY_BUDGET,
@@ -213,7 +218,7 @@ static void audio_diag_report(int force)
         (unsigned long long)snapshot.queue_enqueued,
         (unsigned long long)snapshot.queue_dropped,
         (unsigned long long)snapshot.queue_cleared,
-        first_success_ms,
+        first_input_ms, first_success_ms,
         snapshot.last_status, snapshot.last_raw_status,
         __atomic_load_n(&s_audio_codec_candidate, __ATOMIC_ACQUIRE),
         __atomic_load_n(&s_audio_codec_active, __ATOMIC_ACQUIRE));
