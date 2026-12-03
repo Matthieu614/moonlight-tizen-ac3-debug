@@ -107,6 +107,8 @@ static void audio_diag_reset_session(void)
 {
     pthread_mutex_lock(&s_audio_pending_lock);
     memset(&s_audio_fifo_diag, 0, sizeof(s_audio_fifo_diag));
+    s_audio_fifo_diag.last_status = -1;
+    s_audio_fifo_diag.last_raw_status = -1;
     pthread_mutex_unlock(&s_audio_pending_lock);
 }
 
@@ -156,6 +158,7 @@ static void audio_diag_report(int force)
     uint64_t session_ms;
     unsigned queued_packets;
     size_t queued_bytes;
+    long long first_success_ms;
 
     pthread_mutex_lock(&s_audio_pending_lock);
     if (s_audio_fifo_diag.first_input_ns == 0 ||
@@ -168,11 +171,13 @@ static void audio_diag_report(int force)
     snapshot = s_audio_fifo_diag;
     queued_packets = s_audio_pending_count;
     queued_bytes = s_audio_pending_bytes;
+    first_success_ms = snapshot.first_success_seen
+        ? (long long)snapshot.first_success_ms : -1ll;
     pthread_mutex_unlock(&s_audio_pending_lock);
 
     session_ms = now_ns >= snapshot.first_input_ns
         ? (now_ns - snapshot.first_input_ns) / 1000000ull : 0;
-    MLT_DIAG("audio_fifo session_ms=%llu input_packets=%llu input_bytes=%llu submit_attempts=%llu success=%llu not_prepared=%llu backpressure=%llu other_failures=%llu queued_packets=%u queued_bytes=%zu peak_packets=%u peak_bytes=%zu enqueued=%llu dropped=%llu cleared=%llu first_success_ms=%s%llu last_status=%d last_raw=%d codec_candidate=%d codec_active=%d",
+    MLT_DIAG("audio_fifo session_ms=%llu input_packets=%llu input_bytes=%llu submit_attempts=%llu success=%llu not_prepared=%llu backpressure=%llu other_failures=%llu queued_packets=%u queued_bytes=%zu queue_limit_packets=%u queue_limit_bytes=%u retry_budget=%u peak_packets=%u peak_bytes=%zu enqueued=%llu dropped=%llu cleared=%llu first_success_ms=%lld last_status=%d last_raw=%d codec_candidate=%d codec_active=%d",
         (unsigned long long)session_ms,
         (unsigned long long)snapshot.input_packets,
         (unsigned long long)snapshot.input_bytes,
@@ -182,12 +187,13 @@ static void audio_diag_report(int force)
         (unsigned long long)snapshot.submit_backpressure,
         (unsigned long long)snapshot.submit_other_failures,
         queued_packets, queued_bytes,
+        AUDIO_PENDING_MAX_PACKETS, (unsigned)AUDIO_PENDING_MAX_BYTES,
+        AUDIO_PENDING_RETRY_BUDGET,
         snapshot.max_queue_packets, snapshot.max_queue_bytes,
         (unsigned long long)snapshot.queue_enqueued,
         (unsigned long long)snapshot.queue_dropped,
         (unsigned long long)snapshot.queue_cleared,
-        snapshot.first_success_seen ? "" : "none/",
-        (unsigned long long)snapshot.first_success_ms,
+        first_success_ms,
         snapshot.last_status, snapshot.last_raw_status,
         __atomic_load_n(&s_audio_codec_candidate, __ATOMIC_ACQUIRE),
         __atomic_load_n(&s_audio_codec_active, __ATOMIC_ACQUIRE));
