@@ -2566,8 +2566,8 @@ wmp_esplus_submit_result_t esplus_submit_audio(
 {
     wmp_esplus_submit_result_t result;
 
-    esplus_audio_submit_diagnostic_init(diagnostic);
     if (!packet || packet->type != WMP_ESPLUS_STREAM_AUDIO) {
+        esplus_audio_submit_diagnostic_init(diagnostic);
         result.status = WMP_ESPLUS_SUBMIT_INVALID_PACKET;
         result.raw_status = INT_MIN;
         return esplus_submit_finish(NULL, diagnostic, result, 0);
