@@ -43,6 +43,7 @@
     content.style.top = (minY + Math.random() * (maxY - minY)) + 'px';
   }
   function hide() {
+    var wasVisible = screensaverVisible;
     var e = elements();
     if (logoMoveInterval !== null) { window.clearInterval(logoMoveInterval); logoMoveInterval = null; }
     if (logoMoveTimeout !== null) { window.clearTimeout(logoMoveTimeout); logoMoveTimeout = null; }
@@ -52,6 +53,9 @@
       e.overlay.setAttribute('aria-hidden', 'true');
     }
     screensaverVisible = false;
+    if (wasVisible && typeof global.resumeActiveAmbientBackground === 'function') {
+      global.resumeActiveAmbientBackground();
+    }
   }
 
   function relocateLogo() {
@@ -67,8 +71,11 @@
   }
   function show() {
     var e = elements();
-    if (!e.overlay || !e.content || !eligible()) return;
+    if (screensaverVisible || !e.overlay || !e.content || !eligible()) return;
     screensaverVisible = true;
+    if (typeof global.pauseActiveAmbientBackground === 'function') {
+      global.pauseActiveAmbientBackground();
+    }
     e.overlay.classList.add('is-visible');
     e.overlay.setAttribute('aria-hidden', 'false');
     chooseLogoPosition();
