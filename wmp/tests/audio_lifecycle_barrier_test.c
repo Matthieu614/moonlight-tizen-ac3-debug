@@ -45,7 +45,7 @@ static bool g_tracker_overflow;
 static size_t g_preroll_stub_calls;
 static uint32_t g_last_preroll_bytes;
 static uint32_t g_last_preroll_codec;
-static int g_adapter_submit_status = WMP_ESPLUS_SUBMIT_NOT_PREPARED;
+static int g_adapter_submit_status = 2; /* WMP_ESPLUS_SUBMIT_NOT_PREPARED */
 static uint64_t g_adapter_submitted_pts[8];
 static size_t g_adapter_submitted_count;
 
