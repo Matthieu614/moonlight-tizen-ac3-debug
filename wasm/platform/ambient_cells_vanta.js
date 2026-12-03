@@ -6,6 +6,7 @@
 
   var effect = null;
   var activeContainer = null;
+  var paused = false;
   var CANVAS_OPACITY = '0.35';
   var COLOR_SATURATION_FACTOR = 0.55;
   var MIN_COLOR_SATURATION = 0.28;
@@ -92,7 +93,7 @@
     var saturation = clamp(hsl.s * COLOR_SATURATION_FACTOR,
       MIN_COLOR_SATURATION, MAX_COLOR_SATURATION);
     return {
-      color1: hslToColor(hsl.h, saturation, 0.58),
+      color1: hslToColor(hsl.h, saturation, 0.72),
       color2: hslToColor(hsl.h, saturation, 0.16)
     };
   }
@@ -103,7 +104,26 @@
     }
   }
 
+  function pause() {
+    if (paused) return;
+    paused = true;
+    if (!effect) return;
+    if (effect.req !== undefined && effect.req !== null) {
+      global.cancelAnimationFrame(effect.req);
+      effect.req = 0;
+    }
+  }
+
+  function resume() {
+    if (!paused) return;
+    paused = false;
+    if (!effect || typeof effect.animationLoop !== 'function') return;
+    effect.prevNow = global.performance && global.performance.now ? global.performance.now() : Date.now();
+    if (!effect.req) effect.req = global.requestAnimationFrame(effect.animationLoop);
+  }
+
   function stop() {
+    paused = false;
     var previousEffect = effect;
     var previousContainer = activeContainer;
     var previousRenderer = previousEffect && previousEffect.renderer;
@@ -191,12 +211,14 @@
     }
   }
 
-    return { start: start, stop: stop, updateThemeColors: updateThemeColors };
+    return { start: start, pause: pause, resume: resume, stop: stop, updateThemeColors: updateThemeColors };
   }
 
   var defaultInstance = createInstance();
   global.AmbientCellsVanta = {
     start: defaultInstance.start,
+    pause: defaultInstance.pause,
+    resume: defaultInstance.resume,
     stop: defaultInstance.stop,
     updateThemeColors: defaultInstance.updateThemeColors,
     createInstance: createInstance

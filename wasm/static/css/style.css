@@ -123,6 +123,7 @@ body {
     opacity: 0;
     background: transparent;
 }
+/* The CSS gradient is instantiated only when WebGL 2.0 is unavailable. */
 #background-layer {
     position: absolute;
     top: 0;
@@ -131,6 +132,9 @@ body {
     height: 100%;
     z-index: 0;
     pointer-events: none;
+}
+
+#background-layer.background-css-fallback-active {
     background: linear-gradient(
         to bottom,
         var(--theme-background) 0%,
@@ -139,25 +143,38 @@ body {
     );
 }
 
-/* The Black and orange theme is uniformly black, so this layer has no gradient to render. */
-body[data-color-theme="black-orange"] #background-layer {
+/* The Black and orange theme has no CSS-gradient fallback. */
+body[data-color-theme="black-orange"] #background-layer.background-css-fallback-active {
+    background: none;
+}
+
+/* WebGL hosts are separate from all fallback wrapper classes. */
+#main-content.settings-view-active > .ambient-webgl-host {
+    display: none !important;
+}
+#main-ui-layer.ambient-background-hidden > .ambient-webgl-host {
     display: none !important;
 }
 
-/* Tiled grain overlay; avoids applying an SVG filter to the full background layer. */
-#background-layer::after {
-    content: '';
+/* WebGL canvases are created dynamically only after both contexts succeed. */
+#background-webgl-canvas,
+#background-webgl-gradient-canvas {
     position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
     left: 0;
+    width: 100%;
     pointer-events: none;
-    opacity: 0.08;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-    background-repeat: repeat;
-    background-size: 180px 180px;
 }
+
+#background-webgl-canvas {
+    top: 0;
+    height: 40%;
+}
+
+#background-webgl-gradient-canvas {
+    top: 40%;
+    height: 60%;
+}
+
 /* This root state overrides every descendant's visibility and interaction state. */
 #main-ui-layer.ui-inactive {
     display: none !important;
@@ -2958,19 +2975,8 @@ body[data-color-theme="black-orange"] #background-layer {
     overflow: hidden;
     pointer-events: none;
     z-index: 0;
-    opacity: 0;
-    transition: opacity 700ms ease-in-out;
     -webkit-transform: translate3d(0, 0, 0);
     transform: translate3d(0, 0, 0);
-}
-#main-ui-layer[data-ambient-background="waves"].waves-active .ambient-wave-wrapper {
-    will-change: transform, opacity;
-}
-#main-ui-layer[data-ambient-background="waves"].waves-active .ambient-wave-wrapper.ambient-wave-webgl-active #ambient-wave-svg {
-    visibility: hidden;
-}
-.ambient-wave-wrapper.ambient-wave-webgl-active #ambient-wave-svg path {
-    animation-play-state: paused;
 }
 .ambient-wave-webgl {
     position: absolute;
@@ -2983,9 +2989,6 @@ body[data-color-theme="black-orange"] #background-layer {
 
 #ambient-wave-svg {
     will-change: transform;
-}
-#main-ui-layer[data-ambient-background="waves"].waves-active.ambient-trails-ready .ambient-wave-wrapper {
-    opacity: 0.35;
 }
 #main-content.settings-view-active > .ambient-wave-wrapper {
     display: none !important;
@@ -3005,17 +3008,11 @@ body[data-color-theme="black-orange"] #background-layer {
     overflow: hidden;
     pointer-events: none;
     z-index: 0;
-    opacity: 0;
-    transition: opacity 700ms ease-in-out;
     -webkit-transform: translate3d(0, 0, 0);
     transform: translate3d(0, 0, 0);
 }
 #main-ui-layer[data-ambient-background="bubbles"].bubbles-active .bubbles-background {
-    will-change: transform, opacity;
     display: block;
-}
-#main-ui-layer[data-ambient-background="bubbles"].bubbles-active.ambient-trails-ready .bubbles-background {
-    opacity: 1;
 }
 #main-content.settings-view-active > .bubbles-background {
     display: none !important;
@@ -3037,17 +3034,11 @@ body[data-color-theme="black-orange"] #background-layer {
     overflow: hidden;
     pointer-events: none;
     z-index: 0;
-    opacity: 0;
-    transition: opacity 700ms ease-in-out;
-    -webkit-transform: translate3d(0, 0, 0);
+-webkit-transform: translate3d(0, 0, 0);
     transform: translate3d(0, 0, 0);
 }
 #main-ui-layer[data-ambient-background="symbols"].symbols-active .symbols-background {
-    will-change: transform, opacity;
     display: block;
-}
-#main-ui-layer[data-ambient-background="symbols"].symbols-active.ambient-trails-ready .symbols-background {
-    opacity: 1;
 }
 #main-content.settings-view-active > .symbols-background {
     display: none !important;
@@ -3159,14 +3150,10 @@ body[data-color-theme="black-orange"] #background-layer {
     overflow: hidden;
     pointer-events: none;
     z-index: 0;
-    opacity: 0;
-    transition: opacity 700ms ease-in-out;
+
 }
 #main-ui-layer[data-ambient-background="pipelines"].pipelines-active .pipelines-background {
     display: block;
-}
-#main-ui-layer[data-ambient-background="pipelines"].pipelines-active.ambient-trails-ready .pipelines-background {
-    opacity: 1;
 }
 #main-content.settings-view-active > .pipelines-background,
 #main-ui-layer.ambient-background-hidden .pipelines-background {
@@ -3348,14 +3335,10 @@ body[data-color-theme="black-orange"] #background-layer {
     overflow: hidden;
     pointer-events: none;
     z-index: 0;
-    opacity: 0;
-    transition: opacity 700ms ease-in-out;
+
 }
 #main-ui-layer[data-ambient-background="ground"].ground-active .ground-background {
     display: block;
-}
-#main-ui-layer[data-ambient-background="ground"].ground-active.ambient-trails-ready .ground-background {
-    opacity: 1;
 }
 #main-content.settings-view-active > .ground-background,
 #main-ui-layer.ambient-background-hidden .ground-background {
@@ -3381,14 +3364,10 @@ body[data-color-theme="black-orange"] #background-layer {
     overflow: hidden;
     pointer-events: none;
     z-index: 0;
-    opacity: 0;
-    transition: opacity 700ms ease-in-out;
+
 }
 #main-ui-layer[data-ambient-background="cells"].cells-active .cells-background {
     display: block;
-}
-#main-ui-layer[data-ambient-background="cells"].cells-active.ambient-trails-ready .cells-background {
-    opacity: 1;
 }
 #main-content.settings-view-active > .cells-background,
 #main-ui-layer.ambient-background-hidden .cells-background {

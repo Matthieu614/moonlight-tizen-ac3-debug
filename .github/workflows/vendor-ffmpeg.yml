@@ -1,0 +1,72 @@
+name: Vendor FFmpeg sources
+
+on:
+  push:
+    branches:
+      - fix/audio-lifecycle-barrier
+    paths:
+      - .github/workflows/vendor-ffmpeg.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  vendor-ffmpeg:
+    if: github.ref == 'refs/heads/fix/audio-lifecycle-barrier'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Moonlight
+        uses: actions/checkout@v4
+        with:
+          ref: fix/audio-lifecycle-barrier
+          submodules: false
+          fetch-depth: 1
+
+      - name: Download and vendor the pinned FFmpeg 9.0.2 source tree
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'rc=$?; echo "::error::Import failed at line ${LINENO}: ${BASH_COMMAND} (exit ${rc})"; exit "$rc"' ERR
+          set -x
+
+          upstream_commit="946fcce07b6dcd0331c8cc609192aeff5e1924f8"
+          extract_dir="$RUNNER_TEMP/ffmpeg-9.0.2"
+          mkdir -p "$extract_dir"
+
+          curl --fail --location --retry 3 \
+            "https://github.com/FFmpeg/FFmpeg/archive/${upstream_commit}.tar.gz" \
+            | tar -xz --strip-components=1 -C "$extract_dir"
+
+          test -s "$extract_dir/configure"
+          test -s "$extract_dir/RELEASE"
+          test "$(tr -d '\\r\\n' < "$extract_dir/RELEASE")" = "9.0.2"
+          test -d "$extract_dir/libavcodec"
+          test -d "$extract_dir/libavformat"
+          test -d "$extract_dir/libavutil"
+
+          # Replace the incomplete directory with the complete upstream source tree.
+          find ffmpeg -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+          cp -a "$extract_dir/." ffmpeg/
+
+          test -s ffmpeg/configure
+          test "$(tr -d '\\r\\n' < ffmpeg/RELEASE)" = "9.0.2"
+          test -d ffmpeg/libavcodec
+          test -d ffmpeg/libavformat
+          test -d ffmpeg/libavutil
+          file_count="$(find ffmpeg -type f | wc -l)"
+          echo "Imported FFmpeg source files: $file_count"
+          test "$file_count" -gt 10000
+
+          git add -A ffmpeg
+
+          test "$(git ls-files -s ffmpeg/configure | awk 'NR == 1 {print $1}')" = "100755"
+          if git ls-files -s ffmpeg | grep -q '^160000 '; then
+            echo "::error::FFmpeg is still indexed as a submodule"
+            exit 1
+          fi
+          test "$(git config -f .gitmodules --get submodule.moonlight-common-c/nanors.path)" = "moonlight-common-c/nanors"
+          test "$(git config -f .gitmodules --get submodule.moonlight-common-c/nanors.url)" = "https://github.com/sleepybishop/nanors.git"
+
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Vendor FFmpeg 9.0.2 source tree"
+          git push origin HEAD:refs/heads/fix/audio-lifecycle-barrier

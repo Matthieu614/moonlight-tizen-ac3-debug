@@ -6,6 +6,7 @@
 
   var effect = null;
   var activeContainer = null;
+  var paused = false;
   var ACCENT_BRIGHTNESS_FACTOR = 0.3;
   var ACCENT_SATURATION_FACTOR = 0.65;
   var AMBIENT_LIGHT_INTENSITY = 0.75;
@@ -38,7 +39,26 @@
     return (red << 16) | (green << 8) | blue;
   }
 
+  function pause() {
+    if (paused) return;
+    paused = true;
+    if (!effect) return;
+    if (effect.req !== undefined && effect.req !== null) {
+      global.cancelAnimationFrame(effect.req);
+      effect.req = 0;
+    }
+  }
+
+  function resume() {
+    if (!paused) return;
+    paused = false;
+    if (!effect || typeof effect.animationLoop !== 'function') return;
+    effect.prevNow = global.performance && global.performance.now ? global.performance.now() : Date.now();
+    if (!effect.req) effect.req = global.requestAnimationFrame(effect.animationLoop);
+  }
+
   function stop() {
+    paused = false;
     var previousEffect = effect;
     var previousContainer = activeContainer;
     var previousRenderer = previousEffect && previousEffect.renderer;
@@ -144,12 +164,14 @@
     }
   }
 
-    return { start: start, stop: stop, updateThemeColor: updateThemeColor };
+    return { start: start, pause: pause, resume: resume, stop: stop, updateThemeColor: updateThemeColor };
   }
 
   var defaultInstance = createInstance();
   global.AmbientGroundVanta = {
     start: defaultInstance.start,
+    pause: defaultInstance.pause,
+    resume: defaultInstance.resume,
     stop: defaultInstance.stop,
     updateThemeColor: defaultInstance.updateThemeColor,
     createInstance: createInstance

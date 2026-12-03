@@ -2346,7 +2346,6 @@ function finishInitialHostDiscovery() {
     // This is reached only after background services, saved-host restoration,
     // initial host status checks and the optional subnet scan have completed.
     ambientBackgroundStartupReady = true;
-    $('#main-ui-layer').addClass('ambient-trails-ready');
     updateAmbientBackgroundActivation(true);
     // Reveal the summary strip only at the same final startup stage as the ambient background.
     // Its DOM and icons can load while hidden, avoiding a visible icon-by-icon first paint.
@@ -6922,8 +6921,11 @@ var ambientBackgroundPreferenceLoaded = false;
 // Keep animated backgrounds stopped until background services, saved hosts and
 // their initial status checks (plus optional network discovery) have completed.
 var ambientBackgroundStartupReady = false;
-var ambientWebGL2SupportChecked = false;
-var ambientWebGL2Supported = false;
+var ambientBackgroundScreensaverSuspended = false;
+var ambientBackgroundMainActive = false;
+var ambientWebGL2SupportChecked = true;
+var ambientWebGL2Supported = window._ambientWebGL2Supported === true;
+var ambientWebGL2SupportUiInitialized = false;
 var streamTransitionHiding = false;
 var streamTransitionAfterHiddenCallbacks = [];
 var streamTransitionFirstFrameCallback = null;
@@ -9923,15 +9925,8 @@ function startAmbientBubbleAnimation() {
   }
   if (!ambientBubbleContainer) return;
 
-  // Prefer WebGL 2.0. The legacy DOM particles are created only if the
-  // renderer cannot initialize, so supported devices never pay their DOM cost.
-  if (window.AmbientBubblesWebGL &&
-      window.AmbientBubblesWebGL.start(ambientBubbleContainer, function() {
-        initializeBubbleAnimation();
-        if (ambientBubbleContainer) {
-          ambientBubbleContainer.classList.add('ambient-gamepads-active');
-        }
-      })) {
+  if (ambientWebGL2Supported) {
+    if (window.AmbientBubblesWebGL) window.AmbientBubblesWebGL.start(ambientBubbleContainer);
     return;
   }
 
@@ -10022,20 +10017,8 @@ function startAmbientSymbolsAnimation() {
   }
   if (!ambientSymbolsContainer) return;
 
-  // Prefer WebGL 2.0. The legacy symbol spans are created only when the
-  // renderer cannot initialize or when its context is lost.
-  if (window.AmbientSymbolsWebGL &&
-      window.AmbientSymbolsWebGL.start(ambientSymbolsContainer, function() {
-        initializeAmbientSymbols();
-        if (ambientSymbolsContainer) {
-          ambientSymbolsContainer.classList.add('ambient-symbols-active');
-          ambientSymbolElements.forEach(function(element) {
-            if (!element.classList.contains('ambient-symbol-animating')) {
-              element.classList.add('ambient-symbol-animating');
-            }
-          });
-        }
-      })) {
+  if (ambientWebGL2Supported) {
+    if (window.AmbientSymbolsWebGL) window.AmbientSymbolsWebGL.start(ambientSymbolsContainer);
     return;
   }
 
@@ -10062,7 +10045,9 @@ function activateAmbientWavesBackground(target) {
 
   var waveWrapper = ensureAmbientBackgroundElement('waves');
   if (!waveWrapper) return;
-  if (window.AmbientWavesWebGL) window.AmbientWavesWebGL.start(waveWrapper);
+  if (ambientWebGL2Supported) {
+    if (window.AmbientWavesWebGL) window.AmbientWavesWebGL.start(waveWrapper);
+  }
 }
 
 function deactivateAmbientWavesBackground() {
@@ -10162,10 +10147,26 @@ function ensureAmbientBackgroundElement(preset) {
   if (!definition) return null;
   var existing = document.getElementById(definition.id);
   if (existing) return existing;
-  var template = document.getElementById('ambient-template-' + preset);
   var parent = document.getElementById(definition.parent);
-  if (!template || !template.content || !template.content.firstElementChild || !parent) return null;
-  var element = template.content.firstElementChild.cloneNode(true);
+  if (!parent) return null;
+  var element;
+  if (ambientWebGL2Supported) {
+    // WebGL-capable startup creates only an empty renderer host. Fallback
+    // SVG/HTML subtrees are not emitted into the document at all.
+    element = document.createElement('div');
+    element.id = definition.id;
+    // WebGL gets a dedicated host with no fallback renderer class. This
+    // prevents all SVG/HTML fallback selectors and animations from matching.
+    element.className = 'ambient-webgl-host';
+    element.style.cssText = preset === 'waves'
+      ? 'position:fixed;left:0;right:0;bottom:0;width:100%;height:25vh;min-height:0;overflow:hidden;pointer-events:none;z-index:0;transform:translate3d(0,0,0);'
+      : 'position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:100%;overflow:hidden;pointer-events:none;z-index:0;transform:translate3d(0,0,0);';
+    element.setAttribute('aria-hidden', 'true');
+  } else {
+    var template = document.getElementById('ambient-template-' + preset);
+    if (!template || !template.content || !template.content.firstElementChild) return null;
+    element = template.content.firstElementChild.cloneNode(true);
+  }
   var insertionPoint = definition.parent === 'main-ui-layer'
     ? document.getElementById('background-layer').nextSibling
     : parent.firstChild;
@@ -10180,40 +10181,84 @@ function removeAmbientBackgroundElement(preset) {
   if (element && element.parentNode) element.parentNode.removeChild(element);
 }
 
+function setAmbientBackgroundCssAnimationPaused(preset, paused) {
+  var definition = AMBIENT_BACKGROUND_ELEMENTS[preset];
+  var element = definition && document.getElementById(definition.id);
+  if (!element) return;
+  element.style.animationPlayState = paused ? 'paused' : '';
+  var descendants = element.querySelectorAll('*');
+  for (var i = 0; i < descendants.length; i++) {
+    descendants[i].style.animationPlayState = paused ? 'paused' : '';
+  }
+}
+
 // Each background owns its implementation details. The application interacts
 // only with the common activate/deactivate contract below.
 var AMBIENT_BACKGROUND_LIFECYCLE = {
   waves: {
     activate: activateAmbientWavesBackground,
-    deactivate: deactivateAmbientWavesBackground
+    deactivate: deactivateAmbientWavesBackground,
+    pause: function() {
+      if (ambientWebGL2Supported && window.AmbientWavesWebGL) window.AmbientWavesWebGL.pause();
+      else setAmbientBackgroundCssAnimationPaused('waves', true);
+    },
+    resume: function() {
+      if (ambientWebGL2Supported && window.AmbientWavesWebGL) window.AmbientWavesWebGL.resume();
+      else setAmbientBackgroundCssAnimationPaused('waves', false);
+    }
   },
   bubbles: {
     activate: activateAmbientBubblesBackground,
-    deactivate: deactivateAmbientBubblesBackground
+    deactivate: deactivateAmbientBubblesBackground,
+    pause: function() {
+      if (ambientWebGL2Supported && window.AmbientBubblesWebGL) window.AmbientBubblesWebGL.pause();
+      else setAmbientBackgroundCssAnimationPaused('bubbles', true);
+    },
+    resume: function() {
+      if (ambientWebGL2Supported && window.AmbientBubblesWebGL) window.AmbientBubblesWebGL.resume();
+      else setAmbientBackgroundCssAnimationPaused('bubbles', false);
+    }
   },
   symbols: {
     activate: activateAmbientSymbolsBackground,
-    deactivate: deactivateAmbientSymbolsBackground
+    deactivate: deactivateAmbientSymbolsBackground,
+    pause: function() {
+      if (ambientWebGL2Supported && window.AmbientSymbolsWebGL) window.AmbientSymbolsWebGL.pause();
+      else setAmbientBackgroundCssAnimationPaused('symbols', true);
+    },
+    resume: function() {
+      if (ambientWebGL2Supported && window.AmbientSymbolsWebGL) window.AmbientSymbolsWebGL.resume();
+      else setAmbientBackgroundCssAnimationPaused('symbols', false);
+    }
   },
   pipelines: {
     activate: activateAmbientPipelinesBackground,
-    deactivate: deactivateAmbientPipelinesBackground
+    deactivate: deactivateAmbientPipelinesBackground,
+    pause: function() { if (window.AmbientPipelinesWebGL) window.AmbientPipelinesWebGL.pause(); },
+    resume: function() { if (window.AmbientPipelinesWebGL) window.AmbientPipelinesWebGL.resume(); }
   },
   ground: {
     activate: activateAmbientGroundBackground,
-    deactivate: deactivateAmbientGroundBackground
+    deactivate: deactivateAmbientGroundBackground,
+    pause: function() { if (window.AmbientGroundVanta) window.AmbientGroundVanta.pause(); },
+    resume: function() { if (window.AmbientGroundVanta) window.AmbientGroundVanta.resume(); }
   },
   cells: {
     activate: activateAmbientCellsBackground,
-    deactivate: deactivateAmbientCellsBackground
+    deactivate: deactivateAmbientCellsBackground,
+    pause: function() { if (window.AmbientCellsVanta) window.AmbientCellsVanta.pause(); },
+    resume: function() { if (window.AmbientCellsVanta) window.AmbientCellsVanta.resume(); }
   },
   none: {
     activate: function() {},
-    deactivate: function() {}
+    deactivate: function() {},
+    pause: function() {},
+    resume: function() {}
   }
 };
 
 function deactivateAmbientBackground() {
+  ambientBackgroundMainActive = false;
   Object.keys(AMBIENT_BACKGROUND_LIFECYCLE).forEach(function(name) {
     try {
       AMBIENT_BACKGROUND_LIFECYCLE[name].deactivate();
@@ -10235,6 +10280,33 @@ function activateAmbientBackground(target) {
   }
 }
 
+function pauseActiveAmbientBackground() {
+  if (ambientBackgroundScreensaverSuspended) return;
+  ambientBackgroundScreensaverSuspended = true;
+  if (!ambientBackgroundMainActive) return;
+  var lifecycle = AMBIENT_BACKGROUND_LIFECYCLE[ambientBackgroundPreset] || AMBIENT_BACKGROUND_LIFECYCLE.none;
+  try {
+    lifecycle.pause();
+  } catch (error) {
+    console.warn('[ambient] Could not pause the active background for the screensaver:', error);
+  }
+}
+
+function resumeActiveAmbientBackground() {
+  if (!ambientBackgroundScreensaverSuspended) return;
+  ambientBackgroundScreensaverSuspended = false;
+  if (!ambientBackgroundMainActive) return;
+  var lifecycle = AMBIENT_BACKGROUND_LIFECYCLE[ambientBackgroundPreset] || AMBIENT_BACKGROUND_LIFECYCLE.none;
+  try {
+    lifecycle.resume();
+  } catch (error) {
+    console.warn('[ambient] Could not resume the active background after the screensaver:', error);
+  }
+}
+
+window.pauseActiveAmbientBackground = pauseActiveAmbientBackground;
+window.resumeActiveAmbientBackground = resumeActiveAmbientBackground;
+
 function updateAmbientBackgroundActivation(activate) {
   // Preference restoration and early UI restoration can happen before host
   // recovery. Never start an ambient renderer until startup explicitly releases it.
@@ -10242,6 +10314,7 @@ function updateAmbientBackgroundActivation(activate) {
   var mainUi = document.getElementById('main-ui-layer');
   if (!mainUi) {
     if (!activate) deactivateAmbientBackground();
+    ambientBackgroundMainActive = false;
     return;
   }
 
@@ -10258,8 +10331,12 @@ function updateAmbientBackgroundActivation(activate) {
     mainUi.classList.add(activeClass);
   }
 
-  if (activate) activateAmbientBackground();
-  else deactivateAmbientBackground();
+  if (activate) {
+    var activated = activateAmbientBackground();
+    ambientBackgroundMainActive = activated && ambientBackgroundPreset !== 'none';
+  } else {
+    deactivateAmbientBackground();
+  }
 }
 
 function applyAmbientBackgroundPreset(preset, persist) {
@@ -10315,11 +10392,10 @@ function applyAmbientBackgroundPreset(preset, persist) {
 }
 
 function initializeAmbientBackgroundSupport() {
-  if (ambientWebGL2SupportChecked) return;
-  ambientWebGL2Supported = probeWebGLContext('webgl2');
-  ambientWebGL2SupportChecked = true;
-  // Filter only presets without a non-WebGL fallback. Waves retains its SVG
-  // fallback; Bubbles and Symbols retain their HTML/CSS animation paths.
+  if (ambientWebGL2SupportUiInitialized) return;
+  ambientWebGL2SupportUiInitialized = true;
+  // Apply the menu restrictions using the immutable capability decision
+  // already made before the document body was parsed.
   AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS.forEach(function(preset) {
     var option = document.querySelector(
       '.ambientBackgroundMenu .mdl-menu__item[data-value="' + preset + '"]'
@@ -11749,27 +11825,6 @@ function snackbarLogMemoryLimitExceeded(message) {
       });
     });
   });
-}
-
-function probeWebGLContext(contextName) {
-  var probeCanvas = document.createElement('canvas');
-  var probeContext = null;
-  try {
-    probeContext = probeCanvas.getContext(contextName);
-    return !!(probeContext && probeContext.getError() === probeContext.NO_ERROR);
-  } catch (error) {
-    return false;
-  } finally {
-    if (probeContext) {
-      try {
-        var loseContext = probeContext.getExtension('WEBGL_lose_context');
-        if (loseContext) loseContext.loseContext();
-      } catch (error) {}
-    }
-    probeCanvas.width = 0;
-    probeCanvas.height = 0;
-    probeCanvas = null;
-  }
 }
 
 function getWebGLCapabilitySummary() {

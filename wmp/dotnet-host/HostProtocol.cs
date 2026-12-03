@@ -1307,12 +1307,18 @@ namespace MoonlightWmpHost
             {
                 if (!_statsEnabled) return false;
                 Event(appId, remotePort, "StatMsg: " + detail, null);
-                if (_statsSnapshotPending)
-                {
-                    Event(appId, remotePort, "StatsSnapshotMsg: 1", null);
-                    _statsSnapshotPending = false;
-                }
                 return true;
+            }
+        }
+
+        private static void SendStatsSnapshotCompleteIfEnabled(string appId, string remotePort,
+                                                                    bool hasStatisticsValues)
+        {
+            lock (Gate)
+            {
+                if (!_statsEnabled || !_statsSnapshotPending) return;
+                Event(appId, remotePort, "StatsSnapshotMsg: " + (hasStatisticsValues ? "1" : "0"), null);
+                _statsSnapshotPending = false;
             }
         }
 
@@ -1375,72 +1381,84 @@ namespace MoonlightWmpHost
                                           uint opusSoftwareDecodeAverageUs)
         {
             var text = new System.Text.StringBuilder(512);
-            uint displayedFps = stream.VideoFpsTotal != 0 ? stream.VideoFpsTotal : (uint)request.Fps;
-            text.Append("Video FPS: ").Append(displayedFps.ToString("0.00", CultureInfo.InvariantCulture))
-                .Append("\n");
 
-            if (request.AudioEnabled != 0 && stream.AudioCodec != 0)
+            // Match EMSS: do not publish the main statistics block until video
+            // frames have actually started arriving.
+            if (stream.VideoFpsReceived > 0)
             {
-                uint displayedAudioBitrate = stream.AudioCodec == 5
-                    ? stream.AudioOutputBitrateKbps : stream.AudioBitrateKbps;
-                text.Append("Audio bitrate: ").Append(displayedAudioBitrate != 0
-                    ? displayedAudioBitrate.ToString(CultureInfo.InvariantCulture) : "-")
-                    .Append(" kbps\n");
-                if (stream.AudioCodec == 5)
-                    text.Append("Audio input bitrate: ").Append(stream.AudioBitrateKbps != 0
-                        ? stream.AudioBitrateKbps.ToString(CultureInfo.InvariantCulture) : "-")
+                uint displayedFps = stream.VideoFpsTotal != 0
+                    ? stream.VideoFpsTotal : (uint)request.Fps;
+                text.Append("Video FPS: ").Append(displayedFps.ToString("0.00", CultureInfo.InvariantCulture))
+                    .Append("\n");
+
+                if (request.AudioEnabled != 0 && stream.AudioCodec != 0)
+                {
+                    uint displayedAudioBitrate = stream.AudioCodec == 5
+                        ? stream.AudioOutputBitrateKbps : stream.AudioBitrateKbps;
+                    text.Append("Audio bitrate: ").Append(displayedAudioBitrate != 0
+                        ? displayedAudioBitrate.ToString(CultureInfo.InvariantCulture) : "-")
                         .Append(" kbps\n");
+                    if (stream.AudioCodec == 5)
+                        text.Append("Audio input bitrate: ").Append(stream.AudioBitrateKbps != 0
+                            ? stream.AudioBitrateKbps.ToString(CultureInfo.InvariantCulture) : "-")
+                            .Append(" kbps\n");
+                }
+
+                if (stream.AudioCodec == 5)
+                    text.Append("Audio transcode: ")
+                        .Append((stream.AudioTranscodeLatencyUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
+                        .Append(" ms avg\n");
+                else if (stream.AudioCodec == 4)
+                    text.Append("Audio delay: ")
+                        .Append((opusSoftwareDecodeAverageUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
+                        .Append(" ms\n");
+
+                if (request.AudioEnabled == 0)
+                    text.Append("Audio FEC: -\n");
+                else
+                    text.Append("Audio FEC: ")
+                        .Append(stream.AudioFecRecovered.ToString(CultureInfo.InvariantCulture)).Append(" recovered · ")
+                        .Append(stream.AudioFecFailed.ToString(CultureInfo.InvariantCulture)).Append(" failed · ")
+                        .Append(stream.AudioFecOutOfOrder.ToString(CultureInfo.InvariantCulture)).Append(" out-of-order\n");
+
+                text.Append("Frame rates: ")
+                    .Append(stream.VideoFpsReceived.ToString("0.00", CultureInfo.InvariantCulture)).Append(" Recv | ")
+                    .Append(stream.VideoFpsDecoded.ToString("0.00", CultureInfo.InvariantCulture)).Append(" Dec | ")
+                    .Append(stream.VideoFpsRendered.ToString("0.00", CultureInfo.InvariantCulture)).Append(" Accepted\n");
+
+                if (stream.VideoBitrateKbps != 0)
+                    text.Append("Incoming bitrate from network: ")
+                        .Append((stream.VideoBitrateKbps / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
+                        .Append(" Mbps\n");
+                else
+                    text.Append("Incoming bitrate from network: -\n");
             }
 
-            if (stream.AudioCodec == 5)
-                text.Append("Audio transcode: ")
-                    .Append((stream.AudioTranscodeLatencyUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
-                    .Append(" ms avg\n");
-            else if (stream.AudioCodec == 4)
-                text.Append("Audio delay: ")
-                    .Append((opusSoftwareDecodeAverageUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
-                    .Append(" ms\n");
+            // EMSS starts its renderer/latency block only after the first frame
+            // has been rendered. VideoFpsRendered is WMP's corresponding rate.
+            if (stream.VideoFpsRendered > 0)
+            {
+                text.Append("Frames missing from stream: ")
+                    .Append((stream.NetworkDroppedPercentX100 / 100.0).ToString("0.00", CultureInfo.InvariantCulture))
+                    .Append("%\n");
 
-            if (request.AudioEnabled == 0)
-                text.Append("Audio FEC: -\n");
-            else
-                text.Append("Audio FEC: ")
-                    .Append(stream.AudioFecRecovered.ToString(CultureInfo.InvariantCulture)).Append(" recovered · ")
-                    .Append(stream.AudioFecFailed.ToString(CultureInfo.InvariantCulture)).Append(" failed · ")
-                    .Append(stream.AudioFecOutOfOrder.ToString(CultureInfo.InvariantCulture)).Append(" out-of-order\n");
+                text.Append("Average network latency: ");
+                if (stream.NetworkRttMs != 0)
+                    text.Append(stream.NetworkRttMs.ToString(CultureInfo.InvariantCulture)).Append(" ms (variance: ")
+                        .Append(stream.NetworkVarianceMs.ToString(CultureInfo.InvariantCulture)).Append(" ms)\n");
+                else
+                    text.Append("N/A\n");
 
-            text.Append("Frame rates: ")
-                .Append(stream.VideoFpsReceived.ToString("0.00", CultureInfo.InvariantCulture)).Append(" Recv | ")
-                .Append(stream.VideoFpsDecoded.ToString("0.00", CultureInfo.InvariantCulture)).Append(" Dec | ")
-                .Append(stream.VideoFpsRendered.ToString("0.00", CultureInfo.InvariantCulture)).Append(" Accepted\n");
+                text.Append("Average processing time: ")
+                    .Append(stream.AverageDecodeUs != 0
+                        ? (stream.AverageDecodeUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + " ms"
+                        : "-").Append("\n");
+                text.Append("Average renderer submit time: ")
+                    .Append(stream.AverageRenderUs != 0
+                        ? (stream.AverageRenderUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + " ms"
+                        : "-").Append("\n");
+            }
 
-            if (stream.VideoBitrateKbps != 0)
-                text.Append("Incoming bitrate from network: ")
-                    .Append((stream.VideoBitrateKbps / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
-                    .Append(" Mbps\n");
-            else
-                text.Append("Incoming bitrate from network: -\n");
-
-            text.Append("Frames missing from stream: ")
-                .Append(stream.VideoFpsReceived != 0
-                    ? (stream.NetworkDroppedPercentX100 / 100.0).ToString("0.00", CultureInfo.InvariantCulture) + "%"
-                    : "-").Append("\n");
-
-            text.Append("Average network latency: ");
-            if (stream.NetworkRttMs != 0)
-                text.Append(stream.NetworkRttMs.ToString(CultureInfo.InvariantCulture)).Append(" ms (variance: ")
-                    .Append(stream.NetworkVarianceMs.ToString(CultureInfo.InvariantCulture)).Append(" ms)\n");
-            else
-                text.Append("N/A\n");
-
-            text.Append("Average processing time: ")
-                .Append(stream.AverageDecodeUs != 0
-                    ? (stream.AverageDecodeUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + " ms"
-                    : "-").Append("\n");
-            text.Append("Average renderer submit time: ")
-                .Append(stream.AverageRenderUs != 0
-                    ? (stream.AverageRenderUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + " ms"
-                    : "-").Append("\n");
             return text.ToString();
         }
 
@@ -1805,6 +1823,17 @@ namespace MoonlightWmpHost
                     lock (Gate) collectStats = _statsEnabled;
                     if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
 
+                    if (streamInfo.HostLatencyMaxTenthsMs != 0)
+                    {
+                        string hostLatency = "HostLatencyMsg: " +
+                            (streamInfo.HostLatencyMinTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "," +
+                            (streamInfo.HostLatencyMaxTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "," +
+                            (streamInfo.HostLatencyAvgTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
+                        SendStatsEventIfEnabled(appId, remotePort, hostLatency, null);
+                    }
+                    lock (Gate) collectStats = _statsEnabled;
+                    if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
+
                     string graphMessage = "GraphMsg: " +
                         streamInfo.NetworkRttMs.ToString(CultureInfo.InvariantCulture) + "," +
                         streamInfo.NetworkVarianceMs.ToString(CultureInfo.InvariantCulture) + "," +
@@ -1817,17 +1846,22 @@ namespace MoonlightWmpHost
                         captureTiming.MaxLatencyUs.ToString(CultureInfo.InvariantCulture) + "," +
                         captureTiming.AverageLatencyUs.ToString(CultureInfo.InvariantCulture);
                     SendStatsEventIfEnabled(appId, remotePort, graphMessage, null);
-                    lock (Gate) collectStats = _statsEnabled;
-                    if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
 
-                    if (streamInfo.HostLatencyMaxTenthsMs != 0)
-                    {
-                        string hostLatency = "HostLatencyMsg: " +
-                            (streamInfo.HostLatencyMinTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "," +
-                            (streamInfo.HostLatencyMaxTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "," +
-                            (streamInfo.HostLatencyAvgTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
-                        SendStatsEventIfEnabled(appId, remotePort, hostLatency, null);
-                    }
+                    // Match EMSS: the first snapshot is reveal-ready only when it contains
+                    // at least one measured statistics value, not merely because it was sent.
+                    bool hasStatisticsValues =
+                        streamInfo.VideoFpsReceived > 0 ||
+                        streamInfo.VideoFpsDecoded > 0 ||
+                        streamInfo.VideoFpsRendered > 0 ||
+                        streamInfo.VideoFpsTotal > 0 ||
+                        streamInfo.VideoDroppedFramesInterval > 0 ||
+                        streamInfo.NetworkRttMs > 0 ||
+                        streamInfo.HostLatencyMaxTenthsMs > 0 ||
+                        captureTiming.SampleCount > 0 ||
+                        streamInfo.AudioFecRecovered > 0 ||
+                        streamInfo.AudioFecFailed > 0 ||
+                        streamInfo.AudioFecOutOfOrder > 0;
+                    SendStatsSnapshotCompleteIfEnabled(appId, remotePort, hasStatisticsValues);
                     }
                 }
                 catch (Exception ex)

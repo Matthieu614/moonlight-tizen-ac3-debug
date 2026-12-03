@@ -1274,8 +1274,15 @@ function handlePerformanceStatsSnapshotComplete(message, forceReveal) {
     drawHostProcessingLatencyGraph(elements, width);
     drawCaptureTimingLatencyGraph(elements, width);
 
-    performanceStatsInitialSnapshotReady = true;
-    revealPerformanceStatsOverlayWhenReady();
+    // Allow the initial text and graph updates to reach a paint before revealing.
+    window.requestAnimationFrame(function() {
+      window.requestAnimationFrame(function() {
+        if (!performanceStatsPendingFirstReveal || performanceStatsStreamTerminated ||
+            performanceStatsFirstRevealCompleted) return;
+        performanceStatsInitialSnapshotReady = true;
+        revealPerformanceStatsOverlayWhenReady();
+      });
+    });
   } catch (error) {
     console.warn('[messages.js] Unable to render initial performance statistics snapshot:', error);
   }

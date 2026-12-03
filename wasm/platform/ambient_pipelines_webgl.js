@@ -24,6 +24,7 @@
   var trailSamplerLocation = null;
   var decayLocation = null;
   var frame = 0;
+  var paused = false;
   var tick = 0;
   var lastRenderTimestamp = 0;
   var active = false;
@@ -227,7 +228,7 @@
   }
 
   function render(timestamp) {
-    if (!active || !gl || lost) return;
+    if (!active || paused || !gl || lost) return;
     var now = typeof timestamp === 'number' ? timestamp : performance.now();
     var elapsed = lastRenderTimestamp > 0 ? Math.max(0, now - lastRenderTimestamp) : (1000 / 60);
     lastRenderTimestamp = now;
@@ -299,6 +300,7 @@
 
   function release(lose) {
     active = false;
+    paused = false;
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
     lastRenderTimestamp = 0;
@@ -375,7 +377,7 @@
       themeObserver = new MutationObserver(readTheme);
       themeObserver.observe(document.body, { attributes: true, attributeFilter: ['data-color-theme'] });
       active = true;
-      frame = requestAnimationFrame(render);
+      if (!paused) frame = requestAnimationFrame(render);
       return true;
     } catch (error) {
       console.error('[Pipelines] Renderer initialization failed:', error);
@@ -384,14 +386,30 @@
     }
   }
 
+  function pause() {
+    if (paused) return;
+    paused = true;
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+  }
+
+  function resume() {
+    if (!paused) return;
+    paused = false;
+    lastRenderTimestamp = 0;
+    if (active && gl && !lost && !frame) frame = requestAnimationFrame(render);
+  }
+
   function stop() { release(true); }
 
-    return { start: start, stop: stop, isActive: function() { return active && !!gl && !lost; } };
+    return { start: start, pause: pause, resume: resume, stop: stop, isActive: function() { return active && !!gl && !lost; } };
   }
 
   var defaultInstance = createInstance();
   global.AmbientPipelinesWebGL = {
     start: defaultInstance.start,
+    pause: defaultInstance.pause,
+    resume: defaultInstance.resume,
     stop: defaultInstance.stop,
     isActive: defaultInstance.isActive,
     createInstance: createInstance

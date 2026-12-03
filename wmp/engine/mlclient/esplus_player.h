@@ -17,6 +17,9 @@ int esplus_prepare(void);
 void esplus_video_preroll_ready(void);
 int esplus_video_feed_enabled(void);
 void esplus_audio_preroll_record(uint32_t bytes, uint32_t codec);
+unsigned esplus_player_generation(void);
+int AudEsplus_BeginAudioRebuild(void);
+void AudEsplus_EndAudioRebuild(unsigned generation);
 
 #ifdef WMP_ESPLUS_PACING_HARNESS
 #define ESPLUS_TEST_WATCHDOG_PREROLL 1
