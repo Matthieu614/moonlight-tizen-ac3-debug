@@ -3,32 +3,15 @@ name: WMP frame-pacer harness infrastructure
 on:
   push:
     paths:
-      - "wmp/tests/wmp_frame_pacer_test_support.c"
-      - "wmp/tests/wmp_frame_pacer_test_support.h"
-      - "wmp/tests/wmp_video_transport_test.c"
-      - "wmp/tests/wmp_video_transport_mocks.c"
-      - "wmp/tests/wmp_video_transport_test.sh"
-      - "wmp/engine/mlclient/video_esplus.c"
-      - "wmp/engine/mlclient/esplus_stats.h"
-      - "wmp/tests/wmp_frame_pacer_test.c"
-      - "wmp/tests/wmp_frame_pacer_test.sh"
-      - "wmp/engine/mlclient/esplus_player.c"
-      - "wmp/engine/mlclient/esplus_player.h"
-      - "wmp/engine/mlclient/frame_pacer.h"
+      - "wmp/engine/mlclient/**"
+      - "wmp/tests/**"
+      - "moonlight-common-c/src/VideoPtsOrigin.h"
       - ".github/workflows/wmp-frame-pacer-harness-infra.yml"
   pull_request:
     paths:
-      - "wmp/tests/wmp_frame_pacer_test_support.c"
-      - "wmp/tests/wmp_frame_pacer_test_support.h"
-      - "wmp/tests/wmp_video_transport_test.c"
-      - "wmp/tests/wmp_video_transport_mocks.c"
-      - "wmp/tests/wmp_video_transport_test.sh"
-      - "wmp/engine/mlclient/video_esplus.c"
-      - "wmp/engine/mlclient/esplus_stats.h"
-      - "wmp/tests/wmp_frame_pacer_test.c"
-      - "wmp/engine/mlclient/esplus_player.c"
-      - "wmp/engine/mlclient/esplus_player.h"
-      - "wmp/engine/mlclient/frame_pacer.h"
+      - "wmp/engine/mlclient/**"
+      - "wmp/tests/**"
+      - "moonlight-common-c/src/VideoPtsOrigin.h"
       - ".github/workflows/wmp-frame-pacer-harness-infra.yml"
 
 permissions:
