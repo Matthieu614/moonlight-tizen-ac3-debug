@@ -123,10 +123,8 @@ body {
     opacity: 0;
     background: transparent;
 }
-/* A 2x2 WebGL surface is stretched by the compositor; no full-screen gradient
-   or SVG turbulence filter is rasterized by the page renderer. */
+/* CSS fallback remains intact for devices without WebGL 2.0. */
 #background-layer {
-    display: block;
     position: absolute;
     top: 0;
     left: 0;
@@ -134,7 +132,42 @@ body {
     height: 100%;
     z-index: 0;
     pointer-events: none;
-    background-color: var(--theme-background);
+    background: linear-gradient(
+        to bottom,
+        var(--theme-background) 0%,
+        var(--theme-background) 40%,
+        var(--theme-background-dark) 100%
+    );
+}
+
+/* The Black and orange theme is uniformly black, so this layer has no gradient to render. */
+body[data-color-theme="black-orange"] #background-layer {
+    display: none !important;
+}
+
+/* Tiled grain overlay; retained as the fallback when WebGL 2.0 is unavailable. */
+#background-layer::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    pointer-events: none;
+    opacity: 0.08;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-repeat: repeat;
+    background-size: 180px 180px;
+}
+
+/* The WebGL canvas replaces the CSS fallback only when WebGL 2.0 is available. */
+#background-webgl-canvas {
+    display: none;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
 }
 /* This root state overrides every descendant's visibility and interaction state. */
 #main-ui-layer.ui-inactive {
