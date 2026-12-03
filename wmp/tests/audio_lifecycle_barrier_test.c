@@ -226,7 +226,7 @@ void esplus_audio_preroll_record(uint32_t bytes, uint32_t codec)
     pthread_mutex_unlock(&g_gate_lock);
 }
 
-int esplus_opus_fallback_ready(void) { return 1; }
+int esplus_opus_fallback_ready(void) { return 0; }
 void LiReportVideoRendererError(void) {}
 
 #include "../engine/mlclient/audio_opus.c"
@@ -426,7 +426,7 @@ static bool reset_lifecycle(void)
     s_audio_accepting = 1; s_audio_rebuilding = 0; s_audio_closing = 0;
     s_audio_active_producers = 0; s_audio_rebuild_target_generation = 0;
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
-    s_opus_fallback_failed = 1; /* Stop after preroll; do not enter ESPlus. */
+    s_opus_fallback_failed = 0;
     return true;
 }
 static bool test_begin_waits_for_producer(void)
