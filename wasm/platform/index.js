@@ -10153,14 +10153,12 @@ function ensureAmbientBackgroundElement(preset) {
     // SVG/HTML subtrees are not emitted into the document at all.
     element = document.createElement('div');
     element.id = definition.id;
-    element.className = {
-      waves: 'ambient-wave-wrapper',
-      bubbles: 'bubbles-background',
-      symbols: 'symbols-background',
-      pipelines: 'pipelines-background',
-      ground: 'ground-background',
-      cells: 'cells-background'
-    }[preset];
+    // WebGL gets a dedicated host with no fallback renderer class. This
+    // prevents all SVG/HTML fallback selectors and animations from matching.
+    element.className = 'ambient-webgl-host';
+    element.style.cssText = preset === 'waves'
+      ? 'position:fixed;left:0;right:0;bottom:0;width:100%;height:25vh;min-height:0;overflow:hidden;pointer-events:none;z-index:0;transform:translate3d(0,0,0);'
+      : 'position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:100%;overflow:hidden;pointer-events:none;z-index:0;transform:translate3d(0,0,0);';
     element.setAttribute('aria-hidden', 'true');
   } else {
     var template = document.getElementById('ambient-template-' + preset);
