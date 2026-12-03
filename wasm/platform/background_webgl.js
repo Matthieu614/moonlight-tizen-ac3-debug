@@ -4,16 +4,8 @@
   var backgroundLayer = document.getElementById('background-layer');
   if (!backgroundLayer) return;
 
-  function activateCssFallback() {
-    backgroundLayer.classList.add('background-css-fallback-active');
-  }
-
-  // Rendering mode was fixed by the initial document-head capability probe.
-  // Never switch to fallback during this application run.
-  if (global._ambientWebGL2Supported !== true) {
-    activateCssFallback();
-    return;
-  }
+  // The application background has no CSS fallback: it is rendered only by WebGL 2.0.
+  if (global._ambientWebGL2Supported !== true) return;
 
   var upperCanvas = document.createElement('canvas');
   upperCanvas.id = 'background-webgl-canvas';
