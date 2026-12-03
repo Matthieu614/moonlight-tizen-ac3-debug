@@ -160,14 +160,25 @@ body[data-color-theme="black-orange"] #background-layer {
     background-size: 180px 180px;
 }
 
-/* The WebGL canvas replaces the CSS fallback only when WebGL 2.0 is available. */
-#background-webgl-canvas {
+/* Two 2x2 WebGL surfaces, scaled by the compositor, preserve the
+   original 40% solid section and 60% linear gradient. */
+#background-webgl-canvas,
+#background-webgl-gradient-canvas {
     display: none;
     position: absolute;
-    inset: 0;
+    left: 0;
     width: 100%;
-    height: 100%;
     pointer-events: none;
+}
+
+#background-webgl-canvas {
+    top: 0;
+    height: 40%;
+}
+
+#background-webgl-gradient-canvas {
+    top: 40%;
+    height: 60%;
 }
 
 /* The SVG grain belongs only to the CSS fallback, never over the WebGL surface. */
