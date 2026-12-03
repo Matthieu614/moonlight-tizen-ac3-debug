@@ -16,6 +16,8 @@
   var vertexData = new Float32Array(PARTICLE_COUNT * 6 * 6);
   var active = false;
   var pendingStart = false;
+  var paused = false;
+  var pausedAt = 0;
   var startRequestId = 0;
   var contextLost = false;
   var fallbackCallback = null;
@@ -196,7 +198,7 @@
   }
 
   function draw(now) {
-    if (!active || !gl || contextLost) return;
+    if (paused || !active || !gl || contextLost) { frameHandle = 0; return; }
     resize();
     readAccent();
     var width = lastWidth;
@@ -248,6 +250,25 @@
     gl.vertexAttribPointer(blurLocation, 1, gl.FLOAT, false, 24, 20);
     gl.drawArrays(gl.TRIANGLES, 0, count * 6);
     frameHandle = requestAnimationFrame(draw);
+  }
+
+  function pause() {
+    if (paused) return;
+    paused = true;
+    pausedAt = performance.now();
+    if (frameHandle) cancelAnimationFrame(frameHandle);
+    frameHandle = 0;
+  }
+
+  function resume() {
+    if (!paused) return;
+    var now = performance.now();
+    startTime += Math.max(0, now - pausedAt);
+    pausedAt = 0;
+    paused = false;
+    if (active && gl && !contextLost && !frameHandle && !document.hidden) {
+      frameHandle = requestAnimationFrame(draw);
+    }
   }
 
   function release(loseContext) {
@@ -336,7 +357,7 @@
       resize();
       startTime = performance.now();
       active = true;
-      frameHandle = requestAnimationFrame(draw);
+      if (!paused) frameHandle = requestAnimationFrame(draw);
       return true;
     } catch (error) {
       release(true);
@@ -399,6 +420,8 @@
     return {
       start: start,
       stop: stop,
+      pause: pause,
+      resume: resume,
       isActive: function() { return active && !!gl && !contextLost; }
     };
   }
