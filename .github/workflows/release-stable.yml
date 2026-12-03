@@ -528,7 +528,7 @@ jobs:
           test -s release-inputs/release-notes.md
 
       - name: Upload WGT packages and release notes
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-inputs
           path: release-inputs/*
@@ -922,7 +922,7 @@ jobs:
 
       - name: Upload macOS disk image
         if: startsWith(matrix.rid, 'osx-')
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: MoonlightTizenInstaller-${{ matrix.rid }}
           path: artifacts/dist/MoonlightTizenInstaller-${{ matrix.rid }}.dmg
@@ -931,7 +931,7 @@ jobs:
 
       - name: Upload platform distribution
         if: ${{ !startsWith(matrix.rid, 'osx-') }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: MoonlightTizenInstaller-${{ matrix.rid }}
           path: artifacts/dist/*
