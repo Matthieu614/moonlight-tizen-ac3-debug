@@ -40,7 +40,6 @@
   }
 
   function pause() {
-    if (paused) return;
     paused = true;
     if (effect) {
       if (effect.req) global.cancelAnimationFrame(effect.req);
