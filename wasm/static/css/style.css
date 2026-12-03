@@ -181,7 +181,12 @@ body[data-color-theme="black-orange"] #background-layer {
     height: 60%;
 }
 
-/* The SVG grain belongs only to the CSS fallback, never over the WebGL surface. */
+/* When WebGL is active, it is the sole background renderer.
+   Keep both the CSS gradient and SVG grain exclusively as fallback. */
+#background-layer.background-webgl-active {
+    background: none;
+}
+
 #background-layer.background-webgl-active::after {
     display: none;
 }
