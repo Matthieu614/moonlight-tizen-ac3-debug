@@ -688,24 +688,23 @@ function schedulePerformanceStatsFirstRevealTimeout() {
     if (!performanceStatsPendingFirstReveal || performanceStatsFirstRevealCompleted ||
         performanceStatsStreamTerminated) return;
 
-    // The three-second deadline tolerates a missing completion marker and
-    // optional session metadata, but it must never manufacture an initial
-    // snapshot or reveal the panel without an actual StatMsg payload.
+    // Missing snapshot markers, negotiated status messages, HQ confirmation,
+    // or platform network information must not suppress the diagnostics panel.
+    performanceStatsFirstRevealForced = true;
     performanceStatsSnapshotComplete = true;
     if (window._activeStreamingEngine === 'EMSS') {
       performanceStatsGameModeStatusReady = true;
     }
     performanceStatsSlowOpusStatusReady = true;
     performanceStatsNetworkStatusReady = true;
+    if (!performanceStatsPendingSnapshot) performanceStatsPendingSnapshot = {};
+    handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1', true);
 
-    // Remember that the deadline elapsed even if StatMsg has not arrived yet.
-    // A later payload can then complete the first reveal without optional metadata.
-    performanceStatsFirstRevealForced = true;
-    var initialSnapshotHasValues = performanceStatsPendingSnapshot &&
-      typeof performanceStatsPendingSnapshot.statsText === 'string' &&
-      performanceStatsPendingSnapshot.statsText.length > 0;
-    if (initialSnapshotHasValues) {
-      handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1', true);
+    // Last-resort fallback may bypass missing data, but it must go through
+    // the same transition-layer guard as the normal reveal path.
+    if (!performanceStatsFirstRevealCompleted) {
+      performanceStatsInitialSnapshotReady = true;
+      revealPerformanceStatsOverlayWhenReady();
     }
   }, 3000);
 }
@@ -1221,10 +1220,6 @@ function handlePerformanceStatsGraphMessage(message) {
 function handlePerformanceStatsSnapshotComplete(message, forceReveal) {
   if (performanceStatsStreamTerminated) return;
 
-  // Once the three-second deadline has elapsed, a real StatMsg payload may
-  // complete the reveal even if the optional session-info/marker message is late.
-  forceReveal = forceReveal || performanceStatsFirstRevealForced;
-
   var hasValues = message.replace('StatsSnapshotMsg: ', '').trim() === '1';
   if (!hasValues && !forceReveal) return;
 
@@ -1235,11 +1230,11 @@ function handlePerformanceStatsSnapshotComplete(message, forceReveal) {
       !performanceStatsFirstRevealRequestReady) return;
 
   var snapshot = performanceStatsPendingSnapshot;
-  // A real initial statistics payload is mandatory in every path. The timeout
-  // may stand in for a missing marker/session metadata, never for StatMsg data.
+  if (!snapshot && forceReveal) snapshot = {};
+  // The first real snapshot is the StatMsg payload plus its completion marker.
   // Graph samples are useful but are not a prerequisite for showing the panel.
-  if (!snapshot || typeof snapshot.statsText !== 'string' || !snapshot.statsText ||
-      (!forceReveal && performanceStatsSessionInfoText === null)) return;
+  if (!snapshot || (!forceReveal &&
+      (!snapshot.statsText || performanceStatsSessionInfoText === null))) return;
 
   // Freeze the current Slow Opus value on the first presentation attempt.
   // Some hosts never send this optional status; its current value is definitive
@@ -1279,8 +1274,15 @@ function handlePerformanceStatsSnapshotComplete(message, forceReveal) {
     drawHostProcessingLatencyGraph(elements, width);
     drawCaptureTimingLatencyGraph(elements, width);
 
-    performanceStatsInitialSnapshotReady = true;
-    revealPerformanceStatsOverlayWhenReady();
+    // Allow the initial text and graph updates to reach a paint before revealing.
+    window.requestAnimationFrame(function() {
+      window.requestAnimationFrame(function() {
+        if (!performanceStatsPendingFirstReveal || performanceStatsStreamTerminated ||
+            performanceStatsFirstRevealCompleted) return;
+        performanceStatsInitialSnapshotReady = true;
+        revealPerformanceStatsOverlayWhenReady();
+      });
+    });
   } catch (error) {
     console.warn('[messages.js] Unable to render initial performance statistics snapshot:', error);
   }
