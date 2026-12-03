@@ -11,6 +11,7 @@
   var FLOATS_PER_WAVE = VERTEX_COUNT * 2;
   var canvas = null, gl = null, program = null, vertexBuffer = null, vertexData = null;
   var animationFrame = 0, startedAt = 0, wrapper = null, lost = false;
+  var paused = false, pausedAt = 0;
   var positionLocation = -1, colorLocation = null, waveColor = null;
   var renderOpacity = 1;
   var VERTEX_SHADER = '#version 300 es\nin vec2 a_position; void main(void) { gl_Position = vec4(a_position, 0.0, 1.0); }';
@@ -100,7 +101,7 @@
     return cursor - offset;
   }
   function render(timestamp) {
-    if (!gl || lost || !canvas || !wrapper || document.hidden) return;
+    if (paused || !gl || lost || !canvas || !wrapper || document.hidden) { animationFrame = 0; return; }
     var width = Math.max(1, wrapper.clientWidth), height = Math.max(1, wrapper.clientHeight);
     var ratio = Math.min(2, Math.max(1, global.devicePixelRatio || 1));
     var pixelWidth = Math.max(1, Math.round(width * ratio)), pixelHeight = Math.max(1, Math.round(height * ratio));
@@ -121,6 +122,23 @@
       gl.drawArrays(gl.TRIANGLE_STRIP, wave * VERTEX_COUNT, VERTEX_COUNT);
     }
     animationFrame = global.requestAnimationFrame(render);
+  }
+  function pause() {
+    if (paused) return;
+    paused = true;
+    pausedAt = global.performance && global.performance.now ? global.performance.now() : Date.now();
+    if (animationFrame) global.cancelAnimationFrame(animationFrame);
+    animationFrame = 0;
+  }
+  function resume() {
+    if (!paused) return;
+    var now = global.performance && global.performance.now ? global.performance.now() : Date.now();
+    startedAt += Math.max(0, now - pausedAt);
+    pausedAt = 0;
+    paused = false;
+    if (gl && !lost && canvas && wrapper && !document.hidden && !animationFrame) {
+      animationFrame = global.requestAnimationFrame(render);
+    }
   }
   function releaseResources(loseContext) {
     if (animationFrame) { global.cancelAnimationFrame(animationFrame); animationFrame = 0; }
@@ -182,7 +200,7 @@
       wrapper.appendChild(canvas);
       wrapper.classList.add('ambient-wave-webgl-active');
       startedAt = global.performance && global.performance.now ? global.performance.now() : Date.now();
-      animationFrame = global.requestAnimationFrame(render);
+      if (!paused) animationFrame = global.requestAnimationFrame(render);
       return true;
     } catch (error) {
       releaseResources(true);
@@ -193,6 +211,8 @@
     return {
       start: start,
       stop: stop,
+      pause: pause,
+      resume: resume,
       isActive: function() {
         return !!(canvas && gl && !lost && wrapper && wrapper.classList.contains('ambient-wave-webgl-active'));
       }
