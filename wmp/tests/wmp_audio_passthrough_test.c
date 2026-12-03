@@ -94,6 +94,9 @@ int esplus_set_audio_info(const wmp_esplus_audio_info_t *info)
 void esplus_audio_registration_complete(int success)
 { if (success) assert(g_audio_registered); }
 uint64_t esplus_stream_clock_pts_ns(void) { return g_clock_pts_ns; }
+/* This isolated audio-routing harness controls the shared clock explicitly.
+ * The lifecycle harness links esplus_player.c and tests the real clock start. */
+void esplus_stream_clock_start(void) {}
 wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
 {
     wmp_esplus_submit_result_t result;
