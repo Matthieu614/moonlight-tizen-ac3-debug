@@ -73,6 +73,7 @@ static audio_pending_packet_t *s_audio_pending_head;
 static audio_pending_packet_t *s_audio_pending_tail;
 static unsigned s_audio_pending_count;
 static size_t s_audio_pending_bytes;
+static uint64_t s_audio_pending_rebase_pts_ns;
 
 static uint64_t opus_monotonic_ns(void);
 
@@ -246,6 +247,7 @@ static void audio_pending_clear(const char *reason)
     s_audio_pending_tail = NULL;
     s_audio_pending_count = 0;
     s_audio_pending_bytes = 0;
+    s_audio_pending_rebase_pts_ns = 0;
     pthread_mutex_unlock(&s_audio_pending_lock);
     /* reason and cleared_bytes are consumed only by the optional trace macro. */
     (void)reason;
@@ -313,10 +315,18 @@ static void audio_pending_pop_locked(void)
     free(entry);
 }
 
-static void audio_pending_mark_submitted(uint32_t codec)
+static void audio_pending_mark_submitted(const wmp_esplus_packet_t *packet,
+                                         uint32_t codec)
 {
+    uint64_t next_pts;
     __atomic_store_n(&s_audio_codec_active, (int)codec, __ATOMIC_RELEASE);
+    if (!packet || packet->pts_ns == 0 || packet->duration_ns == 0) return;
+    next_pts = UINT64_MAX - packet->pts_ns < packet->duration_ns
+        ? UINT64_MAX : packet->pts_ns + packet->duration_ns;
+    if (next_pts > s_audio_pending_rebase_pts_ns)
+        s_audio_pending_rebase_pts_ns = next_pts;
 }
+
 /* Called with the audio lifecycle producer reference held. */
 static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
                                   uint32_t codec)
@@ -331,11 +341,18 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
     while (s_audio_pending_head && attempts < AUDIO_PENDING_RETRY_BUDGET) {
         audio_pending_packet_t *head = s_audio_pending_head;
         candidate = head->packet;
+        if (candidate.pts_ns == 0 && s_audio_pending_rebase_pts_ns == 0)
+            s_audio_pending_rebase_pts_ns = esplus_stream_clock_pts_ns();
+        if (candidate.pts_ns == 0 && s_audio_pending_rebase_pts_ns == 0)
+            break;
+        if (candidate.pts_ns < s_audio_pending_rebase_pts_ns)
+            candidate.pts_ns = s_audio_pending_rebase_pts_ns;
+
         result = esplus_submit(&candidate);
         audio_diag_record_submit_locked(result, 1);
         ++attempts;
         if (result.status == WMP_ESPLUS_SUBMIT_SUCCESS) {
-            audio_pending_mark_submitted(head->codec);
+            audio_pending_mark_submitted(&candidate, head->codec);
             audio_pending_pop_locked();
             continue;
         }
@@ -351,10 +368,12 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
 
     if (!s_audio_pending_head && attempts < AUDIO_PENDING_RETRY_BUDGET) {
         candidate = *packet;
+        if (candidate.pts_ns < s_audio_pending_rebase_pts_ns)
+            candidate.pts_ns = s_audio_pending_rebase_pts_ns;
         result = esplus_submit(&candidate);
         audio_diag_record_submit_locked(result, 0);
         if (result.status == WMP_ESPLUS_SUBMIT_SUCCESS) {
-            audio_pending_mark_submitted(codec);
+            audio_pending_mark_submitted(&candidate, codec);
         } else if (result.status == WMP_ESPLUS_SUBMIT_BACKPRESSURE ||
                    result.status == WMP_ESPLUS_SUBMIT_NOT_PREPARED) {
             (void)audio_pending_enqueue_locked(&candidate, codec);
@@ -365,6 +384,8 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
         }
     } else {
         candidate = *packet;
+        if (candidate.pts_ns < s_audio_pending_rebase_pts_ns)
+            candidate.pts_ns = s_audio_pending_rebase_pts_ns;
         (void)audio_pending_enqueue_locked(&candidate, codec);
     }
 
@@ -793,14 +814,6 @@ static void ar_decodePlay(char *data, int len)
     if (s_opus_fallback_failed) goto producer_done;
 
     esplus_audio_preroll_record((uint32_t)len, __atomic_load_n(&s_audio_codec_candidate, __ATOMIC_ACQUIRE));
-
-    /*
-     * Establish the common A/V clock from the first arriving media stream.
-     * Audio can arrive before video; waiting for video to initialize the
-     * clock would add a second, unrelated gate after audio_ready is true.
-     * The video path's clock-start operation remains idempotent.
-     */
-    esplus_stream_clock_start();
 
     if (__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
         __atomic_fetch_add(&esplus_stats.audio_bytes_received, (uint64_t)len, __ATOMIC_RELAXED);
