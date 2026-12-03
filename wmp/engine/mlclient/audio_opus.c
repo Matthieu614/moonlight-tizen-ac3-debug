@@ -233,7 +233,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
         s_audio_accepting = 0;
         s_audio_closing = 1;
         pthread_mutex_unlock(&s_audio_lifecycle_lock);
-        ALOG("audio renderer init rejected while previous producers remain active\\n");
+        ALOG("audio renderer init rejected while previous producers remain active\n");
         return -1;
     }
     s_audio_accepting = 1;
