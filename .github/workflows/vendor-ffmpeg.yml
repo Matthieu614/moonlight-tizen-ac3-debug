@@ -28,7 +28,9 @@ jobs:
           FFMPEG_COMMIT: 946fcce07b6dcd0331c8cc609192aeff5e1924f8
           FFMPEG_TREE: f314f188666de54687c464fc975e5ee43fae26e1
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+          trap 'rc=$?; echo "::error::Import failed at line ${LINENO}: ${BASH_COMMAND} (exit ${rc})"; exit "$rc"' ERR
+          set -x
 
           test "$(git branch --show-current)" = "fix/audio-lifecycle-barrier"
           test -s ffmpeg-9.0.2-sources.zip
@@ -41,11 +43,27 @@ jobs:
           test "$(git config -f .gitmodules --get submodule.moonlight-common-c/nanors.url)" = "https://github.com/sleepybishop/nanors.git"
           test "$(git ls-files -s moonlight-common-c/nanors | awk 'NR == 1 {print $1}')" = "160000"
 
+          # Inspect and validate the uploaded archive before changing the index.
+          unzip -t ffmpeg-9.0.2-sources.zip
+          unzip -Z1 ffmpeg-9.0.2-sources.zip | sed -n '1,30p'
+
           # Replace only the FFmpeg gitlink with the uploaded source archive.
           git rm --cached ffmpeg
           rm -rf ffmpeg
-          mkdir ffmpeg
-          unzip -q ffmpeg-9.0.2-sources.zip -d ffmpeg
+          extract_dir="$RUNNER_TEMP/ffmpeg-archive"
+          mkdir -p "$extract_dir" ffmpeg
+          unzip -q ffmpeg-9.0.2-sources.zip -d "$extract_dir"
+
+          # Accept either a root-level Git archive or one enclosing directory.
+          mapfile -t configure_files < <(find "$extract_dir" -maxdepth 3 -type f -name configure -print)
+          if [ "${#configure_files[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one configure file in the archive; found ${#configure_files[@]}"
+            find "$extract_dir" -maxdepth 3 -print | sed -n '1,100p'
+            exit 1
+          fi
+          source_dir="$(dirname "${configure_files[0]}")"
+          test -s "$source_dir/configure"
+          cp -a "$source_dir/." ffmpeg/
           test -s ffmpeg/configure
 
           # Verify the extracted Git tree against the pinned upstream tree.
@@ -54,7 +72,14 @@ jobs:
           cp -a ffmpeg/. "$verify/"
           git -C "$verify" add -f -A
           extracted_tree="$(git -C "$verify" write-tree)"
-          test "$extracted_tree" = "$FFMPEG_TREE"
+          echo "Expected FFmpeg tree: $FFMPEG_TREE"
+          echo "Extracted FFmpeg tree: $extracted_tree"
+          if [ "$extracted_tree" != "$FFMPEG_TREE" ]; then
+            echo "::error::Extracted source tree does not match the pinned FFmpeg commit"
+            echo "Extracted file modes and paths:"
+            git -C "$verify" ls-files --stage
+            exit 1
+          fi
 
           # Remove only FFmpeg's submodule declaration; retain nanors.
           git config -f .gitmodules --remove-section submodule.ffmpeg
