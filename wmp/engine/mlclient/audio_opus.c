@@ -88,6 +88,10 @@ typedef struct {
     uint64_t submit_not_prepared;
     uint64_t submit_backpressure;
     uint64_t submit_other_failures;
+    uint64_t retry_attempts;
+    uint64_t retry_successes;
+    uint64_t retry_not_prepared;
+    uint64_t retry_backpressure;
     uint64_t queue_enqueued;
     uint64_t queue_dropped;
     uint64_t queue_cleared;
@@ -125,14 +129,19 @@ static void audio_diag_record_input(uint32_t bytes)
 }
 
 /* Called with s_audio_pending_lock held, immediately after each ESPlus submit. */
-static void audio_diag_record_submit_locked(wmp_esplus_submit_result_t result)
+static void audio_diag_record_submit_locked(wmp_esplus_submit_result_t result,
+                                            int queued_retry)
 {
     ++s_audio_fifo_diag.submit_attempts;
+    if (queued_retry)
+        ++s_audio_fifo_diag.retry_attempts;
     s_audio_fifo_diag.last_status = (int)result.status;
     s_audio_fifo_diag.last_raw_status = result.raw_status;
     switch (result.status) {
     case WMP_ESPLUS_SUBMIT_SUCCESS:
         ++s_audio_fifo_diag.submit_successes;
+        if (queued_retry)
+            ++s_audio_fifo_diag.retry_successes;
         if (!s_audio_fifo_diag.first_success_seen) {
             uint64_t now_ns = opus_monotonic_ns();
             uint64_t first_ns = s_audio_fifo_diag.first_input_ns;
@@ -143,9 +152,13 @@ static void audio_diag_record_submit_locked(wmp_esplus_submit_result_t result)
         break;
     case WMP_ESPLUS_SUBMIT_NOT_PREPARED:
         ++s_audio_fifo_diag.submit_not_prepared;
+        if (queued_retry)
+            ++s_audio_fifo_diag.retry_not_prepared;
         break;
     case WMP_ESPLUS_SUBMIT_BACKPRESSURE:
         ++s_audio_fifo_diag.submit_backpressure;
+        if (queued_retry)
+            ++s_audio_fifo_diag.retry_backpressure;
         break;
     default:
         ++s_audio_fifo_diag.submit_other_failures;
@@ -179,7 +192,7 @@ static void audio_diag_report(int force)
 
     session_ms = now_ns >= snapshot.session_start_ns
         ? (now_ns - snapshot.session_start_ns) / 1000000ull : 0;
-    MLT_DIAG("audio_fifo session_ms=%llu input_packets=%llu input_bytes=%llu submit_attempts=%llu success=%llu not_prepared=%llu backpressure=%llu other_failures=%llu queued_packets=%u queued_bytes=%zu queue_limit_packets=%u queue_limit_bytes=%u retry_budget=%u peak_packets=%u peak_bytes=%zu enqueued=%llu dropped=%llu cleared=%llu first_success_ms=%lld last_status=%d last_raw=%d codec_candidate=%d codec_active=%d",
+    MLT_DIAG("audio_fifo session_ms=%llu input_packets=%llu input_bytes=%llu submit_attempts=%llu success=%llu not_prepared=%llu backpressure=%llu other_failures=%llu retry_attempts=%llu retry_success=%llu retry_not_prepared=%llu retry_backpressure=%llu queued_packets=%u queued_bytes=%zu queue_limit_packets=%u queue_limit_bytes=%u retry_budget=%u peak_packets=%u peak_bytes=%zu enqueued=%llu dropped=%llu cleared=%llu first_success_ms=%lld last_status=%d last_raw=%d codec_candidate=%d codec_active=%d",
         (unsigned long long)session_ms,
         (unsigned long long)snapshot.input_packets,
         (unsigned long long)snapshot.input_bytes,
@@ -188,6 +201,10 @@ static void audio_diag_report(int force)
         (unsigned long long)snapshot.submit_not_prepared,
         (unsigned long long)snapshot.submit_backpressure,
         (unsigned long long)snapshot.submit_other_failures,
+        (unsigned long long)snapshot.retry_attempts,
+        (unsigned long long)snapshot.retry_successes,
+        (unsigned long long)snapshot.retry_not_prepared,
+        (unsigned long long)snapshot.retry_backpressure,
         queued_packets, queued_bytes,
         AUDIO_PENDING_MAX_PACKETS, (unsigned)AUDIO_PENDING_MAX_BYTES,
         AUDIO_PENDING_RETRY_BUDGET,
@@ -317,7 +334,7 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
             candidate.pts_ns = s_audio_pending_rebase_pts_ns;
 
         result = esplus_submit(&candidate);
-        audio_diag_record_submit_locked(result);
+        audio_diag_record_submit_locked(result, 1);
         ++attempts;
         if (result.status == WMP_ESPLUS_SUBMIT_SUCCESS) {
             audio_pending_mark_submitted(&candidate, head->codec);
@@ -339,7 +356,7 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
         if (candidate.pts_ns < s_audio_pending_rebase_pts_ns)
             candidate.pts_ns = s_audio_pending_rebase_pts_ns;
         result = esplus_submit(&candidate);
-        audio_diag_record_submit_locked(result);
+        audio_diag_record_submit_locked(result, 0);
         if (result.status == WMP_ESPLUS_SUBMIT_SUCCESS) {
             audio_pending_mark_submitted(&candidate, codec);
         } else if (result.status == WMP_ESPLUS_SUBMIT_BACKPRESSURE ||
