@@ -712,7 +712,7 @@ static void esplus_audio_rebuild_maybe_resume_locked(void)
         !__atomic_load_n(&s_audio_ready, __ATOMIC_ACQUIRE) ||
         !esplus_stream_clock_pts_ns() ||
         __atomic_load_n(&s_player_closing, __ATOMIC_ACQUIRE) ||
-        s_prepare_terminal ||
+        s_prepare_terminal || s_prepare_failed || s_start_failed ||
         __atomic_load_n(&s_player_error, __ATOMIC_ACQUIRE))
         return;
     generation = __atomic_load_n(&s_player_generation, __ATOMIC_ACQUIRE);
