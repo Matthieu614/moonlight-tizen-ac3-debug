@@ -45,8 +45,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cc -std=c99 -Wall -Wextra -Werror wmp/tests/wmp_frame_pacer_test.c -o /tmp/wmp-frame-pacer-test
-          /tmp/wmp-frame-pacer-test
+          bash wmp/tests/wmp_frame_pacer_test.sh
 
       - name: Lint PR validation workflow
         uses: raven-actions/actionlint@v2
