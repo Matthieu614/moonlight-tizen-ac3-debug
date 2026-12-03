@@ -1557,6 +1557,14 @@ static void esplus_audio_buffer_trace_push(
         uint64_t read_pos = __atomic_load_n(&s_audio_buffer_trace_read_pos, __ATOMIC_ACQUIRE);
         uint64_t next;
 
+        /*
+         * A relaxed write-position load may be older than the consumer's
+         * read position. Let the CAS below refresh it instead of allowing
+         * unsigned subtraction to misclassify that stale snapshot as full.
+         */
+        if (pos < read_pos)
+            pos = read_pos;
+
         if (pos - read_pos >= ESPLUS_AUDIO_BUFFER_TRACE_CAPACITY) {
             __atomic_fetch_add(&s_audio_buffer_trace_dropped, 1, __ATOMIC_RELAXED);
             return;
