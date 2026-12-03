@@ -60,7 +60,7 @@ jobs:
 
           git add -A ffmpeg
 
-          test "$(git ls-files -s ffmpeg/configure | awk 'NR == 1 {print $1}')" = "100644"
+          test "$(git ls-files -s ffmpeg/configure | awk 'NR == 1 {print $1}')" = "100755"
           if git ls-files -s ffmpeg | grep -q '^160000 '; then
             echo "::error::FFmpeg is still indexed as a submodule"
             exit 1
