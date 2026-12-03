@@ -39,7 +39,7 @@ void esplus_audio_registration_complete(int success);
 /* True after an OPUS format rejection has been recovered by a fresh PCM player registration. */
 int esplus_opus_fallback_ready(void);
 int esplus_recover_opus_as_pcm(const wmp_esplus_audio_info_t *pcm_info);
-/* Shared monotonic PTS origin: set by the first audio packet or video frame. */
+/* Shared monotonic PTS origin: set by the first video frame, read by audio. */
 void esplus_stream_clock_reset(void);
 void esplus_stream_clock_start(void);
 uint64_t esplus_stream_clock_pts_ns(void);
