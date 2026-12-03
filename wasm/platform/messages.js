@@ -698,10 +698,12 @@ function schedulePerformanceStatsFirstRevealTimeout() {
     performanceStatsSlowOpusStatusReady = true;
     performanceStatsNetworkStatusReady = true;
 
+    // Remember that the deadline elapsed even if StatMsg has not arrived yet.
+    // A later payload can then complete the first reveal without optional metadata.
+    performanceStatsFirstRevealForced = true;
     var initialSnapshotHasValues = performanceStatsPendingSnapshot &&
       typeof performanceStatsPendingSnapshot.statsText === 'string' &&
       performanceStatsPendingSnapshot.statsText.length > 0;
-    performanceStatsFirstRevealForced = initialSnapshotHasValues;
     if (initialSnapshotHasValues) {
       handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1', true);
     }
@@ -1218,6 +1220,10 @@ function handlePerformanceStatsGraphMessage(message) {
 
 function handlePerformanceStatsSnapshotComplete(message, forceReveal) {
   if (performanceStatsStreamTerminated) return;
+
+  // Once the three-second deadline has elapsed, a real StatMsg payload may
+  // complete the reveal even if the optional session-info/marker message is late.
+  forceReveal = forceReveal || performanceStatsFirstRevealForced;
 
   var hasValues = message.replace('StatsSnapshotMsg: ', '').trim() === '1';
   if (!hasValues && !forceReveal) return;
