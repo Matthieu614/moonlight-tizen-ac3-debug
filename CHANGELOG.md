@@ -6,7 +6,7 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 ## v1.3.5
 
 ### Added
-- **New ambient backgrounds:** Added new ambient backgrounds to the available list in Moonlight settings.
+- **New ambient backgrounds:** Added several new ambient backgrounds to the available list in Moonlight settings.
 
 ### Changed
 - **Moonlight Common C SDP parser const-correctness:** Applied the compatible upstream pointer-qualification fix to the unsigned SDP attribute parser while preserving the fork's stricter line-oriented integer parser.
