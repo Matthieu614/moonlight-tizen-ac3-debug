@@ -6921,8 +6921,8 @@ var ambientBackgroundPreferenceLoaded = false;
 // Keep animated backgrounds stopped until background services, saved hosts and
 // their initial status checks (plus optional network discovery) have completed.
 var ambientBackgroundStartupReady = false;
-var ambientWebGL2SupportChecked = false;
-var ambientWebGL2Supported = false;
+var ambientWebGL2SupportChecked = true;
+var ambientWebGL2Supported = window._ambientWebGL2Supported === true;
 var streamTransitionHiding = false;
 var streamTransitionAfterHiddenCallbacks = [];
 var streamTransitionFirstFrameCallback = null;
@@ -9922,15 +9922,8 @@ function startAmbientBubbleAnimation() {
   }
   if (!ambientBubbleContainer) return;
 
-  // Prefer WebGL 2.0. The legacy DOM particles are created only if the
-  // renderer cannot initialize, so supported devices never pay their DOM cost.
-  if (window.AmbientBubblesWebGL &&
-      window.AmbientBubblesWebGL.start(ambientBubbleContainer, function() {
-        initializeBubbleAnimation();
-        if (ambientBubbleContainer) {
-          ambientBubbleContainer.classList.add('ambient-gamepads-active');
-        }
-      })) {
+  if (ambientWebGL2Supported) {
+    if (window.AmbientBubblesWebGL) window.AmbientBubblesWebGL.start(ambientBubbleContainer);
     return;
   }
 
@@ -10021,20 +10014,8 @@ function startAmbientSymbolsAnimation() {
   }
   if (!ambientSymbolsContainer) return;
 
-  // Prefer WebGL 2.0. The legacy symbol spans are created only when the
-  // renderer cannot initialize or when its context is lost.
-  if (window.AmbientSymbolsWebGL &&
-      window.AmbientSymbolsWebGL.start(ambientSymbolsContainer, function() {
-        initializeAmbientSymbols();
-        if (ambientSymbolsContainer) {
-          ambientSymbolsContainer.classList.add('ambient-symbols-active');
-          ambientSymbolElements.forEach(function(element) {
-            if (!element.classList.contains('ambient-symbol-animating')) {
-              element.classList.add('ambient-symbol-animating');
-            }
-          });
-        }
-      })) {
+  if (ambientWebGL2Supported) {
+    if (window.AmbientSymbolsWebGL) window.AmbientSymbolsWebGL.start(ambientSymbolsContainer);
     return;
   }
 
@@ -10061,7 +10042,9 @@ function activateAmbientWavesBackground(target) {
 
   var waveWrapper = ensureAmbientBackgroundElement('waves');
   if (!waveWrapper) return;
-  if (window.AmbientWavesWebGL) window.AmbientWavesWebGL.start(waveWrapper);
+  if (ambientWebGL2Supported) {
+    if (window.AmbientWavesWebGL) window.AmbientWavesWebGL.start(waveWrapper);
+  }
 }
 
 function deactivateAmbientWavesBackground() {
@@ -10161,10 +10144,28 @@ function ensureAmbientBackgroundElement(preset) {
   if (!definition) return null;
   var existing = document.getElementById(definition.id);
   if (existing) return existing;
-  var template = document.getElementById('ambient-template-' + preset);
   var parent = document.getElementById(definition.parent);
-  if (!template || !template.content || !template.content.firstElementChild || !parent) return null;
-  var element = template.content.firstElementChild.cloneNode(true);
+  if (!parent) return null;
+  var element;
+  if (ambientWebGL2Supported) {
+    // WebGL-capable startup creates only an empty renderer host. Fallback
+    // SVG/HTML subtrees are not emitted into the document at all.
+    element = document.createElement('div');
+    element.id = definition.id;
+    element.className = {
+      waves: 'ambient-wave-wrapper',
+      bubbles: 'bubbles-background',
+      symbols: 'symbols-background',
+      pipelines: 'pipelines-background',
+      ground: 'ground-background',
+      cells: 'cells-background'
+    }[preset];
+    element.setAttribute('aria-hidden', 'true');
+  } else {
+    var template = document.getElementById('ambient-template-' + preset);
+    if (!template || !template.content || !template.content.firstElementChild) return null;
+    element = template.content.firstElementChild.cloneNode(true);
+  }
   var insertionPoint = definition.parent === 'main-ui-layer'
     ? document.getElementById('background-layer').nextSibling
     : parent.firstChild;
@@ -10315,8 +10316,6 @@ function applyAmbientBackgroundPreset(preset, persist) {
 
 function initializeAmbientBackgroundSupport() {
   if (ambientWebGL2SupportChecked) return;
-  ambientWebGL2Supported = probeWebGLContext('webgl2');
-  ambientWebGL2SupportChecked = true;
   // Filter only presets without a non-WebGL fallback. Waves retains its SVG
   // fallback; Bubbles and Symbols retain their HTML/CSS animation paths.
   AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS.forEach(function(preset) {
