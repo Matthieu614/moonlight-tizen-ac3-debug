@@ -10,6 +10,7 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 
 ### Changed
 - **Moonlight Common C SDP parser const-correctness:** Applied the compatible upstream pointer-qualification fix to the unsigned SDP attribute parser while preserving the fork's stricter line-oriented integer parser.
+- **Better performance in ambient backgrounds:** The app background has been replaced with a WebGL gradient to gain better performance on slow devices.
 
 ### Fixed
 - **Ambilight empty video-plane frames:** Ignore captures whose NV12 chroma buffer is still uninitialized, preventing invalid colour output while the TV video plane is waking up.
