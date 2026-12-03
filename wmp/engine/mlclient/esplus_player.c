@@ -727,6 +727,13 @@ void esplus_stream_clock_start(void)
                                       0, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE);
 }
 
+/* s_lock must be held; the public clock-start API also has an unlocked caller. */
+static void esplus_stream_clock_start_locked(void)
+{
+    esplus_stream_clock_start();
+    esplus_audio_rebuild_maybe_resume_locked();
+}
+
 uint64_t esplus_stream_clock_pts_ns(void)
 {
     uint64_t origin = __atomic_load_n(&s_stream_clock_origin_ns, __ATOMIC_ACQUIRE);
@@ -2446,9 +2453,7 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
          * Audio may now be submitted while prepare_async is still completing,
          * so it shares this clock instead of being discarded until start().
          */
-        esplus_stream_clock_start();
-        /* s_lock is held here; this is the lock-aware readiness notification. */
-        esplus_audio_rebuild_maybe_resume_locked();
+        esplus_stream_clock_start_locked();
 
         /*
          * start() remains strictly after prepare_async_done(true), but packet
