@@ -144,6 +144,7 @@ static pthread_mutex_t s_recovery_lock = PTHREAD_MUTEX_INITIALIZER;
 static int opus_recovery_worker_start(void);
 static void esplus_close_internal(void);
 static uint64_t esplus_mono_ns(void);
+static void esplus_audio_rebuild_maybe_resume_locked(void);
 static int prepare_watchdog_worker_start(void);
 static void esplus_prepare_watchdog_arm_locked(int stage, uint32_t timeout_ms);
 static void esplus_prepare_watchdog_disarm_locked(void);
@@ -698,12 +699,34 @@ void esplus_stream_clock_reset(void)
     esplus_frame_pacing_invalidate();
 }
 
+unsigned esplus_player_generation(void)
+{
+    return __atomic_load_n(&s_player_generation, __ATOMIC_ACQUIRE);
+}
+
+static void esplus_audio_rebuild_maybe_resume_locked(void)
+{
+    unsigned generation;
+    /* Caller holds s_lock. Preserve the global s_lock -> audio-mutex order. */
+    if (!s_audio_enabled ||
+        !__atomic_load_n(&s_audio_ready, __ATOMIC_ACQUIRE) ||
+        !esplus_stream_clock_pts_ns() ||
+        __atomic_load_n(&s_player_closing, __ATOMIC_ACQUIRE) ||
+        s_prepare_terminal ||
+        __atomic_load_n(&s_player_error, __ATOMIC_ACQUIRE))
+        return;
+    generation = __atomic_load_n(&s_player_generation, __ATOMIC_ACQUIRE);
+    AudEsplus_EndAudioRebuild(generation);
+}
+
 void esplus_stream_clock_start(void)
 {
     uint64_t expected = 0;
     uint64_t now = esplus_mono_ns();
     (void)__atomic_compare_exchange_n(&s_stream_clock_origin_ns, &expected, now,
                                       0, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE);
+    /* Called only from esplus_submit_internal() while s_lock is held. */
+    esplus_audio_rebuild_maybe_resume_locked();
 }
 
 uint64_t esplus_stream_clock_pts_ns(void)
@@ -1482,6 +1505,7 @@ static void on_ready(wmp_esplus_stream_e stream, void *context)
             (!s_audio_enabled || __atomic_load_n(&s_audio_ready, __ATOMIC_ACQUIRE)))
             esplus_prepare_watchdog_disarm_locked();
         pthread_cond_broadcast(&s_state_cv);
+        esplus_audio_rebuild_maybe_resume_locked();
     }
     pthread_mutex_unlock(&s_lock);
     if (stream == WMP_ESPLUS_STREAM_VIDEO) VidEsplus_NotifyVideoReady();
@@ -2688,6 +2712,12 @@ int esplus_recover_opus_as_pcm(const wmp_esplus_audio_info_t *pcm_info)
     }
 
     MLT("rebuilding ESPlus player after OPUS preroll rejection");
+    if (!AudEsplus_BeginAudioRebuild()) {
+        MLT("OPUS fallback: audio lifecycle is already closing or rebuilding");
+        pthread_mutex_unlock(&s_recovery_lock);
+        LiReportVideoRendererError();
+        return -1;
+    }
     VidEsplus_BeginPlayerRebuild();
     esplus_close_internal();
     if (!esplus_create_open()) {
