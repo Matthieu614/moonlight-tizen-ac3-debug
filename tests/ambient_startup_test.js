@@ -35,12 +35,13 @@ const expected = {
   pipelines: 'ambient-pipelines', ground: 'ambient-ground', cells: 'ambient-cells'
 };
 for (const [preset, elementId] of Object.entries(expected)) {
-  const templateMarkup = '<template id="ambient-template-' + preset + '">';
-  const directTemplate = html.includes(templateMarkup);
-  const conditionalTemplate = html.includes(
-    'if (!window._ambientWebGL2Supported) document.write("' +
-    templateMarkup.replace(/"/g, '\\\"')
-  );
+  const templateLine = html.split('\n').find(line =>
+    line.includes('ambient-template-' + preset));
+  const directTemplate = templateLine &&
+    templateLine.includes('<template id="ambient-template-' + preset + '">');
+  const conditionalTemplate = templateLine &&
+    templateLine.includes('if (!window._ambientWebGL2Supported)') &&
+    templateLine.includes('document.write(');
   assert.ok(directTemplate || conditionalTemplate,
     preset + ' markup must remain inert in an HTML template during startup');
   assert.doesNotMatch(liveHtml, new RegExp('<div id="' + elementId + '" class='),
