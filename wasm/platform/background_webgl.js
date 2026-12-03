@@ -1,12 +1,24 @@
 (function(global) {
   'use strict';
 
-  var fallback = document.getElementById('background-layer');
-  var upperCanvas = document.getElementById('background-webgl-canvas');
-  if (!fallback || !upperCanvas) return;
+  var backgroundLayer = document.getElementById('background-layer');
+  if (!backgroundLayer) return;
 
-  // Reuse the application's existing WebGL 2.0 capability check.
-  if (!global.WebGL2RenderingContext) return;
+  function activateCssFallback() {
+    backgroundLayer.classList.add('background-css-fallback-active');
+  }
+
+  // The fallback gradient is enabled only when WebGL cannot initialize.
+  if (!global.WebGL2RenderingContext) {
+    activateCssFallback();
+    return;
+  }
+
+  var upperCanvas = document.createElement('canvas');
+  upperCanvas.id = 'background-webgl-canvas';
+  upperCanvas.width = 2;
+  upperCanvas.height = 2;
+  upperCanvas.setAttribute('aria-hidden', 'true');
 
   // Both surfaces use the SamSUCKS technique: a 2x2 WebGL canvas is
   // stretched by the compositor. Two stacked surfaces preserve Moonlight's
@@ -20,7 +32,6 @@
   lowerCanvas.width = TEXTURE_SIZE;
   lowerCanvas.height = TEXTURE_SIZE;
   lowerCanvas.setAttribute('aria-hidden', 'true');
-  fallback.appendChild(lowerCanvas);
 
   function createContext(canvas) {
     try {
@@ -41,7 +52,7 @@
   var lowerGl = createContext(lowerCanvas);
   if (!upperGl || !lowerGl) {
     console.warn('[background_webgl.js] WebGL 2.0 unavailable for both background surfaces; retaining CSS fallback.');
-    lowerCanvas.remove();
+    activateCssFallback();
     return;
   }
 
@@ -104,9 +115,8 @@
 
   // Reveal both GPU surfaces only after both contexts have been initialized
   // and painted successfully. CSS remains the fallback otherwise.
-  upperCanvas.style.display = 'block';
-  lowerCanvas.style.display = 'block';
-  fallback.classList.add('background-webgl-active');
+  backgroundLayer.appendChild(upperCanvas);
+  backgroundLayer.appendChild(lowerCanvas);
 
   var observer = new MutationObserver(function(records) {
     for (var i = 0; i < records.length; i++) {
@@ -123,9 +133,9 @@
 
   function restoreFallback(event) {
     event.preventDefault();
-    upperCanvas.style.display = 'none';
-    lowerCanvas.style.display = 'none';
-    fallback.classList.remove('background-webgl-active');
+    if (upperCanvas.parentNode) upperCanvas.parentNode.removeChild(upperCanvas);
+    if (lowerCanvas.parentNode) lowerCanvas.parentNode.removeChild(lowerCanvas);
+    activateCssFallback();
   }
 
   upperCanvas.addEventListener('webglcontextlost', restoreFallback, false);
