@@ -150,6 +150,21 @@ static void esplus_prepare_watchdog_disarm_locked(void);
 static pthread_t s_opus_recovery_thread;
 static int s_opus_recovery_thread_started;
 static unsigned s_player_generation;
+
+#define ESPLUS_AUDIO_BUFFER_TRACE_CAPACITY 128u
+typedef struct {
+    uint64_t sequence;
+    unsigned player_generation;
+    int stream;
+    int status;
+    uint64_t mono_timestamp_ms;
+} esplus_audio_buffer_trace_slot_t;
+
+static esplus_audio_buffer_trace_slot_t
+    s_audio_buffer_trace_slots[ESPLUS_AUDIO_BUFFER_TRACE_CAPACITY];
+static uint64_t s_audio_buffer_trace_write_pos;
+static uint64_t s_audio_buffer_trace_read_pos;
+static uint64_t s_audio_buffer_trace_dropped;
 static wmp_esplus_audio_info_t s_cached_opus_pcm_info;
 static int s_cached_opus_pcm_info_valid;
 static volatile int s_opus_fallback_error;
@@ -1532,15 +1547,102 @@ static void on_error(int error, void *context)
     if (report_failure && !__atomic_load_n(&s_player_closing, __ATOMIC_ACQUIRE))
         LiReportVideoRendererError();
 }
+static void esplus_audio_buffer_trace_push(
+    unsigned player_generation, wmp_esplus_stream_e stream,
+    wmp_esplus_buffer_status_e status, uint64_t mono_timestamp_ms)
+{
+    uint64_t pos = __atomic_load_n(&s_audio_buffer_trace_write_pos, __ATOMIC_RELAXED);
+
+    for (;;) {
+        uint64_t read_pos = __atomic_load_n(&s_audio_buffer_trace_read_pos, __ATOMIC_ACQUIRE);
+        uint64_t next;
+
+        if (pos - read_pos >= ESPLUS_AUDIO_BUFFER_TRACE_CAPACITY) {
+            __atomic_fetch_add(&s_audio_buffer_trace_dropped, 1, __ATOMIC_RELAXED);
+            return;
+        }
+
+        next = pos + 1;
+        if (__atomic_compare_exchange_n(&s_audio_buffer_trace_write_pos, &pos, next,
+                                        0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+            break;
+    }
+
+    {
+        esplus_audio_buffer_trace_slot_t *slot =
+            &s_audio_buffer_trace_slots[pos % ESPLUS_AUDIO_BUFFER_TRACE_CAPACITY];
+
+        slot->player_generation = player_generation;
+        slot->stream = (int)stream;
+        slot->status = (int)status;
+        slot->mono_timestamp_ms = mono_timestamp_ms;
+
+        /* Publish only after every scalar field is complete. */
+        __atomic_store_n(&slot->sequence, pos + 1, __ATOMIC_RELEASE);
+    }
+}
+
+size_t esplus_audio_buffer_status_drain(
+    esplus_audio_buffer_status_event_t *events, size_t capacity)
+{
+    size_t count = 0;
+
+    if (!events || capacity == 0)
+        return 0;
+
+    while (count < capacity) {
+        uint64_t pos = __atomic_load_n(&s_audio_buffer_trace_read_pos, __ATOMIC_RELAXED);
+        uint64_t write_pos = __atomic_load_n(&s_audio_buffer_trace_write_pos, __ATOMIC_ACQUIRE);
+        esplus_audio_buffer_trace_slot_t *slot;
+        uint64_t published;
+
+        if (pos >= write_pos)
+            break;
+
+        slot = &s_audio_buffer_trace_slots[pos % ESPLUS_AUDIO_BUFFER_TRACE_CAPACITY];
+        published = __atomic_load_n(&slot->sequence, __ATOMIC_ACQUIRE);
+        if (published != pos + 1)
+            break; /* A producer reserved this ticket but has not published it. */
+
+        events[count].player_generation = slot->player_generation;
+        events[count].stream = slot->stream;
+        events[count].status = slot->status;
+        events[count].mono_timestamp_ms = slot->mono_timestamp_ms;
+        ++count;
+
+        /* Release this slot for reuse only after the record has been copied. */
+        __atomic_store_n(&s_audio_buffer_trace_read_pos, pos + 1, __ATOMIC_RELEASE);
+    }
+
+    return count;
+}
+
+uint64_t esplus_audio_buffer_status_dropped(void)
+{
+    return __atomic_load_n(&s_audio_buffer_trace_dropped, __ATOMIC_ACQUIRE);
+}
+
 static void on_buffer(wmp_esplus_stream_e stream, wmp_esplus_buffer_status_e status, void *context)
 {
     if (context && (unsigned)(uintptr_t)context != __atomic_load_n(&s_player_generation, __ATOMIC_ACQUIRE))
         return;
+    if (stream == WMP_ESPLUS_STREAM_AUDIO) {
+        /*
+         * Native callbacks may be reentrant while esplus_submit_internal()
+         * holds s_lock. This path is deliberately lock-free and does not
+         * touch video counters or associate queue events with packet IDs.
+         */
+        esplus_audio_buffer_trace_push(
+            context ? (unsigned)(uintptr_t)context
+                    : __atomic_load_n(&s_player_generation, __ATOMIC_ACQUIRE),
+            stream, status, esplus_mono_ms());
+        return;
+    }
+
     /*
      * The overlay reports video queue events. Samsung defines UNDERRUN as
      * the ES packet queue becoming empty; it is not a dropped frame or proof
-     * of a visible playback stall. Ignore audio notifications here so this
-     * video statistic cannot mix two independent stream queues.
+     * of a visible playback stall. Keep the existing video counters isolated.
      */
     if (stream != WMP_ESPLUS_STREAM_VIDEO)
         return;
@@ -2174,34 +2276,55 @@ uint64_t esplus_video_start_completed_mono_ms(void)
 }
 
 #ifndef WMP_ESPLUS_PACING_HARNESS
+static void esplus_audio_submit_diagnostic_init(
+    esplus_audio_submit_diagnostic_t *diagnostic)
+{
+    if (!diagnostic)
+        return;
+
+    memset(diagnostic, 0, sizeof(*diagnostic));
+    diagnostic->native_called = 0;
+    diagnostic->status = WMP_ESPLUS_SUBMIT_UNCLASSIFIED;
+    diagnostic->raw_status = INT_MIN;
+    diagnostic->mono_submit_enter_ms = esplus_mono_ms();
+}
+
 static wmp_esplus_submit_result_t esplus_submit_finish(
-    esplus_video_submit_diagnostic_t *diagnostic,
+    esplus_video_submit_diagnostic_t *video_diagnostic,
+    esplus_audio_submit_diagnostic_t *audio_diagnostic,
     wmp_esplus_submit_result_t result,
     uint64_t pts_ns_effective)
 {
-    if (diagnostic) {
-        diagnostic->pts_ns_effective = pts_ns_effective;
-        diagnostic->submit_result = result;
+    if (video_diagnostic) {
+        video_diagnostic->pts_ns_effective = pts_ns_effective;
+        video_diagnostic->submit_result = result;
+    }
+    if (audio_diagnostic) {
+        audio_diagnostic->status = result.status;
+        audio_diagnostic->mono_submit_return_ms = esplus_mono_ms();
     }
     return result;
 }
 
 static wmp_esplus_submit_result_t esplus_submit_internal(
     const wmp_esplus_packet_t *packet,
-    esplus_video_submit_diagnostic_t *diagnostic)
+    esplus_video_submit_diagnostic_t *video_diagnostic,
+    esplus_audio_submit_diagnostic_t *audio_diagnostic)
 {
     wmp_esplus_submit_result_t result;
     wmp_esplus_packet_t adjusted_packet;
     const wmp_esplus_packet_t *submit_packet = packet;
     wmp_esplus_call_result_t started;
+    uint64_t audio_clock_pts_ns = 0;
     int diag_first_video_submit = 0;
-    if (diagnostic) {
-        diagnostic->pts_ns_effective = packet && packet->type == WMP_ESPLUS_STREAM_VIDEO
+    if (video_diagnostic) {
+        video_diagnostic->pts_ns_effective = packet && packet->type == WMP_ESPLUS_STREAM_VIDEO
             ? packet->pts_ns : 0;
-        diagnostic->submit_result.status = WMP_ESPLUS_SUBMIT_UNCLASSIFIED;
-        diagnostic->submit_result.raw_status = INT_MIN;
-        diagnostic->mono_submit_completed_ms = 0;
+        video_diagnostic->submit_result.status = WMP_ESPLUS_SUBMIT_UNCLASSIFIED;
+        video_diagnostic->submit_result.raw_status = INT_MIN;
+        video_diagnostic->mono_submit_completed_ms = 0;
     }
+    esplus_audio_submit_diagnostic_init(audio_diagnostic);
 
     if (packet && packet->type == WMP_ESPLUS_STREAM_VIDEO &&
         !__atomic_exchange_n(&s_diag_submit_seen, 1, __ATOMIC_ACQ_REL)) {
@@ -2210,18 +2333,43 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
                  packet->size, (unsigned long long)packet->pts_ns);
     }
     pthread_mutex_lock(&s_lock);
+    if (audio_diagnostic) {
+        uint64_t clock_origin_ns =
+            __atomic_load_n(&s_stream_clock_origin_ns, __ATOMIC_ACQUIRE);
+        uint64_t clock_now_ns = 0;
+
+        audio_diagnostic->player_generation =
+            __atomic_load_n(&s_player_generation, __ATOMIC_ACQUIRE);
+        audio_diagnostic->audio_enabled = s_audio_enabled;
+        audio_diagnostic->audio_ready =
+            __atomic_load_n(&s_audio_ready, __ATOMIC_ACQUIRE);
+        audio_diagnostic->video_ready =
+            __atomic_load_n(&s_video_ready, __ATOMIC_ACQUIRE);
+        audio_diagnostic->prepared =
+            __atomic_load_n(&s_prepared, __ATOMIC_ACQUIRE);
+        audio_diagnostic->started =
+            __atomic_load_n(&s_started, __ATOMIC_ACQUIRE);
+        audio_diagnostic->video_clock_initialized = clock_origin_ns != 0;
+
+        if (clock_origin_ns) {
+            clock_now_ns = esplus_mono_ns();
+            audio_clock_pts_ns = clock_now_ns >= clock_origin_ns
+                ? clock_now_ns - clock_origin_ns : 0;
+        }
+        audio_diagnostic->video_clock_pts_nonzero = audio_clock_pts_ns != 0;
+    }
     if (__atomic_load_n(&s_player_closing, __ATOMIC_ACQUIRE) || s_prepare_terminal) {
         result.status = WMP_ESPLUS_SUBMIT_NOT_PREPARED;
         result.raw_status = INT_MIN;
         pthread_mutex_unlock(&s_lock);
-        return esplus_submit_finish(diagnostic, result,
+        return esplus_submit_finish(video_diagnostic, audio_diagnostic, result,
             submit_packet ? submit_packet->pts_ns : (packet ? packet->pts_ns : 0));
     }
     if (__atomic_load_n(&s_opus_fallback_error, __ATOMIC_ACQUIRE)) {
         result.status = WMP_ESPLUS_SUBMIT_NOT_PREPARED;
         result.raw_status = INT_MIN;
         pthread_mutex_unlock(&s_lock);
-        return esplus_submit_finish(diagnostic, result,
+        return esplus_submit_finish(video_diagnostic, audio_diagnostic, result,
             submit_packet ? submit_packet->pts_ns : (packet ? packet->pts_ns : 0));
     }
     if (packet && packet->type == WMP_ESPLUS_STREAM_VIDEO) {
@@ -2237,7 +2385,7 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
             pthread_mutex_unlock(&s_lock);
             if (diag_first_video_submit)
                 MLT_DIAG("first ESPlus video submit NOT_FORWARDED: ready_to_prepare callback has not arrived");
-            return esplus_submit_finish(diagnostic, result,
+            return esplus_submit_finish(video_diagnostic, audio_diagnostic, result,
             submit_packet ? submit_packet->pts_ns : (packet ? packet->pts_ns : 0));
         }
 
@@ -2256,7 +2404,7 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
             pthread_mutex_unlock(&s_lock);
             if (diag_first_video_submit)
                 MLT_DIAG("first ESPlus video submit NOT_FORWARDED: startup state rejected the feeder");
-            return esplus_submit_finish(diagnostic, result,
+            return esplus_submit_finish(video_diagnostic, audio_diagnostic, result,
             submit_packet ? submit_packet->pts_ns : (packet ? packet->pts_ns : 0));
         }
 
@@ -2291,7 +2439,7 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
                 result.status = WMP_ESPLUS_SUBMIT_REJECTED;
                 result.raw_status = INT_MIN;
                 pthread_mutex_unlock(&s_lock);
-                return esplus_submit_finish(diagnostic, result,
+                return esplus_submit_finish(video_diagnostic, audio_diagnostic, result,
             submit_packet ? submit_packet->pts_ns : (packet ? packet->pts_ns : 0));
             }
             mldiag_player("start", started.raw_status);
@@ -2304,11 +2452,11 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
          * not require start() to have completed before submitting audio.
          */
         if (!s_audio_enabled || !__atomic_load_n(&s_audio_ready, __ATOMIC_ACQUIRE) ||
-            !esplus_stream_clock_pts_ns()) {
+            !(audio_diagnostic ? audio_clock_pts_ns : esplus_stream_clock_pts_ns())) {
             result.status = WMP_ESPLUS_SUBMIT_NOT_PREPARED;
             result.raw_status = INT_MIN;
             pthread_mutex_unlock(&s_lock);
-            return esplus_submit_finish(diagnostic, result,
+            return esplus_submit_finish(video_diagnostic, audio_diagnostic, result,
             submit_packet ? submit_packet->pts_ns : (packet ? packet->pts_ns : 0));
         }
     }
@@ -2317,7 +2465,7 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
         result.status = WMP_ESPLUS_SUBMIT_REJECTED;
         result.raw_status = INT_MIN;
         pthread_mutex_unlock(&s_lock);
-        return esplus_submit_finish(diagnostic, result,
+        return esplus_submit_finish(video_diagnostic, audio_diagnostic, result,
             submit_packet ? submit_packet->pts_ns : (packet ? packet->pts_ns : 0));
     }
     if (packet && packet->type == WMP_ESPLUS_STREAM_VIDEO &&
@@ -2347,7 +2495,16 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
             }
         }
     }
+    if (audio_diagnostic) {
+        audio_diagnostic->mono_native_enter_ms = esplus_mono_ms();
+        audio_diagnostic->native_called = 1;
+    }
     result = wmp_esplus_adapter_submit(&s_adapter, submit_packet);
+    if (audio_diagnostic) {
+        /* Preserve the adapter's raw result before player-state overrides. */
+        audio_diagnostic->raw_status = result.raw_status;
+        audio_diagnostic->mono_native_return_ms = esplus_mono_ms();
+    }
 
     if (__atomic_load_n(&s_player_error, __ATOMIC_ACQUIRE)) {
         result.status = WMP_ESPLUS_SUBMIT_REJECTED;
@@ -2356,8 +2513,8 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
         result.status = WMP_ESPLUS_SUBMIT_NOT_PREPARED;
         result.raw_status = INT_MIN;
     }
-    if (diagnostic)
-        diagnostic->mono_submit_completed_ms = esplus_mono_ms();
+    if (video_diagnostic)
+        video_diagnostic->mono_submit_completed_ms = esplus_mono_ms();
     if (packet && packet->type == WMP_ESPLUS_STREAM_VIDEO)
         ++s_video_tries;
     mldiag_submit(packet && packet->type == WMP_ESPLUS_STREAM_VIDEO,
@@ -2380,12 +2537,12 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
     if (diag_first_video_submit)
         MLT_DIAG("first ESPlus video submit RETURN status=%d raw=%d",
                  (int)result.status, result.raw_status);
-    return esplus_submit_finish(diagnostic, result,
+    return esplus_submit_finish(video_diagnostic, audio_diagnostic, result,
             submit_packet ? submit_packet->pts_ns : (packet ? packet->pts_ns : 0));
 }
 wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
 {
-    return esplus_submit_internal(packet, NULL);
+    return esplus_submit_internal(packet, NULL, NULL);
 }
 
 wmp_esplus_submit_result_t esplus_submit_video(
@@ -2398,9 +2555,25 @@ wmp_esplus_submit_result_t esplus_submit_video(
             diagnostic->mono_submit_completed_ms = 0;
         result.status = WMP_ESPLUS_SUBMIT_INVALID_PACKET;
         result.raw_status = INT_MIN;
-        return esplus_submit_finish(diagnostic, result, 0);
+        return esplus_submit_finish(diagnostic, NULL, result, 0);
     }
-    return esplus_submit_internal(packet, diagnostic);
+    return esplus_submit_internal(packet, diagnostic, NULL);
+}
+
+wmp_esplus_submit_result_t esplus_submit_audio(
+    const wmp_esplus_packet_t *packet,
+    esplus_audio_submit_diagnostic_t *diagnostic)
+{
+    wmp_esplus_submit_result_t result;
+
+    esplus_audio_submit_diagnostic_init(diagnostic);
+    if (!packet || packet->type != WMP_ESPLUS_STREAM_AUDIO) {
+        result.status = WMP_ESPLUS_SUBMIT_INVALID_PACKET;
+        result.raw_status = INT_MIN;
+        return esplus_submit_finish(NULL, diagnostic, result, 0);
+    }
+
+    return esplus_submit_internal(packet, NULL, diagnostic);
 }
 
 #endif /* WMP_ESPLUS_TRANSPORT_TEST */
