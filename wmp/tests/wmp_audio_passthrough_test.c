@@ -96,7 +96,12 @@ void esplus_audio_registration_complete(int success)
 uint64_t esplus_stream_clock_pts_ns(void) { return g_clock_pts_ns; }
 /* This isolated audio-routing harness controls the shared clock explicitly.
  * The lifecycle harness links esplus_player.c and tests the real clock start. */
-void esplus_stream_clock_start(void) {}
+void esplus_stream_clock_start(void)
+{
+    /* Model the real clock-start API: the first audio packet can establish
+     * a non-zero shared-clock origin even when video has not arrived. */
+    if (g_clock_pts_ns == 0) g_clock_pts_ns = 1;
+}
 wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
 {
     wmp_esplus_submit_result_t result;
@@ -237,28 +242,28 @@ static void test_transient_audio_submit_retry_queue(const audio_test_layout_t *l
 
     assert(g_audio_info.channels == (uint32_t)layout->channels);
 
-    /* A packet arriving before the shared video clock is queued, not lost. */
+    /* The first audio packet starts the shared clock without waiting for video.
+     * Force native backpressure so the packet is queued and its payload copied. */
     g_clock_pts_ns = 0;
+    g_next_submit_status = WMP_ESPLUS_SUBMIT_BACKPRESSURE;
     callbacks.decodeAndPlaySample((char *)first, sizeof(first));
     assert(g_submit_count == 0);
     first[0] = 0xee; /* The queued payload must own a copy of the transport buffer. */
 
-    /* A transient native backpressure response keeps the FIFO head in place. */
+    /* Once capacity returns, the FIFO head is retried before the new packet. */
     g_clock_pts_ns = 100000000ull;
-    g_next_submit_status = WMP_ESPLUS_SUBMIT_BACKPRESSURE;
     callbacks.decodeAndPlaySample((char *)second, sizeof(second));
-    assert(g_submit_count == 0);
+    assert(g_submit_count == 2);
 
-    /* Once capacity returns, queued packets are retried in order before new audio. */
     g_clock_pts_ns = 132000000ull;
     callbacks.decodeAndPlaySample((char *)third, sizeof(third));
     assert(g_submit_count == 3);
     assert(g_submitted_first_byte[0] == 0xa1);
     assert(g_submitted_first_byte[1] == 0xb2);
     assert(g_submitted_first_byte[2] == 0xc3);
-    assert(g_submitted_pts[0] == 100000000ull);
-    assert(g_submitted_pts[1] == 132000000ull);
-    assert(g_submitted_pts[2] == 164000000ull);
+    assert(g_submitted_pts[0] == 1ull);
+    assert(g_submitted_pts[1] == 100000000ull);
+    assert(g_submitted_pts[2] == 132000000ull);
     callbacks.cleanup();
 }
 
