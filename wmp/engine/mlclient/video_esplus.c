@@ -299,6 +299,7 @@ static void video_au_trace_flush(void)
         const int originAvailable = LiTakeVideoPtsOriginRecord(r->frame_number, &origin);
         /* MLT_DIAG expands to ((void)0) when MLT_TRACE is disabled. */
         (void)r;
+        (void)originAvailable;
         MLT_DIAG("startup_au frame=%u generation=%llu pts_raw_ns=%llu pts_effective_ns=%llu enqueue_ms=%llu submit_first_ms=%llu submit_accepted_ms=%llu submit_duration_ms=%llu preroll_state=%u attempts=%u backpressure=%u status=%d raw=%d outcome=%u pts_origin_available=%d rtp_ts=%u presentation_us=%llu presentation_us_final=%llu synthetic_pts=%u receive_us=%llu",
                  r->frame_number, (unsigned long long)r->generation,
                  (unsigned long long)r->pts_ns_raw,
