@@ -26,13 +26,14 @@ void LiReportVideoRendererError(void) {}
 
 static int g_fallback_ready, g_fallback_blocked, g_decode_samples, g_decode_channels;
 
-static int g_transcoder_init_result, g_transcoder_init_calls, g_transcoder_cleanup_calls;
+static int g_transcoder_init_result, g_transcoder_init_calls, g_transcoder_init_channels;
+static int g_transcoder_cleanup_calls;
 static unsigned char g_fake_eac3_packet[] = { 0x0b, 0x77, 0x01, 0x02, 0x03, 0x04 };
 
 int opus_eac3_transcoder_init(const void *configuration, int channels)
 {
     (void)configuration;
-    (void)channels;
+    g_transcoder_init_channels = channels;
     ++g_transcoder_init_calls;
     return g_transcoder_init_result;
 }
@@ -142,6 +143,7 @@ static void reset_capture(void)
     g_decode_channels = 2;
     g_transcoder_init_result = 0;
     g_transcoder_init_calls = 0;
+    g_transcoder_init_channels = 0;
     g_transcoder_cleanup_calls = 0;
 }
 
@@ -284,6 +286,8 @@ static void test_opus_passthrough(const audio_test_layout_t *layout)
         assert(((const unsigned char *)g_audio_info.codec_data)[18] == 1);
         assert(((const unsigned char *)g_audio_info.codec_data)[19] == opus.streams);
         assert(((const unsigned char *)g_audio_info.codec_data)[20] == opus.coupledStreams);
+        for (int channel = 0; channel < layout->channels; ++channel)
+            assert(((const unsigned char *)g_audio_info.codec_data)[21 + channel] == (unsigned char)channel);
     }
 
     g_clock_pts_ns = 987654321ull;
@@ -314,6 +318,7 @@ static void test_opus_to_eac3_when_dd_is_requested(const audio_test_layout_t *la
 
     /* DD is requested, but the host selected only OPUS: register software E-AC-3. */
     assert(g_transcoder_init_calls == 1);
+    assert(g_transcoder_init_channels == layout->channels);
     assert(g_audio_info.mime_type == WMP_ESPLUS_AUDIO_MIME_EAC3);
     assert(g_audio_info.bitrate == 640000);
     assert(g_audio_info.channels == (uint32_t)layout->channels && g_audio_info.sample_rate == 48000);
@@ -425,6 +430,7 @@ static void test_opus_to_eac3_unsupported_layout_keeps_native_opus(void)
     assert(callbacks.init(layout->audio_configuration, &opus, NULL, 0) == 0);
     /* The production transcoder intentionally supports only stereo and 5.1. */
     assert(g_transcoder_init_calls == 0);
+    assert(g_transcoder_init_channels == 0);
     assert(g_audio_info.mime_type == WMP_ESPLUS_AUDIO_MIME_OPUS);
     assert(g_audio_info.channels == 8);
     callbacks.cleanup();
