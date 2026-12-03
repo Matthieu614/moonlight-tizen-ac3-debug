@@ -1,0 +1,79 @@
+name: WMP frame-pacer harness infrastructure
+
+on:
+  push:
+    branches:
+      - integration/frame-pacer-1.3.5-pre
+    paths:
+      - "wmp/tests/wmp_frame_pacer_test_support.c"
+      - "wmp/tests/wmp_frame_pacer_test_support.h"
+      - "wmp/tests/wmp_video_transport_test.c"
+      - "wmp/tests/wmp_video_transport_mocks.c"
+      - "wmp/tests/wmp_video_transport_test.sh"
+      - "wmp/engine/mlclient/video_esplus.c"
+      - "wmp/engine/mlclient/esplus_stats.h"
+      - "wmp/tests/wmp_frame_pacer_test.c"
+      - "wmp/tests/wmp_frame_pacer_test.sh"
+      - "wmp/engine/mlclient/esplus_player.c"
+      - "wmp/engine/mlclient/esplus_player.h"
+      - "wmp/engine/mlclient/frame_pacer.h"
+      - ".github/workflows/wmp-frame-pacer-harness-infra.yml"
+  pull_request:
+    branches:
+      - 1.3.5-pre
+    paths:
+      - "wmp/tests/wmp_frame_pacer_test_support.c"
+      - "wmp/tests/wmp_frame_pacer_test_support.h"
+      - "wmp/tests/wmp_video_transport_test.c"
+      - "wmp/tests/wmp_video_transport_mocks.c"
+      - "wmp/tests/wmp_video_transport_test.sh"
+      - "wmp/engine/mlclient/video_esplus.c"
+      - "wmp/engine/mlclient/esplus_stats.h"
+      - "wmp/tests/wmp_frame_pacer_test.c"
+      - "wmp/engine/mlclient/esplus_player.c"
+      - "wmp/engine/mlclient/esplus_player.h"
+      - "wmp/engine/mlclient/frame_pacer.h"
+      - ".github/workflows/wmp-frame-pacer-harness-infra.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  compile-harness-support:
+    name: Compile harness support (${{ matrix.compiler }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Compile with strict warnings
+        env:
+          CC: ${{ matrix.compiler }}
+        run: |
+          set -eu
+          "${CC}" --version
+          "${CC}" \
+            -std=c99 \
+            -D_POSIX_C_SOURCE=200809L \
+            -DWMP_ESPLUS_PACING_HARNESS \
+            -Wall -Wextra -Werror \
+            -pthread \
+            -c wmp/tests/wmp_frame_pacer_test_support.c \
+            -o "${RUNNER_TEMP}/wmp_frame_pacer_test_support.o"
+          test -s "${RUNNER_TEMP}/wmp_frame_pacer_test_support.o"
+
+      - name: Build and run native ESPlus frame-pacer scenarios with sanitizers
+        env:
+          CC: ${{ matrix.compiler }}
+        run: |
+          set -eu
+          bash wmp/tests/wmp_frame_pacer_test.sh
+
+      - name: Run real SPSC transport scenarios with sanitizers
+        run: |
+          set -eu
+          bash wmp/tests/wmp_video_transport_test.sh
