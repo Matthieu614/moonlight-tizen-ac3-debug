@@ -2480,9 +2480,9 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
         }
 
         /*
-         * The first video unit establishes the common monotonic PTS origin.
-         * Audio may now be submitted while prepare_async is still completing,
-         * so it shares this clock instead of being discarded until start().
+         * The first media unit establishes the common monotonic PTS origin.
+         * Audio may be submitted while prepare_async is still completing,
+         * and both streams share this origin instead of waiting for start().
          */
         esplus_stream_clock_start_locked();
 
