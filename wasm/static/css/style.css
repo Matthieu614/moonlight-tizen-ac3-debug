@@ -2998,12 +2998,6 @@ body[data-color-theme="black-orange"] #background-layer {
 #main-ui-layer[data-ambient-background="waves"].waves-active .ambient-wave-wrapper {
     will-change: transform, opacity;
 }
-#main-ui-layer[data-ambient-background="waves"].waves-active .ambient-wave-wrapper.ambient-wave-webgl-active #ambient-wave-svg {
-    visibility: hidden;
-}
-.ambient-wave-wrapper.ambient-wave-webgl-active #ambient-wave-svg path {
-    animation-play-state: paused;
-}
 .ambient-wave-webgl {
     position: absolute;
     inset: 0;
