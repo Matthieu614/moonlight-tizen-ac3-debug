@@ -133,6 +133,15 @@
 
   function restoreFallback(event) {
     event.preventDefault();
+    observer.disconnect();
+
+    // If only one of the two contexts was lost, explicitly release the other.
+    var survivingGl = event.currentTarget === upperCanvas ? lowerGl : upperGl;
+    if (survivingGl) {
+      var extension = survivingGl.getExtension('WEBGL_lose_context');
+      if (extension) extension.loseContext();
+    }
+
     if (upperCanvas.parentNode) upperCanvas.parentNode.removeChild(upperCanvas);
     if (lowerCanvas.parentNode) lowerCanvas.parentNode.removeChild(lowerCanvas);
     activateCssFallback();
