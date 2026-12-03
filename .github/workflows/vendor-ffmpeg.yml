@@ -6,6 +6,7 @@ on:
       - fix/audio-lifecycle-barrier
     paths:
       - ffmpeg-9.0.2-sources.zip
+  workflow_dispatch:
 
 permissions:
   contents: write
