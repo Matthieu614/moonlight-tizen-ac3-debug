@@ -15,6 +15,14 @@ static pthread_mutex_t s_lock;
 static pthread_mutex_t s_audio_lifecycle_lock;
 static pthread_cond_t s_audio_lifecycle_cond;
 
+static pthread_mutex_t g_gate_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_gate_cond = PTHREAD_COND_INITIALIZER;
+static bool g_block_preroll;
+static bool g_preroll_entered;
+static bool g_release_preroll;
+static unsigned g_preroll_waiters;
+static bool g_lifecycle_wait_seen;
+
 #define MAX_TRACKED_THREADS 64
 #define MAX_TRACKED_LOCKS 16
 
@@ -197,14 +205,6 @@ int __wrap_pthread_cond_wait(pthread_cond_t *cond, pthread_mutex_t *mutex)
     restore_held_after_cond_wait(mutex);
     return rc;
 }
-
-static pthread_mutex_t g_gate_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t g_gate_cond = PTHREAD_COND_INITIALIZER;
-static bool g_block_preroll;
-static bool g_preroll_entered;
-static bool g_release_preroll;
-static unsigned g_preroll_waiters;
-static bool g_lifecycle_wait_seen;
 
 void esplus_audio_preroll_record(uint32_t bytes, uint32_t codec)
 {
