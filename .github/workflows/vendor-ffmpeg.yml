@@ -1,7 +1,11 @@
 name: Vendor FFmpeg sources
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - fix/audio-lifecycle-barrier
+    paths:
+      - ffmpeg-9.0.2-sources.zip
 
 permissions:
   contents: write
@@ -18,7 +22,7 @@ jobs:
           submodules: false
           fetch-depth: 1
 
-      - name: Import and verify FFmpeg 9.0.2
+      - name: Import and verify uploaded FFmpeg 9.0.2 archive
         shell: bash
         env:
           FFMPEG_COMMIT: 946fcce07b6dcd0331c8cc609192aeff5e1924f8
@@ -27,47 +31,39 @@ jobs:
           set -euo pipefail
 
           test "$(git branch --show-current)" = "fix/audio-lifecycle-barrier"
+          test -s ffmpeg-9.0.2-sources.zip
           test -f .gitmodules
           test "$(git ls-files -s ffmpeg | awk 'NR == 1 {print $1}')" = "160000"
           test "$(git ls-files -s ffmpeg | awk 'NR == 1 {print $2}')" = "$FFMPEG_COMMIT"
 
           # Preserve and verify the unrelated nanors submodule.
-          git config -f .gitmodules --get submodule.moonlight-common-c/nanors.path
           test "$(git config -f .gitmodules --get submodule.moonlight-common-c/nanors.path)" = "moonlight-common-c/nanors"
           test "$(git config -f .gitmodules --get submodule.moonlight-common-c/nanors.url)" = "https://github.com/sleepybishop/nanors.git"
           test "$(git ls-files -s moonlight-common-c/nanors | awk 'NR == 1 {print $1}')" = "160000"
 
-          src="$RUNNER_TEMP/ffmpeg-upstream"
-          verify="$RUNNER_TEMP/ffmpeg-verify"
-          mkdir -p "$src"
-
-          git -C "$src" init
-          git -C "$src" remote add origin https://github.com/FFmpeg/FFmpeg.git
-          git -C "$src" -c http.version=HTTP/1.1 fetch --depth 1 origin "$FFMPEG_COMMIT"
-          git -C "$src" checkout --detach FETCH_HEAD
-          test "$(git -C "$src" rev-parse HEAD)" = "$FFMPEG_COMMIT"
-          test "$(git -C "$src" rev-parse 'HEAD^{tree}')" = "$FFMPEG_TREE"
-
-          # Replace only the FFmpeg gitlink with its exact upstream source tree.
+          # Replace only the FFmpeg gitlink with the uploaded source archive.
           git rm --cached ffmpeg
           rm -rf ffmpeg
           mkdir ffmpeg
-          git -C "$src" archive --format=tar HEAD | tar -xf - -C ffmpeg
+          unzip -q ffmpeg-9.0.2-sources.zip -d ffmpeg
           test -s ffmpeg/configure
 
-          # Independently hash the extracted files and compare with upstream.
+          # Verify the extracted Git tree against the pinned upstream tree.
+          verify="$RUNNER_TEMP/ffmpeg-verify"
           git init --quiet "$verify"
           cp -a ffmpeg/. "$verify/"
-          git -C "$verify" add -A
+          git -C "$verify" add -f -A
           extracted_tree="$(git -C "$verify" write-tree)"
           test "$extracted_tree" = "$FFMPEG_TREE"
 
-          # Remove only FFmpeg's submodule declaration; retain nanors verbatim.
+          # Remove only FFmpeg's submodule declaration; retain nanors.
           git config -f .gitmodules --remove-section submodule.ffmpeg
           test "$(git config -f .gitmodules --get-regexp '^submodule\.' | wc -l)" -eq 2
           test "$(git config -f .gitmodules --get submodule.moonlight-common-c/nanors.path)" = "moonlight-common-c/nanors"
           test "$(git config -f .gitmodules --get submodule.moonlight-common-c/nanors.url)" = "https://github.com/sleepybishop/nanors.git"
 
+          # Do not keep the uploaded ZIP in the source repository.
+          git rm ffmpeg-9.0.2-sources.zip
           git add .gitmodules ffmpeg
           test "$(git ls-files -s ffmpeg/configure | awk 'NR == 1 {print $1}')" = "100644"
           test "$(git ls-files -s moonlight-common-c/nanors | awk 'NR == 1 {print $1}')" = "160000"
