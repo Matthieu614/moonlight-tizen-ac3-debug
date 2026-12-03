@@ -579,9 +579,11 @@ static bool run_concurrency_suite(void)
 {
     bool ok = true;
     if (!test_begin_waits_for_producer()) { fprintf(stderr, "Begin did not drain producer\n"); ok = false; }
+    if (!test_begin_waits_for_all_producers()) { fprintf(stderr, "Begin did not drain all producers\n"); ok = false; }
     if (!test_cleanup_waits_and_wins()) { fprintf(stderr, "Cleanup did not drain producer\n"); ok = false; }
     if (!test_stop_rejects_new_producers()) { fprintf(stderr, "Stop did not reject producer\n"); ok = false; }
     if (!test_begin_exclusion_and_generation()) { fprintf(stderr, "Begin exclusion/generation failed\n"); ok = false; }
+    if (!test_cleanup_prevents_late_resume()) { fprintf(stderr, "Late End reopened after cleanup\n"); ok = false; }
     if (!test_readiness_matrix()) { fprintf(stderr, "Readiness matrix failed\n"); ok = false; }
     bool ordered = false;
     if (!check_tracker_clean(&ordered)) ok = false;
