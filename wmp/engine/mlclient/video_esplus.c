@@ -295,6 +295,8 @@ static void video_au_trace_flush(void)
     uint32_t i;
     for (i = 0; i < s_video_au_trace_count; ++i) {
         const video_au_trace_record_t *r = &s_video_au_trace[i];
+        /* MLT_DIAG expands to ((void)0) when MLT_TRACE is disabled. */
+        (void)r;
         MLT_DIAG("startup_au frame=%u generation=%llu pts_raw_ns=%llu pts_effective_ns=%llu enqueue_ms=%llu submit_first_ms=%llu submit_accepted_ms=%llu submit_duration_ms=%llu preroll_state=%u attempts=%u backpressure=%u status=%d raw=%d outcome=%u",
                  r->frame_number, (unsigned long long)r->generation,
                  (unsigned long long)r->pts_ns_raw,
