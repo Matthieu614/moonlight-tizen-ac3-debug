@@ -481,19 +481,23 @@ static bool test_begin_waits_for_all_producers(void)
 }
 static bool test_cleanup_waits_and_wins(void)
 {
-    pthread_t producer, cleanup;
+    pthread_t first, second, cleanup;
     reset_lifecycle(); gate_reset(true);
-    if (pthread_create(&producer, NULL, producer_thread, NULL) != 0) return false;
-    wait_preroll_entered();
+    if (pthread_create(&first, NULL, producer_thread, NULL) != 0) return false;
+    if (pthread_create(&second, NULL, producer_thread, NULL) != 0) return false;
+    wait_preroll_waiters(2);
     if (pthread_create(&cleanup, NULL, cleanup_thread, NULL) != 0) return false;
     wait_lifecycle_wait();
-    release_preroll();
-    pthread_join(producer, NULL); pthread_join(cleanup, NULL);
     pthread_mutex_lock(&s_audio_lifecycle_lock);
-    bool ok = s_audio_closing && !s_audio_accepting &&
-              !s_audio_rebuilding && s_audio_active_producers == 0;
+    bool both_active = s_audio_closing && s_audio_active_producers == 2;
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
-    return ok;
+    release_preroll();
+    pthread_join(first, NULL); pthread_join(second, NULL); pthread_join(cleanup, NULL);
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    bool drained = s_audio_closing && !s_audio_accepting &&
+                   !s_audio_rebuilding && s_audio_active_producers == 0;
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
+    return both_active && drained;
 }
 static bool test_stop_rejects_new_producers(void)
 {
