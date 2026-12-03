@@ -265,7 +265,13 @@ static int bind_add(wmp_esplus_adapter_t *a)
     if (s_add_adapter && s_add_adapter != a) return -1;
     if (!error_reg || !buffer_reg || !conflict_reg || !seek_reg || !ready_reg || !prepared_reg)
         return -1;
+    /*
+     * The ADD ABI declares these registration functions as void-returning.
+     * Unlike SET, it exposes no status to validate; successful invocation is
+     * the strongest registration confirmation available through this ABI.
+     */
     s_add_adapter = a;
+    ABI_LOG("bind_add registering callbacks player=%p adapter=%p", a->player, (void *)a);
     error_reg(a->player, add_error);
     buffer_reg(a->player, add_buffer);
     conflict_reg(a->player, add_conflict);
@@ -273,6 +279,7 @@ static int bind_add(wmp_esplus_adapter_t *a)
     ready_reg(a->player, add_ready);
     prepared_reg(a->player, add_prepared);
     if (eos_reg) eos_reg(a->player, add_eos);
+    ABI_LOG("bind_add COMPLETE (void-returning registration ABI)");
     return 0;
 }
 
