@@ -10334,14 +10334,6 @@ function updateAmbientBackgroundActivation(activate) {
   if (activate) {
     var activated = activateAmbientBackground();
     ambientBackgroundMainActive = activated && ambientBackgroundPreset !== 'none';
-    if (ambientBackgroundScreensaverSuspended && ambientBackgroundMainActive) {
-      var lifecycle = AMBIENT_BACKGROUND_LIFECYCLE[ambientBackgroundPreset] || AMBIENT_BACKGROUND_LIFECYCLE.none;
-      try {
-        lifecycle.pause();
-      } catch (error) {
-        console.warn('[ambient] Could not pause a newly activated background while the screensaver is visible:', error);
-      }
-    }
   } else {
     deactivateAmbientBackground();
   }
