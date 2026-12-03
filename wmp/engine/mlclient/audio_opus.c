@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <pthread.h>
 #include "opus_multistream.h"
 #include "opus_eac3_transcoder.h"
 
@@ -39,6 +40,13 @@ static int s_opus_eac3_pts_initialized;
 static uint64_t s_opus_eac3_next_pts_ns;
 
 #define OPUS_MAX_FRAME_SAMPLES 5760
+
+static pthread_mutex_t s_audio_lifecycle_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_audio_lifecycle_cond = PTHREAD_COND_INITIALIZER;
+static int s_audio_accepting;
+static int s_audio_rebuilding;
+static int s_audio_closing;
+static unsigned s_audio_active_producers;
 
 static uint64_t opus_monotonic_ns(void)
 {
@@ -88,6 +96,39 @@ static volatile int s_audio_codec_active;
 int AudEsplus_GetActiveAudioCodec(void)
 {
     return __atomic_load_n(&s_audio_codec_active, __ATOMIC_ACQUIRE);
+}
+
+int AudEsplus_BeginAudioRebuild(void)
+{
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    if (s_audio_closing || s_audio_rebuilding) {
+        pthread_mutex_unlock(&s_audio_lifecycle_lock);
+        return 0;
+    }
+    s_audio_accepting = 0;
+    s_audio_rebuilding = 1;
+    while (s_audio_active_producers != 0 && !s_audio_closing)
+        pthread_cond_wait(&s_audio_lifecycle_cond, &s_audio_lifecycle_lock);
+    if (s_audio_closing) {
+        s_audio_rebuilding = 0;
+        pthread_cond_broadcast(&s_audio_lifecycle_cond);
+        pthread_mutex_unlock(&s_audio_lifecycle_lock);
+        return 0;
+    }
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
+    return 1;
+}
+
+void AudEsplus_EndAudioRebuild(unsigned generation)
+{
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    if (!s_audio_closing && s_audio_rebuilding &&
+        generation == esplus_player_generation()) {
+        s_audio_rebuilding = 0;
+        s_audio_accepting = 1;
+        pthread_cond_broadcast(&s_audio_lifecycle_cond);
+    }
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
 }
 
 /* Consumed once per one-second statistics snapshot by the native host. */
@@ -187,6 +228,18 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
 
     (void)context;
     (void)flags;
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    if (s_audio_active_producers != 0) {
+        s_audio_accepting = 0;
+        s_audio_closing = 1;
+        pthread_mutex_unlock(&s_audio_lifecycle_lock);
+        ALOG("audio renderer init rejected while previous producers remain active\\n");
+        return -1;
+    }
+    s_audio_accepting = 1;
+    s_audio_rebuilding = 0;
+    s_audio_closing = 0;
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
     MLT_DIAG("audio renderer init ENTER audio_config=0x%x", audioConfig);
     s_opus_head_size = 0;
     opus_software_decoder_destroy();
@@ -339,10 +392,28 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
 }
 
 static void ar_start(void) {}
-static void ar_stop(void) {}
+
+static void ar_stop(void)
+{
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    s_audio_accepting = 0;
+    s_audio_rebuilding = 0;
+    s_audio_closing = 1;
+    pthread_cond_broadcast(&s_audio_lifecycle_cond);
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
+}
 
 static void ar_cleanup(void)
 {
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    s_audio_accepting = 0;
+    s_audio_rebuilding = 0;
+    s_audio_closing = 1;
+    pthread_cond_broadcast(&s_audio_lifecycle_cond);
+    while (s_audio_active_producers != 0)
+        pthread_cond_wait(&s_audio_lifecycle_cond, &s_audio_lifecycle_lock);
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
+
     s_dolby = 0;
     s_opus_head_size = 0;
     opus_software_decoder_destroy();
@@ -369,7 +440,17 @@ static void ar_decodePlay(char *data, int len)
     wmp_esplus_submit_result_t result;
     uint64_t duration_ns;
 
-    if (!data || len <= 0 || s_opus_fallback_failed) return;
+    if (!data || len <= 0) return;
+
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    if (!s_audio_accepting || s_audio_rebuilding || s_audio_closing) {
+        pthread_mutex_unlock(&s_audio_lifecycle_lock);
+        return;
+    }
+    ++s_audio_active_producers;
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
+
+    if (s_opus_fallback_failed) goto producer_done;
 
     esplus_audio_preroll_record((uint32_t)len, __atomic_load_n(&s_audio_codec_candidate, __ATOMIC_ACQUIRE));
 
@@ -383,7 +464,7 @@ static void ar_decodePlay(char *data, int len)
                 ALOG("OPUS rejected by ESPlus and libopus fallback is unavailable\n");
                 LiReportVideoRendererError();
             }
-            return;
+            goto producer_done;
         }
 
         /* The ESPlus recovery worker has already rebuilt and registered the
@@ -408,20 +489,20 @@ static void ar_decodePlay(char *data, int len)
         int i;
         int collect_transcode_stats =
             __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE);
-        if (s_opus_eac3_failed) return;
+        if (s_opus_eac3_failed) goto producer_done;
         if (opus_eac3_transcoder_process((const uint8_t *)data, len,
                 collect_transcode_stats, encoded_data, encoded_sizes, 8, &encoded_count) != 0) {
             s_opus_eac3_failed = 1;
             ALOG("FFmpeg OPUS -> E-AC-3 transcode failed; terminating the audio renderer\n");
             LiReportVideoRendererError();
-            return;
+            goto producer_done;
         }
         frame_samples = opus_eac3_transcoder_frame_samples();
         if (frame_samples <= 0) {
             s_opus_eac3_failed = 1;
             ALOG("FFmpeg E-AC-3 encoder returned an invalid frame size\n");
             LiReportVideoRendererError();
-            return;
+            goto producer_done;
         }
         if (collect_transcode_stats &&
             __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
@@ -448,7 +529,7 @@ static void ar_decodePlay(char *data, int len)
                      (int)result.status, result.raw_status);
             }
         }
-        return;
+        goto producer_done;
     }
 
     if (s_opus_software_active) {
@@ -460,7 +541,7 @@ static void ar_decodePlay(char *data, int len)
         uint64_t decode_end_ns = measure_decode ? opus_monotonic_ns() : 0;
         if (samples <= 0) {
             ALOG("libopus packet decode failed: %d\n", samples);
-            return;
+            goto producer_done;
         }
         if (decode_start_ns != 0 && decode_end_ns >= decode_start_ns) {
             uint64_t elapsed_us = (decode_end_ns - decode_start_ns + 500ull) / 1000ull;
@@ -485,7 +566,7 @@ static void ar_decodePlay(char *data, int len)
                  result.status != WMP_ESPLUS_SUBMIT_NOT_PREPARED)
             ALOG("submit PCM audio failed status=%d raw=%d\n",
                  (int)result.status, result.raw_status);
-        return;
+        goto producer_done;
     }
 
     duration_ns = s_dolby
@@ -509,6 +590,12 @@ static void ar_decodePlay(char *data, int len)
         result.status != WMP_ESPLUS_SUBMIT_NOT_PREPARED)
         ALOG("submit %s audio failed status=%d raw=%d\n",
              s_dolby ? "Dolby" : "Opus", (int)result.status, result.raw_status);
+producer_done:
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    --s_audio_active_producers;
+    if (s_audio_active_producers == 0)
+        pthread_cond_broadcast(&s_audio_lifecycle_cond);
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
 }
 
 void AudEsplus_FillCallbacks(PAUDIO_RENDERER_CALLBACKS callbacks)
