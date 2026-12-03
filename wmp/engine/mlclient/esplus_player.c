@@ -725,8 +725,6 @@ void esplus_stream_clock_start(void)
     uint64_t now = esplus_mono_ns();
     (void)__atomic_compare_exchange_n(&s_stream_clock_origin_ns, &expected, now,
                                       0, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE);
-    /* Called only from esplus_submit_internal() while s_lock is held. */
-    esplus_audio_rebuild_maybe_resume_locked();
 }
 
 uint64_t esplus_stream_clock_pts_ns(void)
@@ -2449,6 +2447,8 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
          * so it shares this clock instead of being discarded until start().
          */
         esplus_stream_clock_start();
+        /* s_lock is held here; this is the lock-aware readiness notification. */
+        esplus_audio_rebuild_maybe_resume_locked();
 
         /*
          * start() remains strictly after prepare_async_done(true), but packet
