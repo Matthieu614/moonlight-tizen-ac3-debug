@@ -105,6 +105,7 @@
     if (!eligible()) {
       clearIdleTimeout(); hide(); return;
     }
+    if (!screensaverVisible) setAmbientRenderersPaused(false);
     if (screensaverVisible || idleTimeout !== null) return;
     idleTimeout = window.setTimeout(function() {
       idleTimeout = null;
