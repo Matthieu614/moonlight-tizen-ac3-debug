@@ -169,6 +169,11 @@ body[data-color-theme="black-orange"] #background-layer {
     height: 100%;
     pointer-events: none;
 }
+
+/* The SVG grain belongs only to the CSS fallback, never over the WebGL surface. */
+#background-layer.background-webgl-active::after {
+    display: none;
+}
 /* This root state overrides every descendant's visibility and interaction state. */
 #main-ui-layer.ui-inactive {
     display: none !important;
