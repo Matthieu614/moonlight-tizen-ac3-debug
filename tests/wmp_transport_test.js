@@ -77,24 +77,75 @@ assert.ok(engineApi.includes('ml_avoc_cloud_game_mode_session_begin(game_mode)')
   engineApi.includes('ml_avoc_cloud_game_mode_session_end()'),
   'WMP must initialize and end AVOC session state around the native connection lifecycle');
 
-const transportRetryStart = videoEsplus.indexOf('for (;;) {', videoEsplus.indexOf('static void *video_transport_consumer'));
-const transportSubmitCall = videoEsplus.indexOf('result = esplus_submit(&entry.packet);', transportRetryStart);
-const transportRetryAbortCheck = videoEsplus.indexOf('video_transport_should_abort_submit(&transition_aborted)', transportRetryStart);
-const transportRetrySleep = videoEsplus.indexOf('nanosleep(&delay, NULL)', transportRetryStart);
-assert.ok(videoEsplus.includes('abort_submit = s_video_transport_transitioning ||') &&
-  videoEsplus.includes('int transition_aborted = 0;') &&
-  transportRetryAbortCheck >= 0 && transportRetryAbortCheck < transportSubmitCall &&
-  transportRetrySleep > transportSubmitCall &&
-  videoEsplus.indexOf('video_transport_should_abort_submit(&transition_aborted)', transportSubmitCall) < transportRetrySleep &&
-  videoEsplus.includes('if (transition_aborted) {'),
-  'BACKPRESSURE retries must stop at a transport transition and discard the interrupted AU through common cleanup');
-const transportCleanupStart = videoEsplus.indexOf('video_transport_release_slot();', transportRetrySleep);
-assert.ok(transportCleanupStart > transportRetrySleep &&
-  videoEsplus.indexOf('video_transport_return_buffer_locked(entry.buffer_index);', transportCleanupStart) > transportCleanupStart &&
-  videoEsplus.indexOf('s_video_transport_submit_inflight = 0;', transportCleanupStart) > transportCleanupStart &&
-  videoEsplus.indexOf('pthread_cond_broadcast(&s_video_transport_cond);', transportCleanupStart) > transportCleanupStart,
-  'transition-aborted submits must release the SPSC slot, return the payload, clear inflight, and wake transition waiters');
-const idrSuccessStart = videoEsplus.indexOf('if (entry.is_idr) {', transportSubmitCall);
+const transportConsumerStart = videoEsplus.indexOf('static void *video_transport_consumer');
+const transportConsumerEnd = videoEsplus.indexOf('static int video_transport_start', transportConsumerStart);
+const transportConsumer = videoEsplus.slice(transportConsumerStart, transportConsumerEnd);
+const transportAbortHelperStart = videoEsplus.indexOf('static int video_transport_should_abort_submit(');
+const transportAbortHelperEnd = videoEsplus.indexOf('\n}', transportAbortHelperStart);
+const transportAbortHelper = videoEsplus.slice(transportAbortHelperStart, transportAbortHelperEnd);
+const transportSubmitCall = transportConsumer.indexOf(
+  'result = esplus_submit_video(&entry.packet, &submit_diagnostic);'
+);
+const transportRetryAbortChecks = [];
+let transportRetryAbortOffset = transportConsumer.indexOf(
+  'video_transport_should_abort_submit(&transition_aborted)'
+);
+while (transportRetryAbortOffset >= 0) {
+  transportRetryAbortChecks.push(transportRetryAbortOffset);
+  transportRetryAbortOffset = transportConsumer.indexOf(
+    'video_transport_should_abort_submit(&transition_aborted)',
+    transportRetryAbortOffset + 1
+  );
+}
+const transportBackpressureBranch = transportConsumer.indexOf(
+  'if (result.status != WMP_ESPLUS_SUBMIT_BACKPRESSURE)',
+  transportSubmitCall
+);
+const transportRetrySleep = transportConsumer.indexOf('nanosleep(&delay, NULL)', transportSubmitCall);
+const transportTransitionOutcome = transportConsumer.indexOf('if (transition_aborted) {', transportSubmitCall);
+assert.ok(
+  transportConsumerStart >= 0 &&
+  transportConsumerEnd > transportConsumerStart &&
+  transportAbortHelper.includes('s_video_transport_transitioning') &&
+  transportAbortHelper.includes('s_video_transport_stopping') &&
+  transportAbortHelper.includes('s_video_transport_paused') &&
+  transportAbortHelper.includes('s_video_transport_fatal') &&
+  transportConsumer.includes('int transition_aborted = 0;') &&
+  transportSubmitCall >= 0 &&
+  transportRetryAbortChecks.length >= 2 &&
+  transportRetryAbortChecks[0] < transportSubmitCall &&
+  transportBackpressureBranch > transportSubmitCall &&
+  transportRetryAbortChecks[1] > transportBackpressureBranch &&
+  transportRetryAbortChecks[1] < transportRetrySleep &&
+  transportRetrySleep > transportRetryAbortChecks[1] &&
+  transportConsumer.includes('result.status != WMP_ESPLUS_SUBMIT_BACKPRESSURE') &&
+  transportTransitionOutcome > transportRetrySleep,
+  'each native submit must be guarded by a transport-state check, and BACKPRESSURE must recheck the transition before sleeping/retrying');
+const transportCleanupStart = transportConsumer.indexOf(
+  'video_transport_release_slot();',
+  transportTransitionOutcome
+);
+const transportReturnBuffer = transportConsumer.indexOf(
+  'video_transport_return_buffer_locked(entry.buffer_index);',
+  transportCleanupStart
+);
+const transportClearInflight = transportConsumer.indexOf(
+  's_video_transport_submit_inflight = 0;',
+  transportReturnBuffer
+);
+const transportWakeWaiters = transportConsumer.indexOf(
+  'pthread_cond_broadcast(&s_video_transport_cond);',
+  transportClearInflight
+);
+assert.ok(
+  transportTransitionOutcome >= 0 &&
+  transportCleanupStart > transportTransitionOutcome &&
+  transportReturnBuffer > transportCleanupStart &&
+  transportClearInflight > transportReturnBuffer &&
+  transportWakeWaiters > transportClearInflight,
+  'transition-aborted submits must reach common cleanup that releases the SPSC slot and payload, clears inflight, and wakes transition waiters'
+);
+const idrSuccessStart = videoEsplus.indexOf('if (entry.is_idr) {', transportConsumerStart + transportSubmitCall);
 const idrSuccessEnd = videoEsplus.indexOf('if (entry.hdr_active', idrSuccessStart);
 const idrSuccessBlock = videoEsplus.slice(idrSuccessStart, idrSuccessEnd);
 assert.ok(idrSuccessBlock.includes('entry.generation == observed_generation') &&
