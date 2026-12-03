@@ -132,7 +132,7 @@ namespace MoonlightWmpHost
                         Environment.NewLine);
                     int keepLength = DiagnosticLogMaxBytes - marker.Length;
                     int start = Math.Max(0, combined.Length - keepLength);
-                    while (start < combined.Length && start > 0 && combined[start - 1] != (byte)'\\n')
+                    while (start < combined.Length && start > 0 && combined[start - 1] != (byte)'\n')
                         start++;
 
                     int tailLength = combined.Length - start;
