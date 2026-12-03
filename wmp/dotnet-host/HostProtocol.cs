@@ -1307,12 +1307,17 @@ namespace MoonlightWmpHost
             {
                 if (!_statsEnabled) return false;
                 Event(appId, remotePort, "StatMsg: " + detail, null);
-                if (_statsSnapshotPending)
-                {
-                    Event(appId, remotePort, "StatsSnapshotMsg: 1", null);
-                    _statsSnapshotPending = false;
-                }
                 return true;
+            }
+        }
+
+        private static void SendStatsSnapshotCompleteIfEnabled(string appId, string remotePort)
+        {
+            lock (Gate)
+            {
+                if (!_statsEnabled || !_statsSnapshotPending) return;
+                Event(appId, remotePort, "StatsSnapshotMsg: 1", null);
+                _statsSnapshotPending = false;
             }
         }
 
@@ -1805,6 +1810,17 @@ namespace MoonlightWmpHost
                     lock (Gate) collectStats = _statsEnabled;
                     if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
 
+                    if (streamInfo.HostLatencyMaxTenthsMs != 0)
+                    {
+                        string hostLatency = "HostLatencyMsg: " +
+                            (streamInfo.HostLatencyMinTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "," +
+                            (streamInfo.HostLatencyMaxTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "," +
+                            (streamInfo.HostLatencyAvgTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
+                        SendStatsEventIfEnabled(appId, remotePort, hostLatency, null);
+                    }
+                    lock (Gate) collectStats = _statsEnabled;
+                    if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
+
                     string graphMessage = "GraphMsg: " +
                         streamInfo.NetworkRttMs.ToString(CultureInfo.InvariantCulture) + "," +
                         streamInfo.NetworkVarianceMs.ToString(CultureInfo.InvariantCulture) + "," +
@@ -1817,17 +1833,7 @@ namespace MoonlightWmpHost
                         captureTiming.MaxLatencyUs.ToString(CultureInfo.InvariantCulture) + "," +
                         captureTiming.AverageLatencyUs.ToString(CultureInfo.InvariantCulture);
                     SendStatsEventIfEnabled(appId, remotePort, graphMessage, null);
-                    lock (Gate) collectStats = _statsEnabled;
-                    if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
-
-                    if (streamInfo.HostLatencyMaxTenthsMs != 0)
-                    {
-                        string hostLatency = "HostLatencyMsg: " +
-                            (streamInfo.HostLatencyMinTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "," +
-                            (streamInfo.HostLatencyMaxTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "," +
-                            (streamInfo.HostLatencyAvgTenthsMs / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
-                        SendStatsEventIfEnabled(appId, remotePort, hostLatency, null);
-                    }
+                    SendStatsSnapshotCompleteIfEnabled(appId, remotePort);
                     }
                 }
                 catch (Exception ex)
