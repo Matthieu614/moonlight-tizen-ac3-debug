@@ -6908,14 +6908,14 @@ const AMBIENT_BACKGROUND_PRESETS = {
   'waves': 'waves-active',
   'bubbles': 'bubbles-active',
   'symbols': 'symbols-active',
-  'pipelines': 'pipelines-active',
+  'bands': 'bands-active',
   'ground': 'ground-active',
   'cells': 'cells-active',
   'none': null
 };
 // These presets have no HTML/CSS renderer and must stay out of the menu
 // unless the shared WebGL 2.0 capability probe succeeds.
-const AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS = ['pipelines', 'ground', 'cells'];
+const AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS = ['bands', 'ground', 'cells'];
 var ambientBackgroundPreset = 'waves';
 var ambientBackgroundPreferenceLoaded = false;
 // Keep animated backgrounds stopped until background services, saved hosts and
@@ -10101,14 +10101,14 @@ function deactivateAmbientSymbolsBackground() {
   ambientSymbolsContainer = null;
 }
 
-function activateAmbientPipelinesBackground(target) {
-  var container = target || ensureAmbientBackgroundElement('pipelines');
-  return !!(container && window.AmbientPipelinesWebGL && window.AmbientPipelinesWebGL.start(container));
+function activateAmbientBandsBackground(target) {
+  var container = target || ensureAmbientBackgroundElement('bands');
+  return !!(container && window.AmbientBandsWebGL && window.AmbientBandsWebGL.start(container));
 }
 
-function deactivateAmbientPipelinesBackground() {
-  if (window.AmbientPipelinesWebGL) window.AmbientPipelinesWebGL.stop();
-  removeAmbientBackgroundElement('pipelines');
+function deactivateAmbientBandsBackground() {
+  if (window.AmbientBandsWebGL) window.AmbientBandsWebGL.stop();
+  removeAmbientBackgroundElement('bands');
 }
 
 function activateAmbientGroundBackground(target) {
@@ -10137,7 +10137,7 @@ var AMBIENT_BACKGROUND_ELEMENTS = {
   waves: {id: 'ambient-trails', parent: 'main-content'},
   bubbles: {id: 'ambient-bubbles', parent: 'main-content'},
   symbols: {id: 'ambient-symbols', parent: 'main-content'},
-  pipelines: {id: 'ambient-pipelines', parent: 'main-ui-layer'},
+  bands: {id: 'ambient-bands', parent: 'main-ui-layer'},
   ground: {id: 'ambient-ground', parent: 'main-ui-layer'},
   cells: {id: 'ambient-cells', parent: 'main-ui-layer'}
 };
@@ -10231,11 +10231,11 @@ var AMBIENT_BACKGROUND_LIFECYCLE = {
       else setAmbientBackgroundCssAnimationPaused('symbols', false);
     }
   },
-  pipelines: {
-    activate: activateAmbientPipelinesBackground,
-    deactivate: deactivateAmbientPipelinesBackground,
-    pause: function() { if (window.AmbientPipelinesWebGL) window.AmbientPipelinesWebGL.pause(); },
-    resume: function() { if (window.AmbientPipelinesWebGL) window.AmbientPipelinesWebGL.resume(); }
+  bands: {
+    activate: activateAmbientBandsBackground,
+    deactivate: deactivateAmbientBandsBackground,
+    pause: function() { if (window.AmbientBandsWebGL) window.AmbientBandsWebGL.pause(); },
+    resume: function() { if (window.AmbientBandsWebGL) window.AmbientBandsWebGL.resume(); }
   },
   ground: {
     activate: activateAmbientGroundBackground,
@@ -10358,7 +10358,7 @@ function applyAmbientBackgroundPreset(preset, persist) {
     var presetLabelKey = ambientBackgroundPreset === 'none' ? 'None' :
       (ambientBackgroundPreset === 'bubbles' ? 'Bubbles' :
         (ambientBackgroundPreset === 'symbols' ? 'Symbols' :
-          (ambientBackgroundPreset === 'pipelines' ? 'Pipelines' :
+          (ambientBackgroundPreset === 'bands' ? 'Bands' :
             (ambientBackgroundPreset === 'ground' ? 'Ground' :
               (ambientBackgroundPreset === 'cells' ? 'Cells' : 'Waves')))));
     selector.textContent = window.i18n && typeof window.i18n.t === 'function'
