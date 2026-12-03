@@ -1602,10 +1602,12 @@ size_t esplus_audio_buffer_status_drain(
     while (count < capacity) {
         uint32_t pos = __atomic_load_n(&s_audio_buffer_trace_read_pos, __ATOMIC_RELAXED);
         uint32_t write_pos = __atomic_load_n(&s_audio_buffer_trace_write_pos, __ATOMIC_ACQUIRE);
+        uint32_t available = write_pos - pos;
         esplus_audio_buffer_trace_slot_t *slot;
         uint32_t published;
 
-        if (pos >= write_pos)
+        /* Modular distance also handles write_pos wrapping past UINT32_MAX. */
+        if (available == 0 || available > UINT32_MAX / 2u)
             break;
 
         slot = &s_audio_buffer_trace_slots[pos % ESPLUS_AUDIO_BUFFER_TRACE_CAPACITY];
