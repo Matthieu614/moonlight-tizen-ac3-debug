@@ -13,6 +13,7 @@ extern int __real_pthread_cond_wait(pthread_cond_t *cond, pthread_mutex_t *mutex
 void esplus_audio_preroll_record(uint32_t bytes, uint32_t codec);
 static pthread_mutex_t s_lock;
 static pthread_mutex_t s_audio_lifecycle_lock;
+static pthread_cond_t s_audio_lifecycle_cond;
 
 #define MAX_TRACKED_THREADS 64
 #define MAX_TRACKED_LOCKS 16
