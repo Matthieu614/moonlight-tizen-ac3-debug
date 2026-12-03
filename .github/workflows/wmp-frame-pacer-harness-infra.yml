@@ -3,6 +3,7 @@ name: WMP frame-pacer harness infrastructure
 on:
   push:
     branches:
+      - 1.3.5-pre
       - integration/frame-pacer-1.3.5-pre
     paths:
       - "wmp/tests/wmp_frame_pacer_test_support.c"
