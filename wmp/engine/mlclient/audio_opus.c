@@ -98,20 +98,20 @@ static int audio_pending_enqueue_locked(const wmp_esplus_packet_t *packet,
     if (!packet || !packet->data || packet->size == 0 ||
         s_audio_pending_count >= AUDIO_PENDING_MAX_PACKETS ||
         packet->size > AUDIO_PENDING_MAX_BYTES - s_audio_pending_bytes) {
-        ALOG("audio retry queue full; dropping newest packet (queued=%u bytes=%zu packet=%u)\\n",
+        ALOG("audio retry queue full; dropping newest packet (queued=%u bytes=%zu packet=%u)\n",
              s_audio_pending_count, s_audio_pending_bytes,
              packet ? packet->size : 0u);
         return -1;
     }
     entry = calloc(1, sizeof(*entry));
     if (!entry) {
-        ALOG("audio retry queue allocation failed; dropping packet\\n");
+        ALOG("audio retry queue allocation failed; dropping packet\n");
         return -1;
     }
     entry->payload = malloc(packet->size);
     if (!entry->payload) {
         free(entry);
-        ALOG("audio retry queue payload allocation failed; dropping packet\\n");
+        ALOG("audio retry queue payload allocation failed; dropping packet\n");
         return -1;
     }
     memcpy(entry->payload, packet->data, packet->size);
@@ -184,7 +184,7 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
             result.status == WMP_ESPLUS_SUBMIT_NOT_PREPARED)
             break;
 
-        ALOG("dropping queued audio packet after permanent submit failure status=%d raw=%d\\n",
+        ALOG("dropping queued audio packet after permanent submit failure status=%d raw=%d\n",
              (int)result.status, result.raw_status);
         audio_pending_pop_locked();
     }
@@ -200,7 +200,7 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
                    result.status == WMP_ESPLUS_SUBMIT_NOT_PREPARED) {
             (void)audio_pending_enqueue_locked(&candidate, codec);
         } else {
-            ALOG("audio submit failed status=%d raw=%d\\n",
+            ALOG("audio submit failed status=%d raw=%d\n",
                  (int)result.status, result.raw_status);
         }
     } else {
