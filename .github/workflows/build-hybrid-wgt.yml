@@ -1,6 +1,9 @@
 name: Build Hybrid WGT (CI)
 
 on:
+  push:
+    branches:
+      - fix/audio-lifecycle-barrier
   workflow_dispatch:
     inputs:
       build_release:
