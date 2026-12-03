@@ -9,8 +9,12 @@
   // Reuse that browser-global capability signal; do not probe WebGL 1.0.
   if (!global.WebGL2RenderingContext) return;
 
-  canvas.width = 2;
-  canvas.height = 2;
+  // Keep the backing texture tiny, but tall enough to reproduce the CSS
+  // gradient profile rather than approximating it with two flat color bands.
+  var TEXTURE_WIDTH = 2;
+  var TEXTURE_HEIGHT = 256;
+  canvas.width = TEXTURE_WIDTH;
+  canvas.height = TEXTURE_HEIGHT;
 
   var gl = null;
   try {
@@ -67,12 +71,24 @@
     var style = global.getComputedStyle(document.body);
     var top = parseColor(style.getPropertyValue('--theme-background'));
     var bottom = parseColor(style.getPropertyValue('--theme-background-dark'));
-    var pixels = [top, top, bottom, bottom];
 
-    for (var i = 0; i < pixels.length; i++) {
-      var pixel = pixels[i];
-      gl.scissor(i % 2, i < 2 ? 1 : 0, 1, 1);
-      gl.clearColor(pixel[0] / 255, pixel[1] / 255, pixel[2] / 255, 1);
+    // Match the original CSS:
+    //   linear-gradient(to bottom, top 0%, top 40%, bottom 100%)
+    // WebGL's framebuffer origin is bottom-left, so invert the row position.
+    // Sampling the same piecewise-linear color ramp into a 2x256 texture keeps
+    // the render target small while preserving the original visual profile.
+    for (var row = 0; row < TEXTURE_HEIGHT; row++) {
+      var screenPosition = 1 - ((row + 0.5) / TEXTURE_HEIGHT);
+      var amount = screenPosition <= 0.4
+        ? 0
+        : (screenPosition - 0.4) / 0.6;
+      var inverse = 1 - amount;
+      var red = (top[0] * inverse + bottom[0] * amount) / 255;
+      var green = (top[1] * inverse + bottom[1] * amount) / 255;
+      var blue = (top[2] * inverse + bottom[2] * amount) / 255;
+
+      gl.scissor(0, row, TEXTURE_WIDTH, 1);
+      gl.clearColor(red, green, blue, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
     }
   }
