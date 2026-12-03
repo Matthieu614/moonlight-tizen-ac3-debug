@@ -413,12 +413,12 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
         ALOG("audio renderer init rejected while previous producers remain active\n");
         return -1;
     }
+    audio_pending_clear();
     s_audio_accepting = 1;
     s_audio_rebuilding = 0;
     s_audio_closing = 0;
     s_audio_rebuild_target_generation = 0;
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
-    audio_pending_clear();
     MLT_DIAG("audio renderer init ENTER audio_config=0x%x", audioConfig);
     s_opus_head_size = 0;
     opus_software_decoder_destroy();
