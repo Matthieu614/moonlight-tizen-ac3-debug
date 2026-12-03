@@ -16,6 +16,8 @@
   var frameHandle = 0;
   var active = false;
   var pendingStart = false;
+  var paused = false;
+  var pausedAt = 0;
   var startRequestId = 0;
   var lost = false;
   var fallbackCallback = null;
@@ -243,7 +245,7 @@
   }
 
   function draw(now) {
-    if (!active || !gl || lost) return;
+    if (paused || !active || !gl || lost) { frameHandle = 0; return; }
     resize();
     readAccent();
     var elapsed = (now - startTime) / 1000;
@@ -294,6 +296,29 @@
     gl.vertexAttribPointer(alphaLocation, 1, gl.FLOAT, false, 20, 16);
     gl.drawArrays(gl.TRIANGLES, 0, count * 6);
     frameHandle = requestAnimationFrame(draw);
+  }
+
+  function pause() {
+    if (paused) return;
+    paused = true;
+    pausedAt = performance.now();
+    if (frameHandle) cancelAnimationFrame(frameHandle);
+    frameHandle = 0;
+  }
+
+  function resume() {
+    if (!paused) return;
+    var now = performance.now();
+    var elapsedPause = Math.max(0, now - pausedAt);
+    startTime += elapsedPause;
+    for (var i = 0; i < particles.length; i++) {
+      if (particles[i].restartedAt !== undefined) particles[i].restartedAt += elapsedPause;
+    }
+    pausedAt = 0;
+    paused = false;
+    if (active && gl && !lost && !frameHandle && !document.hidden) {
+      frameHandle = requestAnimationFrame(draw);
+    }
   }
 
   function release(loseContext) {
@@ -376,7 +401,7 @@
       resize();
       startTime = performance.now();
       active = true;
-      frameHandle = requestAnimationFrame(draw);
+      if (!paused) frameHandle = requestAnimationFrame(draw);
       return true;
     } catch (error) {
       release(true);
@@ -436,6 +461,8 @@
     return {
       start: start,
       stop: stop,
+      pause: pause,
+      resume: resume,
       isActive: function() { return active && !!gl && !lost; }
     };
   }
