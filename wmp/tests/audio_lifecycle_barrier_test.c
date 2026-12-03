@@ -185,11 +185,24 @@ int __wrap_pthread_mutex_unlock(pthread_mutex_t *mutex)
 
 int __wrap_pthread_cond_wait(pthread_cond_t *cond, pthread_mutex_t *mutex)
 {
+    if (cond == &s_audio_lifecycle_cond) {
+        pthread_mutex_lock(&g_gate_lock);
+        g_lifecycle_wait_seen = true;
+        pthread_cond_broadcast(&g_gate_cond);
+        pthread_mutex_unlock(&g_gate_lock);
+    }
     release_held(mutex);
     int rc = __real_pthread_cond_wait(cond, mutex);
     restore_held_after_cond_wait(mutex);
     return rc;
 }
+
+static pthread_mutex_t g_gate_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_gate_cond = PTHREAD_COND_INITIALIZER;
+static bool g_block_preroll;
+static bool g_preroll_entered;
+static bool g_release_preroll;
+static bool g_lifecycle_wait_seen;
 
 void esplus_audio_preroll_record(uint32_t bytes, uint32_t codec)
 {
@@ -198,6 +211,15 @@ void esplus_audio_preroll_record(uint32_t bytes, uint32_t codec)
     g_last_preroll_bytes = bytes;
     g_last_preroll_codec = codec;
     __real_pthread_mutex_unlock(&g_tracker_lock);
+
+    pthread_mutex_lock(&g_gate_lock);
+    if (g_block_preroll) {
+        g_preroll_entered = true;
+        pthread_cond_broadcast(&g_gate_cond);
+        while (!g_release_preroll)
+            pthread_cond_wait(&g_gate_cond, &g_gate_lock);
+    }
+    pthread_mutex_unlock(&g_gate_lock);
 }
 
 int esplus_opus_fallback_ready(void) { return 1; }
@@ -307,7 +329,220 @@ static bool run_smoke_check(void)
     return true;
 }
 
+
+/* External dependencies are deliberately stubbed at the test boundary. */
+int opus_eac3_transcoder_process(const uint8_t *data, int size, int collect_stats,
+    const uint8_t **packet_data, int *packet_sizes, int packet_capacity,
+    int *packet_count)
+{
+    (void)data; (void)size; (void)collect_stats; (void)packet_data;
+    (void)packet_sizes; (void)packet_capacity; (void)packet_count;
+    return -1;
+}
+int opus_eac3_transcoder_frame_samples(void) { return 0; }
+uint32_t opus_eac3_transcoder_average_latency_us(void) { return 0; }
+int opus_multistream_decode(OpusMSDecoder *st, const unsigned char *data,
+    opus_int32 len, opus_int16 *pcm, int frame_size, int decode_fec)
+{
+    (void)st; (void)data; (void)len; (void)pcm; (void)frame_size; (void)decode_fec;
+    return -1;
+}
+wmp_esplus_call_result_t wmp_esplus_adapter_start(wmp_esplus_adapter_t *adapter)
+{
+    wmp_esplus_call_result_t r = { WMP_ESPLUS_CALL_SUCCESS, 0 };
+    (void)adapter; return r;
+}
+wmp_esplus_submit_result_t wmp_esplus_adapter_submit(
+    wmp_esplus_adapter_t *adapter, const wmp_esplus_packet_t *packet)
+{
+    wmp_esplus_submit_result_t r = { WMP_ESPLUS_SUBMIT_NOT_PREPARED, 0 };
+    (void)adapter; (void)packet; return r;
+}
+void mldiag_player(const char *what, int rc) { (void)what; (void)rc; }
+void mldiag_submit(int is_video, int ok, int status)
+{ (void)is_video; (void)ok; (void)status; }
+
+static void gate_reset(bool block)
+{
+    pthread_mutex_lock(&g_gate_lock);
+    g_block_preroll = block;
+    g_preroll_entered = false;
+    g_release_preroll = false;
+    g_lifecycle_wait_seen = false;
+    pthread_mutex_unlock(&g_gate_lock);
+}
+static void wait_preroll_entered(void)
+{
+    pthread_mutex_lock(&g_gate_lock);
+    while (!g_preroll_entered) pthread_cond_wait(&g_gate_cond, &g_gate_lock);
+    pthread_mutex_unlock(&g_gate_lock);
+}
+static void wait_lifecycle_wait(void)
+{
+    pthread_mutex_lock(&g_gate_lock);
+    while (!g_lifecycle_wait_seen) pthread_cond_wait(&g_gate_cond, &g_gate_lock);
+    pthread_mutex_unlock(&g_gate_lock);
+}
+static void release_preroll(void)
+{
+    pthread_mutex_lock(&g_gate_lock);
+    g_release_preroll = true;
+    pthread_cond_broadcast(&g_gate_cond);
+    pthread_mutex_unlock(&g_gate_lock);
+}
+static void *producer_thread(void *unused)
+{
+    static char data[8] = { 1,2,3,4,5,6,7,8 };
+    (void)unused; ar_decodePlay(data, sizeof(data)); return NULL;
+}
+static void *begin_thread(void *result)
+{
+    *(int *)result = AudEsplus_BeginAudioRebuild(); return NULL;
+}
+static void *cleanup_thread(void *unused)
+{
+    (void)unused; ar_cleanup(); return NULL;
+}
+static void *stop_thread(void *unused)
+{
+    (void)unused; ar_stop(); return NULL;
+}
+static bool reset_lifecycle(void)
+{
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    s_audio_accepting = 1; s_audio_rebuilding = 0; s_audio_closing = 0;
+    s_audio_active_producers = 0; s_audio_rebuild_target_generation = 0;
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
+    s_opus_fallback_failed = 1; /* Stop after preroll; do not enter ESPlus. */
+    return true;
+}
+static bool test_begin_waits_for_producer(void)
+{
+    pthread_t producer, begin;
+    int begin_result = -1;
+    reset_lifecycle(); gate_reset(true);
+    if (pthread_create(&producer, NULL, producer_thread, NULL) != 0) return false;
+    wait_preroll_entered();
+    if (pthread_create(&begin, NULL, begin_thread, &begin_result) != 0) return false;
+    wait_lifecycle_wait();
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    bool waiting = s_audio_rebuilding && !s_audio_accepting &&
+                   s_audio_active_producers == 1;
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
+    if (!waiting) return false;
+    release_preroll();
+    pthread_join(producer, NULL); pthread_join(begin, NULL);
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    bool ok = begin_result == 1 && s_audio_active_producers == 0 &&
+              s_audio_rebuilding && !s_audio_accepting;
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
+    return ok;
+}
+static bool test_cleanup_waits_and_wins(void)
+{
+    pthread_t producer, cleanup;
+    reset_lifecycle(); gate_reset(true);
+    if (pthread_create(&producer, NULL, producer_thread, NULL) != 0) return false;
+    wait_preroll_entered();
+    if (pthread_create(&cleanup, NULL, cleanup_thread, NULL) != 0) return false;
+    wait_lifecycle_wait();
+    release_preroll();
+    pthread_join(producer, NULL); pthread_join(cleanup, NULL);
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    bool ok = s_audio_closing && !s_audio_accepting &&
+              !s_audio_rebuilding && s_audio_active_producers == 0;
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
+    return ok;
+}
+static bool test_stop_rejects_new_producers(void)
+{
+    pthread_t producer;
+    reset_lifecycle(); gate_reset(true);
+    if (pthread_create(&producer, NULL, producer_thread, NULL) != 0) return false;
+    wait_preroll_entered();
+    ar_stop();
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    bool stopped = s_audio_closing && !s_audio_accepting &&
+                   s_audio_active_producers == 1;
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
+    static char data[4] = { 1,2,3,4 };
+    size_t before;
+    __real_pthread_mutex_lock(&g_tracker_lock); before = g_preroll_stub_calls;
+    __real_pthread_mutex_unlock(&g_tracker_lock);
+    ar_decodePlay(data, sizeof(data));
+    __real_pthread_mutex_lock(&g_tracker_lock);
+    bool rejected = before == g_preroll_stub_calls;
+    __real_pthread_mutex_unlock(&g_tracker_lock);
+    release_preroll(); pthread_join(producer, NULL);
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    bool balanced = s_audio_active_producers == 0;
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
+    return stopped && rejected && balanced;
+}
+static bool test_begin_exclusion_and_generation(void)
+{
+    reset_lifecycle();
+    unsigned generation = esplus_player_generation();
+    if (!AudEsplus_BeginAudioRebuild()) return false;
+    if (AudEsplus_BeginAudioRebuild()) return false;
+    AudEsplus_EndAudioRebuild(generation + 1u);
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    bool stale_rejected = s_audio_rebuilding && !s_audio_accepting;
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
+    AudEsplus_EndAudioRebuild(generation + 2u);
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    bool current_accepted = !s_audio_rebuilding && s_audio_accepting;
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
+    return stale_rejected && current_accepted;
+}
+static bool test_readiness_matrix(void)
+{
+    bool ok = true;
+    unsigned generation = esplus_player_generation();
+    for (unsigned mask = 0; mask < 16; ++mask) {
+        bool enabled = (mask & 1u) != 0;
+        bool ready = (mask & 2u) != 0;
+        bool clock = (mask & 4u) != 0;
+        bool healthy = (mask & 8u) != 0;
+        pthread_mutex_lock(&s_lock);
+        s_audio_enabled = enabled;
+        __atomic_store_n(&s_audio_ready, ready, __ATOMIC_RELEASE);
+        __atomic_store_n(&s_stream_clock_origin_ns, clock ? 1u : 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&s_player_closing, !healthy, __ATOMIC_RELEASE);
+        s_prepare_terminal = false; s_prepare_failed = false; s_start_failed = false;
+        __atomic_store_n(&s_player_error, 0, __ATOMIC_RELEASE);
+        pthread_mutex_lock(&s_audio_lifecycle_lock);
+        s_audio_accepting = 0; s_audio_rebuilding = 1; s_audio_closing = 0;
+        s_audio_rebuild_target_generation = generation;
+        pthread_mutex_unlock(&s_audio_lifecycle_lock);
+        esplus_audio_rebuild_maybe_resume_locked();
+        pthread_mutex_unlock(&s_lock);
+        pthread_mutex_lock(&s_audio_lifecycle_lock);
+        bool opened = s_audio_accepting && !s_audio_rebuilding;
+        pthread_mutex_unlock(&s_audio_lifecycle_lock);
+        if (opened != (enabled && ready && clock && healthy)) {
+            fprintf(stderr, "Readiness matrix mismatch mask=%u opened=%d\n", mask, opened);
+            ok = false;
+        }
+    }
+    return ok;
+}
+static bool run_concurrency_suite(void)
+{
+    bool ok = true;
+    if (!test_begin_waits_for_producer()) { fprintf(stderr, "Begin did not drain producer\n"); ok = false; }
+    if (!test_cleanup_waits_and_wins()) { fprintf(stderr, "Cleanup did not drain producer\n"); ok = false; }
+    if (!test_stop_rejects_new_producers()) { fprintf(stderr, "Stop did not reject producer\n"); ok = false; }
+    if (!test_begin_exclusion_and_generation()) { fprintf(stderr, "Begin exclusion/generation failed\n"); ok = false; }
+    if (!test_readiness_matrix()) { fprintf(stderr, "Readiness matrix failed\n"); ok = false; }
+    bool ordered = false;
+    if (!check_tracker_clean(&ordered)) ok = false;
+    if (!ordered) { fprintf(stderr, "No s_lock -> audio lock order observed\n"); ok = false; }
+    return ok;
+}
 int main(void)
 {
-    return run_smoke_check() ? 0 : 1;
+    if (!run_smoke_check()) return 1;
+    return run_concurrency_suite() ? 0 : 1;
 }
+
