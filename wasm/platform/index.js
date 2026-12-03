@@ -2346,7 +2346,6 @@ function finishInitialHostDiscovery() {
     // This is reached only after background services, saved-host restoration,
     // initial host status checks and the optional subnet scan have completed.
     ambientBackgroundStartupReady = true;
-    $('#main-ui-layer').addClass('ambient-trails-ready');
     updateAmbientBackgroundActivation(true);
     // Reveal the summary strip only at the same final startup stage as the ambient background.
     // Its DOM and icons can load while hidden, avoiding a visible icon-by-icon first paint.
