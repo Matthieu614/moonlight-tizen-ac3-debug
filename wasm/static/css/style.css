@@ -2982,9 +2982,6 @@ body[data-color-theme="black-orange"] #background-layer {
 #ambient-wave-svg {
     will-change: transform;
 }
-#main-ui-layer[data-ambient-background="waves"].waves-active .ambient-wave-wrapper {
-    opacity: 0.35;
-}
 #main-content.settings-view-active > .ambient-wave-wrapper {
     display: none !important;
 }
