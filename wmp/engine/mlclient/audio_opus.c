@@ -192,7 +192,7 @@ static void audio_diag_report(int force)
 
     session_ms = now_ns >= snapshot.session_start_ns
         ? (now_ns - snapshot.session_start_ns) / 1000000ull : 0;
-    MLT_DIAG("audio_fifo session_ms=%llu input_packets=%llu input_bytes=%llu submit_attempts=%llu success=%llu not_prepared=%llu backpressure=%llu other_failures=%llu retry_attempts=%llu retry_success=%llu retry_not_prepared=%llu retry_backpressure=%llu queued_packets=%u queued_bytes=%zu queue_limit_packets=%u queue_limit_bytes=%u retry_budget=%u peak_packets=%u peak_bytes=%zu enqueued=%llu dropped=%llu cleared=%llu first_success_ms=%lld last_status=%d last_raw=%d codec_candidate=%d codec_active=%d",
+    MLT_DIAG("audio_fifo flow session_ms=%llu input_packets=%llu input_bytes=%llu submit_attempts=%llu success=%llu not_prepared=%llu backpressure=%llu other_failures=%llu retry_attempts=%llu retry_success=%llu retry_not_prepared=%llu retry_backpressure=%llu",
         (unsigned long long)session_ms,
         (unsigned long long)snapshot.input_packets,
         (unsigned long long)snapshot.input_bytes,
@@ -204,7 +204,8 @@ static void audio_diag_report(int force)
         (unsigned long long)snapshot.retry_attempts,
         (unsigned long long)snapshot.retry_successes,
         (unsigned long long)snapshot.retry_not_prepared,
-        (unsigned long long)snapshot.retry_backpressure,
+        (unsigned long long)snapshot.retry_backpressure);
+    MLT_DIAG("audio_fifo queue pending_packets=%u pending_bytes=%zu limit_packets=%u limit_bytes=%u retry_budget=%u peak_packets=%u peak_bytes=%zu enqueued=%llu dropped=%llu cleared=%llu first_success_ms=%lld last_status=%d last_raw=%d codec_candidate=%d codec_active=%d",
         queued_packets, queued_bytes,
         AUDIO_PENDING_MAX_PACKETS, (unsigned)AUDIO_PENDING_MAX_BYTES,
         AUDIO_PENDING_RETRY_BUDGET,
