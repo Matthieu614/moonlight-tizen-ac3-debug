@@ -688,23 +688,22 @@ function schedulePerformanceStatsFirstRevealTimeout() {
     if (!performanceStatsPendingFirstReveal || performanceStatsFirstRevealCompleted ||
         performanceStatsStreamTerminated) return;
 
-    // Missing snapshot markers, negotiated status messages, HQ confirmation,
-    // or platform network information must not suppress the diagnostics panel.
-    performanceStatsFirstRevealForced = true;
+    // The three-second deadline tolerates a missing completion marker and
+    // optional session metadata, but it must never manufacture an initial
+    // snapshot or reveal the panel without an actual StatMsg payload.
     performanceStatsSnapshotComplete = true;
     if (window._activeStreamingEngine === 'EMSS') {
       performanceStatsGameModeStatusReady = true;
     }
     performanceStatsSlowOpusStatusReady = true;
     performanceStatsNetworkStatusReady = true;
-    if (!performanceStatsPendingSnapshot) performanceStatsPendingSnapshot = {};
-    handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1', true);
 
-    // Last-resort fallback may bypass missing data, but it must go through
-    // the same transition-layer guard as the normal reveal path.
-    if (!performanceStatsFirstRevealCompleted) {
-      performanceStatsInitialSnapshotReady = true;
-      revealPerformanceStatsOverlayWhenReady();
+    var initialSnapshotHasValues = performanceStatsPendingSnapshot &&
+      typeof performanceStatsPendingSnapshot.statsText === 'string' &&
+      performanceStatsPendingSnapshot.statsText.length > 0;
+    performanceStatsFirstRevealForced = initialSnapshotHasValues;
+    if (initialSnapshotHasValues) {
+      handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1', true);
     }
   }, 3000);
 }
@@ -1230,11 +1229,11 @@ function handlePerformanceStatsSnapshotComplete(message, forceReveal) {
       !performanceStatsFirstRevealRequestReady) return;
 
   var snapshot = performanceStatsPendingSnapshot;
-  if (!snapshot && forceReveal) snapshot = {};
-  // The first real snapshot is the StatMsg payload plus its completion marker.
+  // A real initial statistics payload is mandatory in every path. The timeout
+  // may stand in for a missing marker/session metadata, never for StatMsg data.
   // Graph samples are useful but are not a prerequisite for showing the panel.
-  if (!snapshot || (!forceReveal &&
-      (!snapshot.statsText || performanceStatsSessionInfoText === null))) return;
+  if (!snapshot || typeof snapshot.statsText !== 'string' || !snapshot.statsText ||
+      (!forceReveal && performanceStatsSessionInfoText === null)) return;
 
   // Freeze the current Slow Opus value on the first presentation attempt.
   // Some hosts never send this optional status; its current value is definitive
