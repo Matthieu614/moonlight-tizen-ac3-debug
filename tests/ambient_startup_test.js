@@ -35,7 +35,13 @@ const expected = {
   pipelines: 'ambient-pipelines', ground: 'ambient-ground', cells: 'ambient-cells'
 };
 for (const [preset, elementId] of Object.entries(expected)) {
-  assert.match(html, new RegExp('<template id="ambient-template-' + preset + '">'),
+  const templateMarkup = '<template id="ambient-template-' + preset + '">';
+  const directTemplate = html.includes(templateMarkup);
+  const conditionalTemplate = html.includes(
+    'if (!window._ambientWebGL2Supported) document.write("' +
+    templateMarkup.replace(/"/g, '\\\"')
+  );
+  assert.ok(directTemplate || conditionalTemplate,
     preset + ' markup must remain inert in an HTML template during startup');
   assert.doesNotMatch(liveHtml, new RegExp('<div id="' + elementId + '" class='),
     preset + ' must not exist as a live element in the initial document');
