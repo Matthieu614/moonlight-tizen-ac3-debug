@@ -1569,12 +1569,6 @@ static void VidDecStart(void)
      * starts feeding. Audio preroll must not wait for accepted video. */
     esplus_stream_clock_reset();
     esplus_stream_clock_start();
-    /* Native ESPlus frame pacing is disabled: pacing packet submission before
-     * the player starves its input queue and can break dependent video frames. */
-    if (esplus_frame_pacing_enabled()) {
-        MLT("native WMP frame pacing is unavailable; using asynchronous ESPlus transport without temporal pacing");
-        esplus_set_frame_pacing_enabled(0);
-    }
     switch (esplus_lat_mode()) {
     case ESPLUS_LAT_NUDGE:
         MLT("Stage-1 video transport: effective latency mode=NUDGE (bounded PTS correction enabled); arrival-time substitution disabled");
