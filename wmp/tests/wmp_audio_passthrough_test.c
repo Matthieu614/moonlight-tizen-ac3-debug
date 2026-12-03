@@ -208,6 +208,7 @@ static void test_transient_audio_submit_retry_queue(void)
     g_clock_pts_ns = 0;
     callbacks.decodeAndPlaySample((char *)first, sizeof(first));
     assert(g_submit_count == 0);
+    first[0] = 0xee; /* The queued payload must own a copy of the transport buffer. */
 
     /* A transient native backpressure response keeps the FIFO head in place. */
     g_clock_pts_ns = 100000000ull;
