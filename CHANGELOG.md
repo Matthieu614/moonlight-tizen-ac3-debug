@@ -15,6 +15,7 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 ### Fixed
 - **Ambilight empty video-plane frames:** Ignore captures whose NV12 chroma buffer is still uninitialized, preventing invalid colour output while the TV video plane is waking up.
 - **Ambilight intermittent 0×0 capture dimensions:** Reuse the last validated video-plane dimensions when a successful capture omits them, avoiding incorrect request-size geometry and frame distortion.
+- **Better native stream engine:** Added some enhancements and preroll buffers to make audio/video registration more reliable and robust. Also the nudge and catchup mechanisms have been enabled.
 
 ## v1.3.4
 
