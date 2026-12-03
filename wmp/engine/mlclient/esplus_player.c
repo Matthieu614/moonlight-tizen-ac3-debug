@@ -713,6 +713,7 @@ static void esplus_audio_rebuild_maybe_resume_locked(void)
     /* Caller holds s_lock. Preserve the global s_lock -> audio-mutex order. */
     if (!s_audio_enabled ||
         !__atomic_load_n(&s_audio_ready, __ATOMIC_ACQUIRE) ||
+        !esplus_stream_clock_pts_ns() ||
         __atomic_load_n(&s_player_closing, __ATOMIC_ACQUIRE) ||
         s_prepare_terminal || s_prepare_failed || s_start_failed ||
         __atomic_load_n(&s_player_error, __ATOMIC_ACQUIRE))
@@ -2480,9 +2481,9 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
         }
 
         /*
-         * The first media unit establishes the common monotonic PTS origin.
-         * Audio may be submitted while prepare_async is still completing,
-         * and both streams share this origin instead of waiting for start().
+         * The first video unit establishes the common monotonic PTS origin.
+         * Audio may now be submitted while prepare_async is still completing,
+         * so it shares this clock instead of being discarded until start().
          */
         esplus_stream_clock_start_locked();
 
