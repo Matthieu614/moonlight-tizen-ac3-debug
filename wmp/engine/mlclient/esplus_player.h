@@ -1,6 +1,8 @@
 #ifndef ESPLUS_PLAYER_H
 #define ESPLUS_PLAYER_H
 
+#include <stddef.h>
+
 #include "wmp_esplus_adapter.h"
 #include "esplus_idr_gate.h"
 
@@ -70,10 +72,44 @@ typedef struct {
     uint64_t mono_submit_completed_ms;
     wmp_esplus_submit_result_t submit_result;
 } esplus_video_submit_diagnostic_t;
+
+typedef struct {
+    unsigned player_generation;
+    int audio_enabled;
+    int audio_ready;
+    int video_ready;
+    int prepared;
+    int started;
+    int video_clock_initialized;
+    int video_clock_pts_nonzero;
+    int native_called;
+    int status;
+    int raw_status;
+    uint64_t mono_submit_enter_ms;
+    uint64_t mono_native_enter_ms;
+    uint64_t mono_native_return_ms;
+    uint64_t mono_submit_return_ms;
+} esplus_audio_submit_diagnostic_t;
+
+typedef struct {
+    unsigned player_generation;
+    int stream;
+    int status;
+    uint64_t mono_timestamp_ms;
+} esplus_audio_buffer_status_event_t;
+
+/* Single-consumer drain; call outside s_lock and transport mutexes. */
+size_t esplus_audio_buffer_status_drain(
+    esplus_audio_buffer_status_event_t *events, size_t capacity);
+uint64_t esplus_audio_buffer_status_dropped(void);
+
 wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet);
 wmp_esplus_submit_result_t esplus_submit_video(
     const wmp_esplus_packet_t *packet,
     esplus_video_submit_diagnostic_t *diagnostic);
+wmp_esplus_submit_result_t esplus_submit_audio(
+    const wmp_esplus_packet_t *packet,
+    esplus_audio_submit_diagnostic_t *diagnostic);
 uint64_t esplus_video_start_completed_mono_ms(void);
 /* True only for the SET ABI whose synchronous input-payload copy was audited. */
 int esplus_video_payload_copy_verified(void);
