@@ -197,6 +197,12 @@ static void audio_diag_report(int force)
 
     session_ms = now_ns >= snapshot.session_start_ns
         ? (now_ns - snapshot.session_start_ns) / 1000000ull : 0;
+    /* MLT_DIAG compiles out in native unit-test builds without MLT_TRACE. */
+    (void)session_ms;
+    (void)queued_packets;
+    (void)queued_bytes;
+    (void)first_success_ms;
+    (void)first_input_ms;
     MLT_DIAG("audio_fifo flow session_ms=%llu input_packets=%llu input_bytes=%llu submit_attempts=%llu success=%llu not_prepared=%llu backpressure=%llu other_failures=%llu retry_attempts=%llu retry_success=%llu retry_not_prepared=%llu retry_backpressure=%llu",
         (unsigned long long)session_ms,
         (unsigned long long)snapshot.input_packets,
@@ -243,6 +249,9 @@ static void audio_pending_clear(const char *reason)
     s_audio_pending_bytes = 0;
     s_audio_pending_rebase_pts_ns = 0;
     pthread_mutex_unlock(&s_audio_pending_lock);
+    /* reason and cleared_bytes are consumed only by the optional trace macro. */
+    (void)reason;
+    (void)cleared_bytes;
     if (cleared_packets != 0)
         MLT_DIAG("audio_fifo clear reason=%s packets=%u bytes=%zu",
                  reason ? reason : "unspecified", cleared_packets, cleared_bytes);
