@@ -2478,7 +2478,8 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
          * Audio may now be submitted while prepare_async is still completing,
          * so it shares this clock instead of being discarded until start().
          */
-        esplus_stream_clock_start_locked();
+        esplus_stream_clock_start();
+        esplus_audio_rebuild_maybe_resume_locked();
 
         /*
          * start() remains strictly after prepare_async_done(true), but packet
