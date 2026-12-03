@@ -6,11 +6,9 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 ## v1.3.5
 
 ### Added
-- **Cells ambient background:** Added the Vanta.js Cells WebGL effect with theme-derived, subdued color pairs. It reuses the locally bundled Three.js r134 build and releases its renderer and WebGL context when deactivated.
-- **Ground ambient background:** Added the Vanta.js Waves WebGL effect, with Three.js and Vanta bundled locally so it works without an Internet connection and releases its renderer and WebGL context when deactivated.
+- **New ambient backgrounds:** Added new ambient backgrounds to the available list in Moonlight settings.
 
 ### Changed
-- **Ambient background refinements:** Improved Pipelines motion and trail expiry, restored the About system-information card surface while its preview is stopped, and refined Ground's theme-derived color saturation and triangle contrast.
 - **Moonlight Common C SDP parser const-correctness:** Applied the compatible upstream pointer-qualification fix to the unsigned SDP attribute parser while preserving the fork's stricter line-oriented integer parser.
 
 ### Fixed
