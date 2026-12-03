@@ -52,6 +52,108 @@ static bool dropStatePending;
 static atomic_bool idrFrameProcessed;
 static PLT_MUTEX stateLock;
 
+#define VIDEO_PTS_ORIGIN_CAPACITY 128u
+
+static PLT_MUTEX videoPtsOriginMutex;
+static int videoPtsOriginMutexReady;
+static VIDEO_PTS_ORIGIN_RECORD videoPtsOriginRecords[VIDEO_PTS_ORIGIN_CAPACITY];
+static uint32_t videoPtsOriginHead;
+static uint32_t videoPtsOriginCount;
+static uint64_t videoPtsOriginCaptured;
+static uint64_t videoPtsOriginMatched;
+static uint64_t videoPtsOriginStale;
+static uint64_t videoPtsOriginDroppedFull;
+static volatile uint64_t videoPtsOriginDroppedContention;
+
+static void videoPtsOriginRecordLocked(uint32_t frameNumber,
+                                       uint32_t rtpTimestamp,
+                                       uint64_t presentationUs,
+                                       uint64_t presentationUsFinal,
+                                       bool syntheticPts,
+                                       uint64_t receiveUs) {
+    uint32_t index;
+
+    if (!videoPtsOriginMutexReady) {
+        return;
+    }
+
+    /* stateLock is held by the caller. Never wait on the diagnostic mutex
+     * from the RTP receive path. */
+    if (!PltTryLockMutex(&videoPtsOriginMutex)) {
+        __atomic_fetch_add(&videoPtsOriginDroppedContention, 1, __ATOMIC_RELAXED);
+        return;
+    }
+
+    if (videoPtsOriginCount == VIDEO_PTS_ORIGIN_CAPACITY) {
+        ++videoPtsOriginDroppedFull;
+        PltUnlockMutex(&videoPtsOriginMutex);
+        return;
+    }
+
+    index = (videoPtsOriginHead + videoPtsOriginCount) % VIDEO_PTS_ORIGIN_CAPACITY;
+    videoPtsOriginRecords[index].frame_number = frameNumber;
+    videoPtsOriginRecords[index].rtp_timestamp = rtpTimestamp;
+    videoPtsOriginRecords[index].presentation_us = presentationUs;
+    videoPtsOriginRecords[index].presentation_us_final = presentationUsFinal;
+    videoPtsOriginRecords[index].synthetic_pts = syntheticPts ? 1u : 0u;
+    videoPtsOriginRecords[index].receive_us = receiveUs;
+    ++videoPtsOriginCount;
+    ++videoPtsOriginCaptured;
+
+    PltUnlockMutex(&videoPtsOriginMutex);
+}
+
+bool LiTakeVideoPtsOriginRecord(uint32_t frameNumber, VIDEO_PTS_ORIGIN_RECORD* record) {
+    bool found = false;
+
+    if (!record || !videoPtsOriginMutexReady) {
+        return false;
+    }
+
+    PltLockMutex(&videoPtsOriginMutex);
+
+    /* RTP frame numbers are ordered modulo 2^32. The depacketizer's
+     * receive order bounds the live window far below the half-range. */
+    while (videoPtsOriginCount != 0 &&
+           isBefore32(videoPtsOriginRecords[videoPtsOriginHead].frame_number, frameNumber)) {
+        videoPtsOriginHead = (videoPtsOriginHead + 1u) % VIDEO_PTS_ORIGIN_CAPACITY;
+        --videoPtsOriginCount;
+        ++videoPtsOriginStale;
+    }
+
+    if (videoPtsOriginCount != 0 &&
+        videoPtsOriginRecords[videoPtsOriginHead].frame_number == frameNumber) {
+        *record = videoPtsOriginRecords[videoPtsOriginHead];
+        videoPtsOriginHead = (videoPtsOriginHead + 1u) % VIDEO_PTS_ORIGIN_CAPACITY;
+        --videoPtsOriginCount;
+        ++videoPtsOriginMatched;
+        found = true;
+    }
+
+    PltUnlockMutex(&videoPtsOriginMutex);
+    return found;
+}
+
+void LiGetVideoPtsOriginStats(VIDEO_PTS_ORIGIN_STATS* stats) {
+    if (!stats) {
+        return;
+    }
+
+    memset(stats, 0, sizeof(*stats));
+    if (!videoPtsOriginMutexReady) {
+        return;
+    }
+
+    PltLockMutex(&videoPtsOriginMutex);
+    stats->captured = videoPtsOriginCaptured;
+    stats->matched = videoPtsOriginMatched;
+    stats->stale = videoPtsOriginStale;
+    stats->dropped_full = videoPtsOriginDroppedFull;
+    stats->dropped_contention =
+        __atomic_load_n(&videoPtsOriginDroppedContention, __ATOMIC_RELAXED);
+    PltUnlockMutex(&videoPtsOriginMutex);
+}
+
 #define DR_CLEANUP -1000
 
 #define CONSECUTIVE_DROP_LIMIT 120
@@ -88,6 +190,15 @@ typedef struct _LENTRY_INTERNAL {
 // Init
 void initializeVideoDepacketizer(int pktSize) {
     PltCreateMutex(&stateLock);
+    videoPtsOriginMutexReady = PltCreateMutex(&videoPtsOriginMutex) == 0;
+    videoPtsOriginHead = 0;
+    videoPtsOriginCount = 0;
+    videoPtsOriginCaptured = 0;
+    videoPtsOriginMatched = 0;
+    videoPtsOriginStale = 0;
+    videoPtsOriginDroppedFull = 0;
+    __atomic_store_n(&videoPtsOriginDroppedContention, 0, __ATOMIC_RELAXED);
+    memset(videoPtsOriginRecords, 0, sizeof(videoPtsOriginRecords));
     LbqInitializeLinkedBlockingQueue(&decodeUnitQueue, 15);
 
     nextFrameNumber = 1;
@@ -190,6 +301,10 @@ void destroyVideoDepacketizer(void) {
     freeDecodeUnitList(LbqDestroyLinkedBlockingQueue(&decodeUnitQueue));
     cleanupFrameState();
     PltDeleteMutex(&stateLock);
+    if (videoPtsOriginMutexReady) {
+        videoPtsOriginMutexReady = 0;
+        PltDeleteMutex(&videoPtsOriginMutex);
+    }
 }
 
 // NB: This function also ensures an additional byte for the NALU type exists after the start sequence
@@ -952,11 +1067,20 @@ static void processRtpPayloadLocked(PNV_VIDEO_PACKET videoPacket, int length,
             syntheticPtsBaseUs = receiveTimeUs;
         }
 
-        if (!presentationTimeUs && frameIndex > 0) {
-            firstPacketPresentationTime = receiveTimeUs - syntheticPtsBaseUs;
-        }
-        else {
-            firstPacketPresentationTime = presentationTimeUs;
+        {
+            const bool syntheticPts = !presentationTimeUs && frameIndex > 0;
+            const uint64_t syntheticReceiveUs = syntheticPts ? receiveTimeUs : 0;
+
+            if (syntheticPts) {
+                firstPacketPresentationTime = receiveTimeUs - syntheticPtsBaseUs;
+            }
+            else {
+                firstPacketPresentationTime = presentationTimeUs;
+            }
+
+            videoPtsOriginRecordLocked(frameIndex, rtpTimestamp, presentationTimeUs,
+                                       firstPacketPresentationTime, syntheticPts,
+                                       syntheticReceiveUs);
         }
 
         firstPacketRtpTimestamp = rtpTimestamp;
