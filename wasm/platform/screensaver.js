@@ -42,18 +42,7 @@
     content.style.left = (minX + Math.random() * (maxX - minX)) + 'px';
     content.style.top = (minY + Math.random() * (maxY - minY)) + 'px';
   }
-  function setAmbientRenderersPaused(paused) {
-    var renderers = [global.AmbientWavesWebGL, global.AmbientBubblesWebGL,
-      global.AmbientSymbolsWebGL, global.AmbientPipelinesWebGL,
-      global.AmbientGroundVanta, global.AmbientCellsVanta];
-    var method = paused ? 'pause' : 'resume';
-    renderers.forEach(function(renderer) {
-      if (renderer && typeof renderer[method] === 'function') renderer[method]();
-    });
-  }
-
   function hide() {
-    var wasVisible = screensaverVisible;
     var e = elements();
     if (logoMoveInterval !== null) { window.clearInterval(logoMoveInterval); logoMoveInterval = null; }
     if (logoMoveTimeout !== null) { window.clearTimeout(logoMoveTimeout); logoMoveTimeout = null; }
@@ -63,7 +52,6 @@
       e.overlay.setAttribute('aria-hidden', 'true');
     }
     screensaverVisible = false;
-    if (wasVisible && !document.hidden) setAmbientRenderersPaused(false);
   }
 
   function relocateLogo() {
@@ -80,7 +68,6 @@
   function show() {
     var e = elements();
     if (!e.overlay || !e.content || !eligible()) return;
-    setAmbientRenderersPaused(true);
     screensaverVisible = true;
     e.overlay.classList.add('is-visible');
     e.overlay.setAttribute('aria-hidden', 'false');
@@ -105,7 +92,6 @@
     if (!eligible()) {
       clearIdleTimeout(); hide(); return;
     }
-    if (!screensaverVisible) setAmbientRenderersPaused(false);
     if (screensaverVisible || idleTimeout !== null) return;
     idleTimeout = window.setTimeout(function() {
       idleTimeout = null;
