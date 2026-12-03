@@ -110,7 +110,7 @@ static int wait_for_pacing_waiter(void)
     for (;;) {
         unsigned waiters = 0;
         struct timespec now;
-        if (esplus_frame_pacing_test_snapshot(NULL, NULL, NULL, NULL, &waiters, NULL) != 0)
+        if (esplus_frame_pacing_test_snapshot(NULL, NULL, NULL, NULL, NULL, NULL, &waiters, NULL) != 0)
             return -1;
         if (waiters != 0) return 0;
         clock_gettime(CLOCK_MONOTONIC, &now);
@@ -297,10 +297,10 @@ static int run_pacing_cancel(void)
     esplus_frame_pacing_invalidate();
     CHECK(pace_anchor(1000000000ull) == 0);
     CHECK(esplus_frame_pacing_test_snapshot(&before_generation, &before_set,
-          &before_pts, &before_clock, NULL, NULL) == 0);
+          &before_pts, &before_clock, NULL, NULL, NULL, NULL) == 0);
     CHECK(before_set == 1 && before_pts == 1000000000ull);
     CHECK(esplus_frame_pacing_get_generation(&args.generation) == 0);
-    args.pts_ns = 6000000000ull;
+    args.pts_ns = 1015000000ull;
     args.result = ESPLUS_FRAME_PACE_ERROR;
     CHECK(pthread_create(&thread, NULL, pacing_wait_thread, &args) == 0);
     CHECK(wait_for_pacing_waiter() == 0);
@@ -308,7 +308,7 @@ static int run_pacing_cancel(void)
     CHECK(pthread_join(thread, NULL) == 0);
     CHECK(args.result == ESPLUS_FRAME_PACE_CANCELLED);
     CHECK(esplus_frame_pacing_test_snapshot(&after_generation, &after_set,
-          &after_pts, &after_clock, NULL, NULL) == 0);
+          &after_pts, &after_clock, NULL, NULL, NULL, NULL) == 0);
     CHECK(after_generation == before_generation + 1);
     CHECK(after_set == before_set && after_pts == before_pts &&
           after_clock == before_clock);
@@ -332,24 +332,24 @@ static int run_seek_baseline(void)
     CHECK(video_transport_start() == 0);
     CHECK(pace_anchor(2000000000ull) == 0);
     CHECK(esplus_frame_pacing_test_snapshot(&generation, &origin_set,
-          &pts, &clock_origin, NULL, NULL) == 0 && origin_set);
+          &pts, &clock_origin, NULL, NULL, NULL, NULL) == 0 && origin_set);
 
     /* Hold the consumer in a real monotonic pacing wait. BeginSeek must
      * cancel that wait before it waits for submit_inflight to drain. */
-    CHECK(enqueue_idr_pts(6000000000ull) == 0);
+    CHECK(enqueue_idr_pts(2015000000ull) == 0);
     CHECK(wait_for_pacing_waiter() == 0);
     VidEsplus_BeginSeek();
     VidEsplus_EndSeek(0);
     CHECK(video_mock_calls() == 0);
     CHECK(esplus_frame_pacing_test_snapshot(&after_generation, &after_set,
-          &after_pts, &after_clock, NULL, NULL) == 0);
+          &after_pts, &after_clock, NULL, NULL, NULL, NULL) == 0);
     CHECK(after_set == 1 && after_generation == generation + 1);
     CHECK(after_pts == pts && after_clock == clock_origin);
 
     VidEsplus_BeginSeek();
     VidEsplus_EndSeek(1);
     CHECK(esplus_frame_pacing_test_snapshot(&after_generation, &after_set,
-          &after_pts, &after_clock, NULL, NULL) == 0);
+          &after_pts, &after_clock, NULL, NULL, NULL, NULL) == 0);
     CHECK(after_set == 0 && after_generation == generation + 3);
     video_transport_stop();
     esplus_set_frame_pacing_enabled(0);
@@ -368,21 +368,21 @@ static int run_pacing_retry_once(void)
     esplus_set_frame_pacing_enabled(1);
     esplus_frame_pacing_invalidate();
     CHECK(video_transport_start() == 0);
-    CHECK(esplus_frame_pacing_test_snapshot(NULL, NULL, NULL, NULL, NULL,
-          &calls_before) == 0);
+    CHECK(esplus_frame_pacing_test_snapshot(NULL, NULL, NULL, NULL, NULL, NULL,
+          NULL, &calls_before) == 0);
     CHECK(enqueue_idr() == 0);
     {
         struct timespec deadline = deadline_after_ms(TEST_TIMEOUT_MS);
         CHECK(video_mock_wait_bp(&deadline) == 0);
     }
-    CHECK(esplus_frame_pacing_test_snapshot(NULL, NULL, NULL, NULL, NULL,
-          &calls_after) == 0);
+    CHECK(esplus_frame_pacing_test_snapshot(NULL, NULL, NULL, NULL, NULL, NULL,
+          NULL, &calls_after) == 0);
     CHECK(calls_after == calls_before + 1);
     video_mock_release();
     CHECK(wait_state(0, 0, 1) == 0);
     CHECK(video_mock_calls() == 2);
     CHECK(esplus_frame_pacing_test_snapshot(NULL, &origin_set, NULL, NULL,
-          NULL, &calls_after) == 0);
+          NULL, NULL, NULL, &calls_after) == 0);
     CHECK(origin_set == 1 && calls_after == calls_before + 1);
     video_transport_stop();
     esplus_set_frame_pacing_enabled(0);
@@ -404,14 +404,14 @@ static int run_rebuild_stop_baseline(void)
     CHECK(video_transport_start() == 0);
     CHECK(pace_anchor(3000000000ull) == 0);
     video_transport_pause();
-    CHECK(esplus_frame_pacing_test_snapshot(NULL, &origin_set, NULL, NULL, NULL, NULL) == 0);
+    CHECK(esplus_frame_pacing_test_snapshot(NULL, &origin_set, NULL, NULL, NULL, NULL, NULL, NULL) == 0);
     CHECK(origin_set == 0);
     video_transport_resume();
     CHECK(pace_anchor(4000000000ull) == 0);
     CHECK(esplus_frame_pacing_test_snapshot(&generation, &origin_set,
-          &pts, &clock_origin, NULL, NULL) == 0 && origin_set);
+          &pts, &clock_origin, NULL, NULL, NULL, NULL) == 0 && origin_set);
     video_transport_stop();
-    CHECK(esplus_frame_pacing_test_snapshot(NULL, &origin_set, NULL, NULL, NULL, NULL) == 0);
+    CHECK(esplus_frame_pacing_test_snapshot(NULL, &origin_set, NULL, NULL, NULL, NULL, NULL, NULL) == 0);
     CHECK(origin_set == 0);
     esplus_set_frame_pacing_enabled(0);
     return 0;
@@ -582,6 +582,207 @@ fail:
     return -1;
 }
 
+
+#define SPSC_STRESS_PACKETS 40u
+
+static int enqueue_access_unit(uint64_t pts_ns, int is_idr)
+{
+    uint32_t index;
+    video_payload_buffer_t *payload;
+    uint64_t generation;
+    video_transport_entry_t entry;
+
+    if (video_transport_acquire(&index, &payload, &generation) != 0)
+        return -1;
+    payload->data[0] = is_idr ? 0x65 : 0x41;
+    memset(&entry, 0, sizeof(entry));
+    entry.buffer_index = index;
+    entry.generation = generation;
+    entry.packet.type = WMP_ESPLUS_STREAM_VIDEO;
+    entry.packet.data = payload->data;
+    entry.packet.size = 1;
+    entry.packet.pts_ns = pts_ns;
+    entry.packet.duration_ns = 10000000ull;
+    entry.is_idr = is_idr ? 1 : 0;
+    return video_transport_enqueue(index, &entry) == 1 ? 0 : -1;
+}
+
+static int run_cancelled_reserved_idr_cleanup(void)
+{
+    const uint64_t pts0 = 12000000000ull;
+    uint32_t queue_depth, inflight, free_buffers, errors;
+    uint64_t generation;
+
+    esplus_set_frame_pacing_enabled(1);
+    esplus_frame_pacing_invalidate();
+    CHECK(esplus_frame_pacing_get_generation(&generation) == 0);
+    CHECK(esplus_frame_pace(pts0, generation) == ESPLUS_FRAME_PACE_COMPLETED);
+    CHECK(video_transport_start() == 0);
+
+    /* Model a rebuilt/seek recovery epoch: both gates remain active until an
+     * IDR has actually reached native SUCCESS in this same generation. */
+    __atomic_store_n(&s_need_idr, 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_rebuilt_waiting_for_idr, 1, __ATOMIC_RELEASE);
+    CHECK(enqueue_access_unit(pts0 + 15 * 1000000ull, 1) == 0);
+    CHECK(wait_for_pacing_waiter() == 0);
+
+    /* Pause cancels the real pacer wait, then waits for consumer cleanup and
+     * pause acknowledgement. The reserved AU must never reach esplus_submit. */
+    video_transport_pause();
+    CHECK(wait_state(1, 0, 1) == 0);
+    {
+        test_state_t state;
+        get_state(&state);
+        queue_depth = state.queue_depth;
+        inflight = state.buffers_inflight;
+        free_buffers = state.free_buffers;
+        errors = __atomic_load_n(&esplus_stats.transport_errors, __ATOMIC_ACQUIRE);
+        CHECK(state.submit_inflight == 0);
+        CHECK(state.transitioning == 1);
+    }
+    CHECK(queue_depth == 0);
+    CHECK(inflight == 0);
+    CHECK(free_buffers == VIDEO_TRANSPORT_CAPACITY);
+    CHECK(errors == 0);
+    CHECK(esplus_need_idr() == 1);
+    CHECK(__atomic_load_n(&s_rebuilt_waiting_for_idr, __ATOMIC_ACQUIRE) == 1);
+    CHECK(video_mock_calls() == 0);
+    CHECK(video_mock_errors() == 0);
+
+    video_transport_stop();
+    esplus_set_frame_pacing_enabled(0);
+    return 0;
+fail:
+    video_mock_release();
+    video_transport_stop();
+    esplus_set_frame_pacing_enabled(0);
+    return -1;
+}
+
+typedef struct {
+    uint32_t count;
+    uint64_t pts_origin_ns;
+    int result;
+} burst_producer_args_t;
+
+static void *burst_producer(void *opaque)
+{
+    burst_producer_args_t *args = opaque;
+    uint32_t i;
+    args->result = 0;
+    for (i = 0; i < args->count; ++i) {
+        uint64_t pts = args->pts_origin_ns + (uint64_t)(i + 1) * 10 * 1000000ull;
+        if (enqueue_access_unit(pts, 0) != 0) {
+            args->result = -1;
+            break;
+        }
+    }
+    return NULL;
+}
+
+static int wait_for_pool_wait(void)
+{
+    struct timespec deadline = deadline_after_ms(TEST_TIMEOUT_MS);
+    struct timespec pause = {0, 1000000L};
+    for (;;) {
+        struct timespec now;
+        uint32_t waits = __atomic_load_n(&esplus_stats.transport_pool_wait_count,
+                                         __ATOMIC_ACQUIRE);
+        if (waits != 0) return 0;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        if (now.tv_sec > deadline.tv_sec ||
+            (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec))
+            return -1;
+        nanosleep(&pause, NULL);
+    }
+}
+
+static int wait_for_burst_drain(uint32_t expected_calls)
+{
+    struct timespec deadline = deadline_after_ms(TEST_TIMEOUT_MS);
+    struct timespec pause = {0, 1000000L};
+    for (;;) {
+        test_state_t state;
+        struct timespec now;
+        get_state(&state);
+        if (state.queue_depth == 0 && state.buffers_inflight == 0 &&
+            state.free_buffers == VIDEO_TRANSPORT_CAPACITY &&
+            state.submit_inflight == 0 && video_mock_calls() == (int)expected_calls)
+            return 0;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        if (now.tv_sec > deadline.tv_sec ||
+            (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec))
+            return -1;
+        nanosleep(&pause, NULL);
+    }
+}
+
+static int run_burst_pool_recovery(void)
+{
+    const uint64_t pts0 = 22000000000ull;
+    pthread_t producer;
+    burst_producer_args_t args = { SPSC_STRESS_PACKETS, pts0, -1 };
+    uint64_t generation;
+    test_state_t state;
+    int producer_started = 0;
+
+    esplus_set_frame_pacing_enabled(1);
+    esplus_frame_pacing_invalidate();
+    CHECK(esplus_frame_pacing_get_generation(&generation) == 0);
+    CHECK(esplus_frame_pace(pts0, generation) == ESPLUS_FRAME_PACE_COMPLETED);
+    CHECK(video_transport_start() == 0);
+
+    /* Each AU advances PTS by 10 ms, below the 20 ms cap. The first native
+     * submit blocks in the mock after that real pacer wait, allowing the
+     * producer to lease all eight pool buffers and encounter pool backpressure. */
+    CHECK(pthread_create(&producer, NULL, burst_producer, &args) == 0);
+    producer_started = 1;
+    {
+        struct timespec deadline = deadline_after_ms(TEST_TIMEOUT_MS);
+        CHECK(video_mock_wait_bp(&deadline) == 0);
+    }
+    CHECK(wait_for_pool_wait() == 0);
+    get_state(&state);
+    CHECK(state.buffers_inflight == VIDEO_TRANSPORT_CAPACITY);
+    CHECK(state.free_buffers == 0);
+    CHECK(state.queue_depth <= VIDEO_TRANSPORT_CAPACITY);
+    CHECK(state.submit_inflight == 1);
+    CHECK(__atomic_load_n(&esplus_stats.transport_pool_wait_count,
+                          __ATOMIC_ACQUIRE) > 0);
+    CHECK(__atomic_load_n(&esplus_stats.transport_errors, __ATOMIC_ACQUIRE) == 0);
+
+    video_mock_release();
+    CHECK(pthread_join(producer, NULL) == 0);
+    producer_started = 0;
+    CHECK(args.result == 0);
+    /* One BACKPRESSURE attempt is retried once; every AU eventually succeeds. */
+    CHECK(wait_for_burst_drain(SPSC_STRESS_PACKETS + 1) == 0);
+
+    get_state(&state);
+    CHECK(state.queue_depth == 0);
+    CHECK(state.buffers_inflight == 0);
+    CHECK(state.free_buffers == VIDEO_TRANSPORT_CAPACITY);
+    CHECK(state.submit_inflight == 0);
+    CHECK(__atomic_load_n(&esplus_stats.transport_queue_max, __ATOMIC_ACQUIRE) <=
+          VIDEO_TRANSPORT_CAPACITY);
+    CHECK(__atomic_load_n(&esplus_stats.transport_pool_wait_count,
+                          __ATOMIC_ACQUIRE) > 0);
+    CHECK(__atomic_load_n(&esplus_stats.transport_backpressure_count,
+                          __ATOMIC_ACQUIRE) == 1);
+    CHECK(__atomic_load_n(&esplus_stats.transport_errors, __ATOMIC_ACQUIRE) == 0);
+    CHECK(video_mock_errors() == 0);
+
+    video_transport_stop();
+    esplus_set_frame_pacing_enabled(0);
+    return 0;
+fail:
+    video_mock_release();
+    if (producer_started) pthread_join(producer, NULL);
+    video_transport_stop();
+    esplus_set_frame_pacing_enabled(0);
+    return -1;
+}
+
 int main(int argc, char **argv)
 {
     int rc;
@@ -609,6 +810,8 @@ int main(int argc, char **argv)
     else if (strcmp(argv[1], "seek-baseline") == 0) rc = run_seek_baseline();
     else if (strcmp(argv[1], "rebuild-stop-baseline") == 0) rc = run_rebuild_stop_baseline();
     else if (strcmp(argv[1], "pacing-retry-once") == 0) rc = run_pacing_retry_once();
+    else if (strcmp(argv[1], "cancelled-idr-cleanup") == 0) rc = run_cancelled_reserved_idr_cleanup();
+    else if (strcmp(argv[1], "burst-pool-recovery") == 0) rc = run_burst_pool_recovery();
     else rc = -1;
     video_mock_release();
     video_mock_destroy();

@@ -32,6 +32,9 @@
 #include "esplus_stats.h"
 #include "mldiag.h"
 #include "mltrace.h"
+#ifdef WMP_ESPLUS_PACING_HARNESS
+extern void wmp_frame_pacer_test_before_reanchor_commit(void);
+#endif
 
 #define WMP_ESPLUS_ERROR_NOT_SUPPORTED_FORMAT 0xfe6c1008u
 
@@ -238,9 +241,15 @@ static uint64_t s_frame_pacing_generation;
 static uint64_t s_frame_pacing_pts_origin_ns;
 static uint64_t s_frame_pacing_clock_origin_ns;
 static int s_frame_pacing_origin_set;
+static uint64_t s_frame_pacing_last_pts_ns;
+static int s_frame_pacing_last_pts_valid;
+static uint64_t s_frame_pacing_max_pts_ns;
+static int s_frame_pacing_max_pts_valid;
 static unsigned s_frame_pacing_waiters;
 #ifdef WMP_ESPLUS_PACING_HARNESS
 static uint64_t s_frame_pacing_test_calls;
+static uint64_t s_frame_pacing_test_wait_calls;
+static uint64_t s_frame_pacing_test_max_wait_ns;
 #endif
 static volatile int s_frame_pacing_enabled;
 static uint64_t s_fps_t0;
@@ -822,6 +831,14 @@ void esplus_frame_pacing_invalidate(void)
     s_frame_pacing_origin_set = 0;
     s_frame_pacing_pts_origin_ns = 0;
     s_frame_pacing_clock_origin_ns = 0;
+    s_frame_pacing_last_pts_ns = 0;
+    s_frame_pacing_last_pts_valid = 0;
+    s_frame_pacing_max_pts_ns = 0;
+    s_frame_pacing_max_pts_valid = 0;
+#ifdef WMP_ESPLUS_PACING_HARNESS
+    s_frame_pacing_test_wait_calls = 0;
+    s_frame_pacing_test_max_wait_ns = 0;
+#endif
 
     rc = pthread_cond_broadcast(&s_frame_pacing_cond);
     if (rc != 0)
@@ -837,9 +854,10 @@ void esplus_frame_pacing_invalidate(void)
 esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_generation)
 {
     uint64_t generation;
-    uint64_t deadline_ns;
-    struct timespec deadline;
+    uint64_t deadline_ns = 0;
+    uint64_t now_ns = 0;
     int rc;
+    int reanchor = 0;
     esplus_frame_pace_result_t result = ESPLUS_FRAME_PACE_ERROR;
 
     if (!esplus_frame_pacing_enabled())
@@ -880,24 +898,62 @@ esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_
             MLT("frame pacing: clock_gettime(CLOCK_MONOTONIC) failed: %d", errno);
             result = ESPLUS_FRAME_PACE_ERROR;
         } else {
+            now_ns = (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
             s_frame_pacing_pts_origin_ns = pts_ns;
-            s_frame_pacing_clock_origin_ns =
-                (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
+            s_frame_pacing_clock_origin_ns = now_ns;
             s_frame_pacing_origin_set = 1;
+            s_frame_pacing_last_pts_ns = pts_ns;
+            s_frame_pacing_last_pts_valid = 1;
+            s_frame_pacing_max_pts_ns = pts_ns;
+            s_frame_pacing_max_pts_valid = 1;
             result = ESPLUS_FRAME_PACE_COMPLETED;
         }
         goto unlock;
     }
 
-    if (pts_ns < s_frame_pacing_pts_origin_ns) {
+    /* A repeated consecutive PTS does not change either temporal reference. */
+    if (s_frame_pacing_last_pts_valid && pts_ns == s_frame_pacing_last_pts_ns) {
         result = ESPLUS_FRAME_PACE_COMPLETED;
         goto unlock;
     }
 
-    {
+    /*
+     * last_pts_ns tracks the immediately preceding completed packet.
+     * max_pts_ns is a separate high-water mark: comparing against it makes
+     * successive small regressions cumulative instead of allowing the
+     * reference to walk backwards indefinitely.
+     */
+    if (s_frame_pacing_max_pts_valid && pts_ns < s_frame_pacing_max_pts_ns) {
+        uint64_t regression_ns = s_frame_pacing_max_pts_ns - pts_ns;
+        if (regression_ns >= WMP_FRAME_PACING_REGRESSION_REANCHOR_NS) {
+            reanchor = 1;
+        } else {
+            s_frame_pacing_last_pts_ns = pts_ns;
+            s_frame_pacing_last_pts_valid = 1;
+            result = ESPLUS_FRAME_PACE_COMPLETED;
+            goto unlock;
+        }
+    }
+
+    if (!reanchor && pts_ns < s_frame_pacing_pts_origin_ns) {
+        s_frame_pacing_last_pts_ns = pts_ns;
+        s_frame_pacing_last_pts_valid = 1;
+        result = ESPLUS_FRAME_PACE_COMPLETED;
+        goto unlock;
+    }
+
+    if (!reanchor) {
         uint64_t relative_pts_ns = pts_ns - s_frame_pacing_pts_origin_ns;
         const uint64_t margin_ns = WMP_FRAME_PACING_MARGIN_NS;
+
         if (relative_pts_ns <= margin_ns) {
+            s_frame_pacing_last_pts_ns = pts_ns;
+            s_frame_pacing_last_pts_valid = 1;
+            if (!s_frame_pacing_max_pts_valid ||
+                pts_ns > s_frame_pacing_max_pts_ns) {
+                s_frame_pacing_max_pts_ns = pts_ns;
+                s_frame_pacing_max_pts_valid = 1;
+            }
             result = ESPLUS_FRAME_PACE_COMPLETED;
             goto unlock;
         }
@@ -907,53 +963,144 @@ esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_
             result = ESPLUS_FRAME_PACE_ERROR;
             goto unlock;
         }
+        /* The absolute deadline is computed exactly once and never extended. */
         deadline_ns = s_frame_pacing_clock_origin_ns + relative_pts_ns;
-    }
 
-    deadline.tv_sec = (time_t)(deadline_ns / 1000000000ull);
-    deadline.tv_nsec = (long)(deadline_ns % 1000000000ull);
-
-    for (;;) {
-        struct timespec now;
-
-        if (s_frame_pacing_generation != generation) {
-            result = ESPLUS_FRAME_PACE_CANCELLED;
-            break;
+        {
+            struct timespec now;
+            if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+                MLT("frame pacing: clock_gettime before wait failed: %d", errno);
+                result = ESPLUS_FRAME_PACE_ERROR;
+                goto unlock;
+            }
+            now_ns = (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
         }
-        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
-            MLT("frame pacing: clock_gettime during wait failed: %d", errno);
+
+        /* Late frames preserve the current epoch; publish references immediately. */
+        if (deadline_ns <= now_ns) {
+            s_frame_pacing_last_pts_ns = pts_ns;
+            s_frame_pacing_last_pts_valid = 1;
+            if (!s_frame_pacing_max_pts_valid ||
+                pts_ns > s_frame_pacing_max_pts_ns) {
+                s_frame_pacing_max_pts_ns = pts_ns;
+                s_frame_pacing_max_pts_valid = 1;
+            }
+            result = ESPLUS_FRAME_PACE_COMPLETED;
+            goto unlock;
+        }
+
+        /*
+         * Wait in bounded pieces against the same absolute deadline. Each
+         * timeout, broadcast or spurious wake rechecks the generation and
+         * monotonic clock before another piece can begin.
+         */
+        for (;;) {
+            struct timespec now;
+            struct timespec partial_deadline;
+            uint64_t current_ns;
+            uint64_t remaining_ns;
+            uint64_t wait_ns;
+            uint64_t partial_deadline_ns;
+
+            if (s_frame_pacing_generation != generation) {
+                result = ESPLUS_FRAME_PACE_CANCELLED;
+                break;
+            }
+            if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+                MLT("frame pacing: clock_gettime during wait failed: %d", errno);
+                result = ESPLUS_FRAME_PACE_ERROR;
+                break;
+            }
+            current_ns = (uint64_t)now.tv_sec * 1000000000ull +
+                         (uint64_t)now.tv_nsec;
+            if (current_ns >= deadline_ns) {
+                result = ESPLUS_FRAME_PACE_COMPLETED;
+                break;
+            }
+
+            remaining_ns = deadline_ns - current_ns;
+            wait_ns = remaining_ns < WMP_FRAME_PACING_MAX_WAIT_NS
+                ? remaining_ns : WMP_FRAME_PACING_MAX_WAIT_NS;
+            partial_deadline_ns = current_ns + wait_ns;
+            partial_deadline.tv_sec = (time_t)(partial_deadline_ns / 1000000000ull);
+            partial_deadline.tv_nsec = (long)(partial_deadline_ns % 1000000000ull);
+
+#ifdef WMP_ESPLUS_PACING_HARNESS
+            ++s_frame_pacing_test_wait_calls;
+            if (wait_ns > s_frame_pacing_test_max_wait_ns)
+                s_frame_pacing_test_max_wait_ns = wait_ns;
+#endif
+            ++s_frame_pacing_waiters;
+            rc = pthread_cond_timedwait(&s_frame_pacing_cond,
+                                        &s_frame_pacing_mutex, &partial_deadline);
+            --s_frame_pacing_waiters;
+            if (rc == 0 || rc == ETIMEDOUT)
+                continue;
+
+            MLT("frame pacing: pthread_cond_timedwait failed: %d", rc);
             result = ESPLUS_FRAME_PACE_ERROR;
             break;
         }
-        if ((uint64_t)now.tv_sec > deadline_ns / 1000000000ull ||
-            ((uint64_t)now.tv_sec == deadline_ns / 1000000000ull &&
-             (uint64_t)now.tv_nsec >= deadline_ns % 1000000000ull)) {
-            result = ESPLUS_FRAME_PACE_COMPLETED;
-            break;
-        }
 
-        ++s_frame_pacing_waiters;
-        rc = pthread_cond_timedwait(&s_frame_pacing_cond,
-                                    &s_frame_pacing_mutex, &deadline);
-        --s_frame_pacing_waiters;
-        if (rc == 0) {
-            /* Spurious wakeups are permitted; generation is checked above. */
-            continue;
+        /* A cancelled/failed wait must not publish the stale packet's PTS. */
+        if (result == ESPLUS_FRAME_PACE_COMPLETED &&
+            s_frame_pacing_generation == generation) {
+            s_frame_pacing_last_pts_ns = pts_ns;
+            s_frame_pacing_last_pts_valid = 1;
+            if (!s_frame_pacing_max_pts_valid ||
+                pts_ns > s_frame_pacing_max_pts_ns) {
+                s_frame_pacing_max_pts_ns = pts_ns;
+                s_frame_pacing_max_pts_valid = 1;
+            }
+        } else if (result == ESPLUS_FRAME_PACE_COMPLETED) {
+            result = ESPLUS_FRAME_PACE_CANCELLED;
         }
-        if (rc == ETIMEDOUT) {
-            /* Recheck both the epoch and monotonic clock at the deadline. */
-            continue;
-        }
-
-        MLT("frame pacing: pthread_cond_timedwait failed: %d", rc);
-        result = ESPLUS_FRAME_PACE_ERROR;
-        break;
+        goto unlock;
     }
 
-    /* Do not report a completed wait if invalidation raced with its exit. */
-    if (result == ESPLUS_FRAME_PACE_COMPLETED &&
-        s_frame_pacing_generation != generation)
-        result = ESPLUS_FRAME_PACE_CANCELLED;
+    if (reanchor) {
+        /*
+         * The harness latch deliberately runs without s_frame_pacing_mutex:
+         * invalidation must be able to advance the generation while this
+         * operation is paused immediately before committing its new epoch.
+         */
+        rc = pthread_mutex_unlock(&s_frame_pacing_mutex);
+        if (rc != 0) {
+            MLT("frame pacing: mutex unlock before reanchor failed: %d", rc);
+            return ESPLUS_FRAME_PACE_ERROR;
+        }
+#ifdef WMP_ESPLUS_PACING_HARNESS
+        wmp_frame_pacer_test_before_reanchor_commit();
+#endif
+        rc = pthread_mutex_lock(&s_frame_pacing_mutex);
+        if (rc != 0) {
+            MLT("frame pacing: mutex relock before reanchor failed: %d", rc);
+            return ESPLUS_FRAME_PACE_ERROR;
+        }
+        if (s_frame_pacing_generation != generation) {
+            result = ESPLUS_FRAME_PACE_CANCELLED;
+            goto unlock;
+        }
+
+        /* Commit a fresh PTS and monotonic origin only into the captured epoch. */
+        {
+            struct timespec now;
+            if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+                MLT("frame pacing: clock_gettime for reanchor failed: %d", errno);
+                result = ESPLUS_FRAME_PACE_ERROR;
+                goto unlock;
+            }
+            now_ns = (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
+        }
+        s_frame_pacing_pts_origin_ns = pts_ns;
+        s_frame_pacing_clock_origin_ns = now_ns;
+        s_frame_pacing_origin_set = 1;
+        s_frame_pacing_last_pts_ns = pts_ns;
+        s_frame_pacing_last_pts_valid = 1;
+        s_frame_pacing_max_pts_ns = pts_ns;
+        s_frame_pacing_max_pts_valid = 1;
+        result = ESPLUS_FRAME_PACE_COMPLETED;
+    }
 
 unlock:
     rc = pthread_mutex_unlock(&s_frame_pacing_mutex);
@@ -964,11 +1111,11 @@ unlock:
     return result;
 }
 
-
 #ifdef WMP_ESPLUS_PACING_HARNESS
 int esplus_frame_pacing_test_snapshot(uint64_t *generation, int *origin_set,
                                       uint64_t *pts_origin_ns,
                                       uint64_t *clock_origin_ns,
+                                      uint64_t *last_pts_ns, int *last_pts_valid,
                                       unsigned *waiters, uint64_t *calls)
 {
     int rc = pthread_mutex_lock(&s_frame_pacing_mutex);
@@ -977,10 +1124,44 @@ int esplus_frame_pacing_test_snapshot(uint64_t *generation, int *origin_set,
     if (origin_set) *origin_set = s_frame_pacing_origin_set;
     if (pts_origin_ns) *pts_origin_ns = s_frame_pacing_pts_origin_ns;
     if (clock_origin_ns) *clock_origin_ns = s_frame_pacing_clock_origin_ns;
+    if (last_pts_ns) *last_pts_ns = s_frame_pacing_last_pts_ns;
+    if (last_pts_valid) *last_pts_valid = s_frame_pacing_last_pts_valid;
     if (waiters) *waiters = s_frame_pacing_waiters;
     if (calls) *calls = __atomic_load_n(&s_frame_pacing_test_calls, __ATOMIC_RELAXED);
     rc = pthread_mutex_unlock(&s_frame_pacing_mutex);
     return rc;
+}
+
+void esplus_frame_pacing_test_pts_snapshot(uint64_t *last_pts_ns,
+                                           int *last_pts_valid,
+                                           uint64_t *max_pts_ns,
+                                           int *max_pts_valid)
+{
+    if (pthread_mutex_lock(&s_frame_pacing_mutex) != 0)
+        return;
+    if (last_pts_ns) *last_pts_ns = s_frame_pacing_last_pts_ns;
+    if (last_pts_valid) *last_pts_valid = s_frame_pacing_last_pts_valid;
+    if (max_pts_ns) *max_pts_ns = s_frame_pacing_max_pts_ns;
+    if (max_pts_valid) *max_pts_valid = s_frame_pacing_max_pts_valid;
+    (void)pthread_mutex_unlock(&s_frame_pacing_mutex);
+}
+
+void esplus_frame_pacing_test_wait_stats(uint64_t *wait_calls,
+                                         uint64_t *max_wait_ns)
+{
+    if (pthread_mutex_lock(&s_frame_pacing_mutex) != 0)
+        return;
+    if (wait_calls) *wait_calls = s_frame_pacing_test_wait_calls;
+    if (max_wait_ns) *max_wait_ns = s_frame_pacing_test_max_wait_ns;
+    (void)pthread_mutex_unlock(&s_frame_pacing_mutex);
+}
+
+void esplus_frame_pacing_test_broadcast(void)
+{
+    if (pthread_mutex_lock(&s_frame_pacing_mutex) != 0)
+        return;
+    (void)pthread_cond_broadcast(&s_frame_pacing_cond);
+    (void)pthread_mutex_unlock(&s_frame_pacing_mutex);
 }
 #endif
 

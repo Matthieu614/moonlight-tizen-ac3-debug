@@ -19,6 +19,7 @@ COMMON=(
 SOURCES=(
   "$ROOT/wmp/tests/wmp_video_transport_test.c"
   "$ROOT/wmp/tests/wmp_video_transport_mocks.c"
+  "$ROOT/wmp/tests/wmp_frame_pacer_test_support.c"
   "$ROOT/wmp/engine/mlclient/esplus_player.c"
 )
 
@@ -27,7 +28,7 @@ build_and_run() {
   shift
   echo "::group::Build native video transport test with real ESPlus frame pacer ($name)"
   "$CC" "${COMMON[@]}" "$@" "${SOURCES[@]}" \
-    -Wl,--gc-sections -Wl,--no-undefined -ldl -o "$TMP/wmp-video-transport-test"
+    -Wl,--gc-sections -Wl,--no-undefined -Wl,--wrap=clock_gettime -ldl -o "$TMP/wmp-video-transport-test"
   echo "::endgroup::"
   "$TMP/wmp-video-transport-test" seek-accepted
   "$TMP/wmp-video-transport-test" seek-rejected
@@ -48,6 +49,8 @@ build_and_run() {
   "$TMP/wmp-video-transport-test" seek-baseline
   "$TMP/wmp-video-transport-test" rebuild-stop-baseline
   "$TMP/wmp-video-transport-test" pacing-retry-once
+  "$TMP/wmp-video-transport-test" cancelled-idr-cleanup
+  "$TMP/wmp-video-transport-test" burst-pool-recovery
 }
 
 build_and_run normal

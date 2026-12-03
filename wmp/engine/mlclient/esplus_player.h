@@ -54,7 +54,15 @@ void esplus_frame_pacing_invalidate(void);
 int esplus_frame_pacing_test_snapshot(uint64_t *generation, int *origin_set,
                                       uint64_t *pts_origin_ns,
                                       uint64_t *clock_origin_ns,
+                                      uint64_t *last_pts_ns, int *last_pts_valid,
                                       unsigned *waiters, uint64_t *calls);
+void esplus_frame_pacing_test_pts_snapshot(uint64_t *last_pts_ns,
+                                           int *last_pts_valid,
+                                           uint64_t *max_pts_ns,
+                                           int *max_pts_valid);
+void esplus_frame_pacing_test_wait_stats(uint64_t *wait_calls,
+                                         uint64_t *max_wait_ns);
+void esplus_frame_pacing_test_broadcast(void);
 #endif
 int64_t esplus_correction_us(void);
 wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet);
