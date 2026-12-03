@@ -694,7 +694,7 @@ jobs:
           ref: master
 
       - name: Download freshly built WGT packages
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: release-inputs
           path: release-inputs
@@ -957,35 +957,35 @@ jobs:
 
       - name: Download WGT packages and release notes
         if: needs.publish.result == 'success' && needs.build-installers.result == 'success'
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: release-inputs
           path: release-inputs
 
       - name: Download Windows installer
         if: needs.publish.result == 'success' && needs.build-installers.result == 'success'
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: MoonlightTizenInstaller-win-x64
           path: installer-win-x64
 
       - name: Download Linux installer
         if: needs.publish.result == 'success' && needs.build-installers.result == 'success'
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: MoonlightTizenInstaller-linux-x64
           path: installer-linux-x64
 
       - name: Download macOS Intel installer
         if: needs.publish.result == 'success' && needs.build-installers.result == 'success'
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: MoonlightTizenInstaller-osx-x64
           path: installer-osx-x64
 
       - name: Download macOS Apple Silicon installer
         if: needs.publish.result == 'success' && needs.build-installers.result == 'success'
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: MoonlightTizenInstaller-osx-arm64
           path: installer-osx-arm64
