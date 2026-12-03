@@ -2,42 +2,48 @@
   'use strict';
 
   var fallback = document.getElementById('background-layer');
-  var canvas = document.getElementById('background-webgl-canvas');
-  if (!fallback || !canvas) return;
+  var upperCanvas = document.getElementById('background-webgl-canvas');
+  if (!fallback || !upperCanvas) return;
 
-  // The application performs its WebGL 2.0 capability check during startup.
-  // Reuse that browser-global capability signal; do not probe WebGL 1.0.
+  // Reuse the application's existing WebGL 2.0 capability check.
   if (!global.WebGL2RenderingContext) return;
 
-  // Keep the backing texture tiny, but tall enough to reproduce the CSS
-  // gradient profile rather than approximating it with two flat color bands.
-  var TEXTURE_WIDTH = 2;
-  var TEXTURE_HEIGHT = 256;
-  canvas.width = TEXTURE_WIDTH;
-  canvas.height = TEXTURE_HEIGHT;
+  // Both surfaces use the SamSUCKS technique: a 2x2 WebGL canvas is
+  // stretched by the compositor. Two stacked surfaces preserve Moonlight's
+  // 40% solid-color stop followed by the 60% linear transition.
+  var TEXTURE_SIZE = 2;
+  upperCanvas.width = TEXTURE_SIZE;
+  upperCanvas.height = TEXTURE_SIZE;
 
-  var gl = null;
-  try {
-    gl = canvas.getContext('webgl2', {
-      alpha: false,
-      antialias: false,
-      depth: false,
-      stencil: false,
-      preserveDrawingBuffer: true
-    });
-  } catch (error) {
-    console.warn('[background_webgl.js] WebGL 2.0 context creation failed; retaining CSS fallback.', error);
-    return;
+  var lowerCanvas = document.createElement('canvas');
+  lowerCanvas.id = 'background-webgl-gradient-canvas';
+  lowerCanvas.width = TEXTURE_SIZE;
+  lowerCanvas.height = TEXTURE_SIZE;
+  lowerCanvas.setAttribute('aria-hidden', 'true');
+  fallback.appendChild(lowerCanvas);
+
+  function createContext(canvas) {
+    try {
+      return canvas.getContext('webgl2', {
+        alpha: false,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        preserveDrawingBuffer: true
+      });
+    } catch (error) {
+      console.warn('[background_webgl.js] WebGL 2.0 context creation failed; retaining CSS fallback.', error);
+      return null;
+    }
   }
 
-  // A constructor check alone is not sufficient if context creation fails.
-  // In that case the original gradient and SVG grain stay visible.
-  if (!gl) {
-    console.warn('[background_webgl.js] WebGL 2.0 context unavailable; retaining CSS fallback.');
+  var upperGl = createContext(upperCanvas);
+  var lowerGl = createContext(lowerCanvas);
+  if (!upperGl || !lowerGl) {
+    console.warn('[background_webgl.js] WebGL 2.0 unavailable for both background surfaces; retaining CSS fallback.');
+    lowerCanvas.remove();
     return;
   }
-
-  gl.enable(gl.SCISSOR_TEST);
 
   function parseColor(value) {
     var color = String(value || '').trim();
@@ -67,36 +73,39 @@
     return [0, 0, 0];
   }
 
+  function paintRows(gl, top, bottom) {
+    gl.enable(gl.SCISSOR_TEST);
+
+    // WebGL's framebuffer origin is bottom-left. Paint two horizontal
+    // texel rows; the compositor performs the full-screen bilinear scaling.
+    gl.scissor(0, 1, TEXTURE_SIZE, 1);
+    gl.clearColor(top[0] / 255, top[1] / 255, top[2] / 255, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    gl.scissor(0, 0, TEXTURE_SIZE, 1);
+    gl.clearColor(bottom[0] / 255, bottom[1] / 255, bottom[2] / 255, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    gl.disable(gl.SCISSOR_TEST);
+  }
+
   function renderTheme() {
     var style = global.getComputedStyle(document.body);
     var top = parseColor(style.getPropertyValue('--theme-background'));
     var bottom = parseColor(style.getPropertyValue('--theme-background-dark'));
 
-    // Match the original CSS:
-    //   linear-gradient(to bottom, top 0%, top 40%, bottom 100%)
-    // WebGL's framebuffer origin is bottom-left, so invert the row position.
-    // Sampling the same piecewise-linear color ramp into a 2x256 texture keeps
-    // the render target small while preserving the original visual profile.
-    for (var row = 0; row < TEXTURE_HEIGHT; row++) {
-      var screenPosition = 1 - ((row + 0.5) / TEXTURE_HEIGHT);
-      var amount = screenPosition <= 0.4
-        ? 0
-        : (screenPosition - 0.4) / 0.6;
-      var inverse = 1 - amount;
-      var red = (top[0] * inverse + bottom[0] * amount) / 255;
-      var green = (top[1] * inverse + bottom[1] * amount) / 255;
-      var blue = (top[2] * inverse + bottom[2] * amount) / 255;
-
-      gl.scissor(0, row, TEXTURE_WIDTH, 1);
-      gl.clearColor(red, green, blue, 1);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-    }
+    // Upper 40%: a solid 2x2 surface. Lower 60%: a 2x2 surface
+    // interpolating from the original base color to the original dark color.
+    paintRows(upperGl, top, top);
+    paintRows(lowerGl, top, bottom);
   }
 
   renderTheme();
 
-  // Reveal the WebGL surface only after successful context creation and draw.
-  canvas.style.display = 'block';
+  // Reveal both GPU surfaces only after both contexts have been initialized
+  // and painted successfully. CSS remains the fallback otherwise.
+  upperCanvas.style.display = 'block';
+  lowerCanvas.style.display = 'block';
   fallback.classList.add('background-webgl-active');
 
   var observer = new MutationObserver(function(records) {
@@ -112,11 +121,15 @@
     attributeFilter: ['data-color-theme']
   });
 
-  canvas.addEventListener('webglcontextlost', function(event) {
+  function restoreFallback(event) {
     event.preventDefault();
-    canvas.style.display = 'none';
+    upperCanvas.style.display = 'none';
+    lowerCanvas.style.display = 'none';
     fallback.classList.remove('background-webgl-active');
-  }, false);
+  }
+
+  upperCanvas.addEventListener('webglcontextlost', restoreFallback, false);
+  lowerCanvas.addEventListener('webglcontextlost', restoreFallback, false);
 
   global.ThemeBackgroundWebGL = {
     update: renderTheme
