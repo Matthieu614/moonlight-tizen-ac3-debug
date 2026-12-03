@@ -166,13 +166,12 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
     while (s_audio_pending_head && attempts < AUDIO_PENDING_RETRY_BUDGET) {
         audio_pending_packet_t *head = s_audio_pending_head;
         candidate = head->packet;
-        if (candidate.pts_ns == 0) {
-            if (s_audio_pending_rebase_pts_ns == 0)
-                s_audio_pending_rebase_pts_ns = esplus_stream_clock_pts_ns();
-            if (s_audio_pending_rebase_pts_ns == 0)
-                break;
+        if (candidate.pts_ns == 0 && s_audio_pending_rebase_pts_ns == 0)
+            s_audio_pending_rebase_pts_ns = esplus_stream_clock_pts_ns();
+        if (candidate.pts_ns == 0 && s_audio_pending_rebase_pts_ns == 0)
+            break;
+        if (candidate.pts_ns < s_audio_pending_rebase_pts_ns)
             candidate.pts_ns = s_audio_pending_rebase_pts_ns;
-        }
 
         result = esplus_submit(&candidate);
         ++attempts;
@@ -192,7 +191,7 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
 
     if (!s_audio_pending_head && attempts < AUDIO_PENDING_RETRY_BUDGET) {
         candidate = *packet;
-        if (candidate.pts_ns == 0 && s_audio_pending_rebase_pts_ns != 0)
+        if (candidate.pts_ns < s_audio_pending_rebase_pts_ns)
             candidate.pts_ns = s_audio_pending_rebase_pts_ns;
         result = esplus_submit(&candidate);
         if (result.status == WMP_ESPLUS_SUBMIT_SUCCESS) {
@@ -206,7 +205,7 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
         }
     } else {
         candidate = *packet;
-        if (candidate.pts_ns == 0 && s_audio_pending_rebase_pts_ns != 0)
+        if (candidate.pts_ns < s_audio_pending_rebase_pts_ns)
             candidate.pts_ns = s_audio_pending_rebase_pts_ns;
         (void)audio_pending_enqueue_locked(&candidate, codec);
     }
