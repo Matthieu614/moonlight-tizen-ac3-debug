@@ -6,7 +6,6 @@
 
   var effect = null;
   var activeContainer = null;
-  var paused = false;
   var ACCENT_BRIGHTNESS_FACTOR = 0.3;
   var ACCENT_SATURATION_FACTOR = 0.65;
   var AMBIENT_LIGHT_INTENSITY = 0.75;
@@ -37,24 +36,6 @@
     green = Math.round((luminance + (green - luminance) * ACCENT_SATURATION_FACTOR) * ACCENT_BRIGHTNESS_FACTOR);
     blue = Math.round((luminance + (blue - luminance) * ACCENT_SATURATION_FACTOR) * ACCENT_BRIGHTNESS_FACTOR);
     return (red << 16) | (green << 8) | blue;
-  }
-
-  function pause() {
-    paused = true;
-    if (effect) {
-      if (effect.req) global.cancelAnimationFrame(effect.req);
-      effect.req = 0;
-      effect.prevNow = 0;
-    }
-  }
-
-  function resume() {
-    if (!paused) return;
-    paused = false;
-    if (effect && !document.hidden && typeof effect.animationLoop === 'function') {
-      effect.prevNow = 0;
-      effect.animationLoop();
-    }
   }
 
   function stop() {
@@ -150,7 +131,6 @@
       }
       activeContainer = container;
       tuneTriangleContrast();
-      if (paused) pause();
       var canvas = container.querySelector('canvas');
       if (canvas) {
         canvas.className = 'ambient-ground-vanta';
@@ -164,15 +144,13 @@
     }
   }
 
-    return { start: start, stop: stop, pause: pause, resume: resume, updateThemeColor: updateThemeColor };
+    return { start: start, stop: stop, updateThemeColor: updateThemeColor };
   }
 
   var defaultInstance = createInstance();
   global.AmbientGroundVanta = {
     start: defaultInstance.start,
     stop: defaultInstance.stop,
-    pause: defaultInstance.pause,
-    resume: defaultInstance.resume,
     updateThemeColor: defaultInstance.updateThemeColor,
     createInstance: createInstance
   };
