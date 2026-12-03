@@ -1382,13 +1382,13 @@ namespace MoonlightWmpHost
         {
             var text = new System.Text.StringBuilder(512);
 
-            // Match EMSS: do not publish the main statistics block until video
-            // frames have actually started arriving.
+            // Match EMSS: publish the video block only after received frames exist.
             if (stream.VideoFpsReceived > 0)
             {
-                uint displayedFps = stream.VideoFpsTotal != 0
-                    ? stream.VideoFpsTotal : (uint)request.Fps;
-                text.Append("Video FPS: ").Append(displayedFps.ToString("0.00", CultureInfo.InvariantCulture))
+                text.Append("Video FPS: ")
+                    .Append(stream.VideoFpsTotal > 0
+                        ? stream.VideoFpsTotal.ToString("0.00", CultureInfo.InvariantCulture)
+                        : "-")
                     .Append("\n");
 
                 if (request.AudioEnabled != 0 && stream.AudioCodec != 0)
@@ -1408,7 +1408,7 @@ namespace MoonlightWmpHost
                     text.Append("Audio transcode: ")
                         .Append((stream.AudioTranscodeLatencyUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
                         .Append(" ms avg\n");
-                else if (stream.AudioCodec == 4)
+                else if (stream.AudioCodec == 4 && opusSoftwareDecodeAverageUs > 0)
                     text.Append("Audio delay: ")
                         .Append((opusSoftwareDecodeAverageUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
                         .Append(" ms\n");
@@ -1423,19 +1423,19 @@ namespace MoonlightWmpHost
 
                 text.Append("Frame rates: ")
                     .Append(stream.VideoFpsReceived.ToString("0.00", CultureInfo.InvariantCulture)).Append(" Recv | ")
-                    .Append(stream.VideoFpsDecoded.ToString("0.00", CultureInfo.InvariantCulture)).Append(" Dec | ")
-                    .Append(stream.VideoFpsRendered.ToString("0.00", CultureInfo.InvariantCulture)).Append(" Accepted\n");
+                    .Append(stream.VideoFpsDecoded > 0
+                        ? stream.VideoFpsDecoded.ToString("0.00", CultureInfo.InvariantCulture) : "-").Append(" Dec | ")
+                    .Append(stream.VideoFpsRendered > 0
+                        ? stream.VideoFpsRendered.ToString("0.00", CultureInfo.InvariantCulture) : "-").Append(" Accepted\n");
 
-                if (stream.VideoBitrateKbps != 0)
-                    text.Append("Incoming bitrate from network: ")
-                        .Append((stream.VideoBitrateKbps / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
-                        .Append(" Mbps\n");
-                else
-                    text.Append("Incoming bitrate from network: -\n");
+                text.Append("Incoming bitrate from network: ")
+                    .Append(stream.VideoBitrateKbps > 0
+                        ? (stream.VideoBitrateKbps / 1000.0).ToString("0.00", CultureInfo.InvariantCulture)
+                        : "-")
+                    .Append(stream.VideoBitrateKbps > 0 ? " Mbps\n" : "\n");
             }
 
-            // EMSS starts its renderer/latency block only after the first frame
-            // has been rendered. VideoFpsRendered is WMP's corresponding rate.
+            // EMSS publishes renderer/latency statistics only after a frame rendered.
             if (stream.VideoFpsRendered > 0)
             {
                 text.Append("Frames missing from stream: ")
@@ -1450,13 +1450,12 @@ namespace MoonlightWmpHost
                     text.Append("N/A\n");
 
                 text.Append("Average processing time: ")
-                    .Append(stream.AverageDecodeUs != 0
+                    .Append(stream.VideoFpsDecoded > 0
                         ? (stream.AverageDecodeUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + " ms"
                         : "-").Append("\n");
                 text.Append("Average renderer submit time: ")
-                    .Append(stream.AverageRenderUs != 0
-                        ? (stream.AverageRenderUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + " ms"
-                        : "-").Append("\n");
+                    .Append((stream.AverageRenderUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
+                    .Append(" ms\n");
             }
 
             return text.ToString();
