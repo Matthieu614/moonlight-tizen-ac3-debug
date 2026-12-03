@@ -6,7 +6,6 @@
 
   var effect = null;
   var activeContainer = null;
-  var paused = false;
   var CANVAS_OPACITY = '0.35';
   var COLOR_SATURATION_FACTOR = 0.55;
   var MIN_COLOR_SATURATION = 0.28;
@@ -104,24 +103,6 @@
     }
   }
 
-  function pause() {
-    paused = true;
-    if (effect) {
-      if (effect.req) global.cancelAnimationFrame(effect.req);
-      effect.req = 0;
-      effect.prevNow = 0;
-    }
-  }
-
-  function resume() {
-    if (!paused) return;
-    paused = false;
-    if (effect && !document.hidden && typeof effect.animationLoop === 'function') {
-      effect.prevNow = 0;
-      effect.animationLoop();
-    }
-  }
-
   function stop() {
     var previousEffect = effect;
     var previousContainer = activeContainer;
@@ -197,7 +178,6 @@
       }
 
       activeContainer = container;
-      if (paused) pause();
       var canvas = container.querySelector('canvas');
       if (canvas) {
         canvas.className = 'ambient-cells-vanta';
@@ -211,15 +191,13 @@
     }
   }
 
-    return { start: start, stop: stop, pause: pause, resume: resume, updateThemeColors: updateThemeColors };
+    return { start: start, stop: stop, updateThemeColors: updateThemeColors };
   }
 
   var defaultInstance = createInstance();
   global.AmbientCellsVanta = {
     start: defaultInstance.start,
     stop: defaultInstance.stop,
-    pause: defaultInstance.pause,
-    resume: defaultInstance.resume,
     updateThemeColors: defaultInstance.updateThemeColors,
     createInstance: createInstance
   };
