@@ -45,14 +45,8 @@ namespace MoonlightWmpHost
                 Directory.CreateDirectory(diagnosticDirectory);
                 HostProtocol.InitializeDiagnosticStorage(diagnosticDirectory);
 
-                string probePath = Path.Combine(diagnosticDirectory, "storage-probe.txt");
-                string probeLine = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) +
-                    " pid=" + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture) +
-                    Environment.NewLine;
-                File.AppendAllText(probePath, probeLine);
-
                 Lifecycle("diagnostic_storage_ready",
-                    "directory=" + diagnosticDirectory + " probe=" + probePath);
+                    "directory=" + diagnosticDirectory);
             }
             catch (Exception ex)
             {
