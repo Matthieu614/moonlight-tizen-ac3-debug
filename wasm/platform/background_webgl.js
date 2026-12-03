@@ -17,16 +17,14 @@
 
   var upperCanvas = document.createElement('canvas');
   upperCanvas.id = 'background-webgl-canvas';
-  upperCanvas.width = 2;
-  upperCanvas.height = 2;
   upperCanvas.setAttribute('aria-hidden', 'true');
 
-  // Both surfaces use the SamSUCKS technique: a 2x2 WebGL canvas is
-  // stretched by the compositor. Two stacked surfaces preserve Moonlight's
-  // 40% solid-color stop followed by the 60% linear transition.
+  // The upper surface is a single solid-color pixel, stretched by the compositor.
+  upperCanvas.width = 1;
+  upperCanvas.height = 1;
+
+  // The lower surface uses two rows so the compositor interpolates the gradient.
   var TEXTURE_SIZE = 2;
-  upperCanvas.width = TEXTURE_SIZE;
-  upperCanvas.height = TEXTURE_SIZE;
 
   var lowerCanvas = document.createElement('canvas');
   lowerCanvas.id = 'background-webgl-gradient-canvas';
@@ -114,9 +112,9 @@
     var top = parseColor(style.getPropertyValue('--theme-background'));
     var bottom = parseColor(style.getPropertyValue('--theme-background-dark'));
 
-    // Upper 40%: a solid 2x2 surface. Lower 60%: a 2x2 surface
-    // interpolating from the original base color to the original dark color.
-    paintRows(upperGl, top, top);
+    // Upper 40%: one uniform color. Lower 60%: transition from that color to dark.
+    upperGl.clearColor(top[0] / 255, top[1] / 255, top[2] / 255, 1);
+    upperGl.clear(upperGl.COLOR_BUFFER_BIT);
     paintRows(lowerGl, top, bottom);
   }
 
