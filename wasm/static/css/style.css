@@ -123,7 +123,7 @@ body {
     opacity: 0;
     background: transparent;
 }
-/* CSS fallback remains intact for devices without WebGL 2.0. */
+/* The CSS gradient is instantiated only when WebGL 2.0 is unavailable. */
 #background-layer {
     position: absolute;
     top: 0;
@@ -132,6 +132,9 @@ body {
     height: 100%;
     z-index: 0;
     pointer-events: none;
+}
+
+#background-layer.background-css-fallback-active {
     background: linear-gradient(
         to bottom,
         var(--theme-background) 0%,
@@ -140,31 +143,14 @@ body {
     );
 }
 
-/* The Black and orange theme is uniformly black, so this layer has no gradient to render. */
+/* The Black and orange theme is uniformly black. */
 body[data-color-theme="black-orange"] #background-layer {
     display: none !important;
 }
 
-/* Tiled grain overlay; retained as the fallback when WebGL 2.0 is unavailable. */
-#background-layer::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    pointer-events: none;
-    opacity: 0.08;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-    background-repeat: repeat;
-    background-size: 180px 180px;
-}
-
-/* Two 2x2 WebGL surfaces, scaled by the compositor, preserve the
-   original 40% solid section and 60% linear gradient. */
+/* WebGL canvases are created dynamically only after both contexts succeed. */
 #background-webgl-canvas,
 #background-webgl-gradient-canvas {
-    display: none;
     position: absolute;
     left: 0;
     width: 100%;
@@ -181,15 +167,6 @@ body[data-color-theme="black-orange"] #background-layer {
     height: 60%;
 }
 
-/* When WebGL is active, it is the sole background renderer.
-   Keep both the CSS gradient and SVG grain exclusively as fallback. */
-#background-layer.background-webgl-active {
-    background: none;
-}
-
-#background-layer.background-webgl-active::after {
-    display: none;
-}
 /* This root state overrides every descendant's visibility and interaction state. */
 #main-ui-layer.ui-inactive {
     display: none !important;
