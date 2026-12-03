@@ -92,11 +92,8 @@ void ml_engine_set_dolby_passthrough_enabled(int enabled) {
 }
 
 void ml_engine_set_frame_pacing_enabled(int enabled) {
-  (void)enabled;
-  /* The native ESPlus feeder cannot safely pace access-unit submission.
-   * Keep the capability off until a player-compatible implementation exists. */
-  esplus_set_frame_pacing_enabled(0);
-  MLT("frame pacing disabled: native ESPlus pacing is not supported");
+  esplus_set_frame_pacing_enabled(enabled);
+  MLT("frame pacing %s", enabled ? "enabled" : "disabled");
 }
 
 void ml_engine_set_log_cb(ml_engine_log_cb cb) {
