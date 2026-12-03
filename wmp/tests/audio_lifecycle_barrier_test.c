@@ -570,9 +570,18 @@ static bool test_readiness_matrix(void)
         s_audio_enabled = enabled;
         __atomic_store_n(&s_audio_ready, ready, __ATOMIC_RELEASE);
         __atomic_store_n(&s_stream_clock_origin_ns, clock ? 1u : 0u, __ATOMIC_RELEASE);
-        __atomic_store_n(&s_player_closing, !healthy, __ATOMIC_RELEASE);
+        __atomic_store_n(&s_player_closing, 0, __ATOMIC_RELEASE);
         s_prepare_terminal = false; s_prepare_failed = false; s_start_failed = false;
         __atomic_store_n(&s_player_error, 0, __ATOMIC_RELEASE);
+        if (!healthy) {
+            switch (mask % 5u) {
+            case 0: __atomic_store_n(&s_player_closing, 1, __ATOMIC_RELEASE); break;
+            case 1: s_prepare_terminal = true; break;
+            case 2: s_prepare_failed = true; break;
+            case 3: s_start_failed = true; break;
+            default: __atomic_store_n(&s_player_error, 1, __ATOMIC_RELEASE); break;
+            }
+        }
         pthread_mutex_lock(&s_audio_lifecycle_lock);
         s_audio_accepting = 0; s_audio_rebuilding = 1; s_audio_closing = 0;
         s_audio_rebuild_target_generation = generation;
