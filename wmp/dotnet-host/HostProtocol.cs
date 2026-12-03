@@ -90,16 +90,61 @@ namespace MoonlightWmpHost
             {
                 Directory.CreateDirectory(directory);
                 _diagnosticTracePath = Path.Combine(directory, "esplus-startup.log");
-                File.AppendAllText(_diagnosticTracePath,
-                    Environment.NewLine + "=== WMP service diagnostic session " +
+                File.WriteAllText(_diagnosticTracePath,
+                    "=== WMP service diagnostic session " +
                     DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) +
                     " pid=" + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture) +
-                    " ===" + Environment.NewLine);
+                    " ===" + Environment.NewLine, Encoding.UTF8);
             }
             catch (Exception ex)
             {
                 _diagnosticTracePath = null;
                 Log.Error("WMP persistent diagnostic trace initialization failed: " + ex);
+            }
+        }
+
+        private const int DiagnosticLogMaxBytes = 2 * 1024 * 1024;
+        private static readonly object DiagnosticFileGate = new object();
+
+        private static void AppendBoundedDiagnosticLog(string path, byte[] appendBytes)
+        {
+            if (appendBytes == null || appendBytes.Length == 0) return;
+            lock (DiagnosticFileGate)
+            {
+                try
+                {
+                    long currentLength = File.Exists(path) ? new FileInfo(path).Length : 0;
+                    if (currentLength + appendBytes.Length <= DiagnosticLogMaxBytes)
+                    {
+                        using (FileStream stream = new FileStream(
+                            path, FileMode.Append, FileAccess.Write, FileShare.Read))
+                            stream.Write(appendBytes, 0, appendBytes.Length);
+                        return;
+                    }
+
+                    byte[] existingBytes = File.Exists(path) ? File.ReadAllBytes(path) : new byte[0];
+                    byte[] combined = new byte[existingBytes.Length + appendBytes.Length];
+                    Buffer.BlockCopy(existingBytes, 0, combined, 0, existingBytes.Length);
+                    Buffer.BlockCopy(appendBytes, 0, combined, existingBytes.Length, appendBytes.Length);
+
+                    byte[] marker = Encoding.UTF8.GetBytes(
+                        "[WMP] Earlier diagnostic lines truncated to enforce the 2 MiB log limit." +
+                        Environment.NewLine);
+                    int keepLength = DiagnosticLogMaxBytes - marker.Length;
+                    int start = Math.Max(0, combined.Length - keepLength);
+                    while (start < combined.Length && start > 0 && combined[start - 1] != (byte)'\n')
+                        start++;
+
+                    int tailLength = combined.Length - start;
+                    byte[] bounded = new byte[marker.Length + tailLength];
+                    Buffer.BlockCopy(marker, 0, bounded, 0, marker.Length);
+                    Buffer.BlockCopy(combined, start, bounded, marker.Length, tailLength);
+                    File.WriteAllBytes(path, bounded);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("WMP persistent diagnostic trace bounded append failed: " + ex.Message);
+                }
             }
         }
 
@@ -113,7 +158,8 @@ namespace MoonlightWmpHost
                 for (int i = Math.Max(0, start); i < lines.Length; i++)
                     output.Append('[').Append(source).Append("] ").Append(lines[i])
                         .Append(Environment.NewLine);
-                if (output.Length != 0) File.AppendAllText(path, output.ToString());
+                if (output.Length != 0)
+                    AppendBoundedDiagnosticLog(path, Encoding.UTF8.GetBytes(output.ToString()));
             }
             catch (Exception ex)
             {
@@ -537,16 +583,10 @@ namespace MoonlightWmpHost
                 bool trace = value != null &&
                     value.IndexOf("video stream registration status=", StringComparison.Ordinal) >= 0;
                 if (trace)
-                {
                     RecordNativeDiagnosticMarker("HostProtocol.NativeLogLine ENTER; next operation acquires Gate");
-                    Log.Info("WMPDIAG NativeLogLine ENTER: registration result reached managed callback");
-                }
                 RecordNativeDiagnostic(value);
                 if (trace)
-                {
                     RecordNativeDiagnosticMarker("HostProtocol.NativeLogLine RETURN; target log enqueued");
-                    Log.Info("WMPDIAG NativeLogLine RETURN: registration result enqueued");
-                }
             }
             catch (Exception ex)
             {
@@ -612,7 +652,6 @@ namespace MoonlightWmpHost
             if (value.Length > NativeDiagnosticLogLineLimit)
                 value = value.Substring(0, NativeDiagnosticLogLineLimit) + " [truncated]";
             bool trace = value.IndexOf("video stream registration status=", StringComparison.Ordinal) >= 0;
-            if (trace) Log.Info("WMPDIAG native log waiting for HostProtocol.Gate");
             long sequence;
             lock (Gate)
             {
@@ -625,8 +664,6 @@ namespace MoonlightWmpHost
                     CultureInfo.InvariantCulture) + " " + value);
                 sequence = ++_nativeDiagnosticLogSequence;
             }
-            if (trace) Log.Info("WMPDIAG native log enqueued sequence=" +
-                sequence.ToString(CultureInfo.InvariantCulture));
             ScheduleDiagnosticDispatch();
         }
 
