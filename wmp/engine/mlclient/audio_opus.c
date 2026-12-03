@@ -78,6 +78,7 @@ static uint64_t s_audio_pending_rebase_pts_ns;
 static uint64_t opus_monotonic_ns(void);
 
 typedef struct {
+    uint64_t session_start_ns;
     uint64_t first_input_ns;
     uint64_t last_report_ns;
     uint64_t input_packets;
@@ -107,6 +108,7 @@ static void audio_diag_reset_session(void)
 {
     pthread_mutex_lock(&s_audio_pending_lock);
     memset(&s_audio_fifo_diag, 0, sizeof(s_audio_fifo_diag));
+    s_audio_fifo_diag.session_start_ns = opus_monotonic_ns();
     s_audio_fifo_diag.last_status = -1;
     s_audio_fifo_diag.last_raw_status = -1;
     pthread_mutex_unlock(&s_audio_pending_lock);
@@ -161,7 +163,7 @@ static void audio_diag_report(int force)
     long long first_success_ms;
 
     pthread_mutex_lock(&s_audio_pending_lock);
-    if (s_audio_fifo_diag.first_input_ns == 0 ||
+    if (s_audio_fifo_diag.session_start_ns == 0 ||
         (!force && s_audio_fifo_diag.last_report_ns != 0 &&
          now_ns - s_audio_fifo_diag.last_report_ns < 1000000000ull)) {
         pthread_mutex_unlock(&s_audio_pending_lock);
@@ -175,8 +177,8 @@ static void audio_diag_report(int force)
         ? (long long)snapshot.first_success_ms : -1ll;
     pthread_mutex_unlock(&s_audio_pending_lock);
 
-    session_ms = now_ns >= snapshot.first_input_ns
-        ? (now_ns - snapshot.first_input_ns) / 1000000ull : 0;
+    session_ms = now_ns >= snapshot.session_start_ns
+        ? (now_ns - snapshot.session_start_ns) / 1000000ull : 0;
     MLT_DIAG("audio_fifo session_ms=%llu input_packets=%llu input_bytes=%llu submit_attempts=%llu success=%llu not_prepared=%llu backpressure=%llu other_failures=%llu queued_packets=%u queued_bytes=%zu queue_limit_packets=%u queue_limit_bytes=%u retry_budget=%u peak_packets=%u peak_bytes=%zu enqueued=%llu dropped=%llu cleared=%llu first_success_ms=%lld last_status=%d last_raw=%d codec_candidate=%d codec_active=%d",
         (unsigned long long)session_ms,
         (unsigned long long)snapshot.input_packets,
