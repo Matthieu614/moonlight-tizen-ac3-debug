@@ -180,3 +180,28 @@ wmp_esplus_call_result_t wmp_esplus_adapter_close(wmp_esplus_adapter_t *adapter)
     return result;
 }
 void wmp_esplus_adapter_unbind(wmp_esplus_adapter_t *adapter) { (void)adapter; }
+
+/*
+ * The transport harness includes video_esplus.c but intentionally does not
+ * link the Moonlight depacketizer. Its PTS-origin trace is not exercised by
+ * these transport tests, so provide inert diagnostic symbols here.
+ */
+#include "VideoPtsOrigin.h"
+
+bool LiTakeVideoPtsOriginRecord(uint32_t frameNumber, VIDEO_PTS_ORIGIN_RECORD *record)
+{
+    (void)frameNumber;
+    (void)record;
+    return false;
+}
+
+void LiGetVideoPtsOriginStats(VIDEO_PTS_ORIGIN_STATS *stats)
+{
+    if (!stats)
+        return;
+    stats->captured = 0;
+    stats->matched = 0;
+    stats->stale = 0;
+    stats->dropped_full = 0;
+    stats->dropped_contention = 0;
+}
