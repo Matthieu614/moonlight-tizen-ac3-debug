@@ -202,6 +202,7 @@ static pthread_cond_t g_gate_cond = PTHREAD_COND_INITIALIZER;
 static bool g_block_preroll;
 static bool g_preroll_entered;
 static bool g_release_preroll;
+static unsigned g_preroll_waiters;
 static bool g_lifecycle_wait_seen;
 
 void esplus_audio_preroll_record(uint32_t bytes, uint32_t codec)
@@ -215,9 +216,11 @@ void esplus_audio_preroll_record(uint32_t bytes, uint32_t codec)
     pthread_mutex_lock(&g_gate_lock);
     if (g_block_preroll) {
         g_preroll_entered = true;
+        ++g_preroll_waiters;
         pthread_cond_broadcast(&g_gate_cond);
         while (!g_release_preroll)
             pthread_cond_wait(&g_gate_cond, &g_gate_lock);
+        --g_preroll_waiters;
     }
     pthread_mutex_unlock(&g_gate_lock);
 }
@@ -369,6 +372,7 @@ static void gate_reset(bool block)
     pthread_mutex_lock(&g_gate_lock);
     g_block_preroll = block;
     g_preroll_entered = false;
+    g_preroll_waiters = 0;
     g_release_preroll = false;
     g_lifecycle_wait_seen = false;
     pthread_mutex_unlock(&g_gate_lock);
@@ -377,6 +381,12 @@ static void wait_preroll_entered(void)
 {
     pthread_mutex_lock(&g_gate_lock);
     while (!g_preroll_entered) pthread_cond_wait(&g_gate_cond, &g_gate_lock);
+    pthread_mutex_unlock(&g_gate_lock);
+}
+static void wait_preroll_waiters(unsigned count)
+{
+    pthread_mutex_lock(&g_gate_lock);
+    while (g_preroll_waiters < count) pthread_cond_wait(&g_gate_cond, &g_gate_lock);
     pthread_mutex_unlock(&g_gate_lock);
 }
 static void wait_lifecycle_wait(void)
@@ -439,6 +449,26 @@ static bool test_begin_waits_for_producer(void)
               s_audio_rebuilding && !s_audio_accepting;
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
     return ok;
+}
+static bool test_begin_waits_for_all_producers(void)
+{
+    pthread_t first, second, begin;
+    int begin_result = -1;
+    reset_lifecycle(); gate_reset(true);
+    if (pthread_create(&first, NULL, producer_thread, NULL) != 0) return false;
+    if (pthread_create(&second, NULL, producer_thread, NULL) != 0) return false;
+    wait_preroll_waiters(2);
+    if (pthread_create(&begin, NULL, begin_thread, &begin_result) != 0) return false;
+    wait_lifecycle_wait();
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    bool both_active = s_audio_rebuilding && s_audio_active_producers == 2;
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
+    release_preroll();
+    pthread_join(first, NULL); pthread_join(second, NULL); pthread_join(begin, NULL);
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    bool drained = s_audio_active_producers == 0 && begin_result == 1;
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
+    return both_active && drained;
 }
 static bool test_cleanup_waits_and_wins(void)
 {
