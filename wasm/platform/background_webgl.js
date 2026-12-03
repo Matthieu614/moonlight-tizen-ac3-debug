@@ -141,7 +141,6 @@
   });
 
   function restoreFallback(event) {
-    event.preventDefault();
     observer.disconnect();
 
     // If only one of the two contexts was lost, explicitly release the other.
