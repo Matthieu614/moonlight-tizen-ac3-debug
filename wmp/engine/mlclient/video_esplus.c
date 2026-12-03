@@ -14,7 +14,7 @@
 #include <sched.h>
 #include <time.h>
 
-#include "Limelight.h"
+#include "Limelight-internal.h"
 #include "esplus_stats.h"
 #include "esplus_player.h"
 #include "mldiag.h"
@@ -295,9 +295,11 @@ static void video_au_trace_flush(void)
     uint32_t i;
     for (i = 0; i < s_video_au_trace_count; ++i) {
         const video_au_trace_record_t *r = &s_video_au_trace[i];
+        VIDEO_PTS_ORIGIN_RECORD origin = {0};
+        const int originAvailable = LiTakeVideoPtsOriginRecord(r->frame_number, &origin);
         /* MLT_DIAG expands to ((void)0) when MLT_TRACE is disabled. */
         (void)r;
-        MLT_DIAG("startup_au frame=%u generation=%llu pts_raw_ns=%llu pts_effective_ns=%llu enqueue_ms=%llu submit_first_ms=%llu submit_accepted_ms=%llu submit_duration_ms=%llu preroll_state=%u attempts=%u backpressure=%u status=%d raw=%d outcome=%u",
+        MLT_DIAG("startup_au frame=%u generation=%llu pts_raw_ns=%llu pts_effective_ns=%llu enqueue_ms=%llu submit_first_ms=%llu submit_accepted_ms=%llu submit_duration_ms=%llu preroll_state=%u attempts=%u backpressure=%u status=%d raw=%d outcome=%u pts_origin_available=%d rtp_ts=%u presentation_us=%llu presentation_us_final=%llu synthetic_pts=%u receive_us=%llu",
                  r->frame_number, (unsigned long long)r->generation,
                  (unsigned long long)r->pts_ns_raw,
                  (unsigned long long)r->pts_ns_effective,
@@ -306,11 +308,26 @@ static void video_au_trace_flush(void)
                  (unsigned long long)r->submit_accepted_mono_ms,
                  (unsigned long long)(r->submit_finished_mono_ms >= (r->submit_first_mono_ms ? r->submit_first_mono_ms : r->enqueue_mono_ms) ? r->submit_finished_mono_ms - (r->submit_first_mono_ms ? r->submit_first_mono_ms : r->enqueue_mono_ms) : 0),
                  r->preroll_state, r->attempts, r->backpressure_count, r->status,
-                 r->raw_status, r->outcome);
+                 r->raw_status, r->outcome, originAvailable,
+                 originAvailable ? origin.rtp_timestamp : 0,
+                 (unsigned long long)(originAvailable ? origin.presentation_us : 0),
+                 (unsigned long long)(originAvailable ? origin.presentation_us_final : 0),
+                 originAvailable ? origin.synthetic_pts : 0,
+                 (unsigned long long)(originAvailable ? origin.receive_us : 0));
     }
     if (s_video_au_trace_dropped)
         MLT_DIAG("startup_au trace buffer full dropped=%u capacity=%u",
                  s_video_au_trace_dropped, VIDEO_AU_TRACE_CAPACITY);
+    {
+        VIDEO_PTS_ORIGIN_STATS stats;
+        LiGetVideoPtsOriginStats(&stats);
+        MLT_DIAG("video_pts_origin captured=%llu matched=%llu stale=%llu dropped_full=%llu dropped_contention=%llu",
+                 (unsigned long long)stats.captured,
+                 (unsigned long long)stats.matched,
+                 (unsigned long long)stats.stale,
+                 (unsigned long long)stats.dropped_full,
+                 (unsigned long long)stats.dropped_contention);
+    }
     s_video_au_trace_count = 0;
     s_video_au_trace_dropped = 0;
 }
