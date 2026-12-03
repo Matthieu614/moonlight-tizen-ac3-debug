@@ -75,6 +75,9 @@ static unsigned s_audio_pending_count;
 static size_t s_audio_pending_bytes;
 static uint64_t s_audio_pending_rebase_pts_ns;
 
+static volatile int s_audio_codec_candidate;
+static volatile int s_audio_codec_active;
+
 static void audio_pending_clear(void)
 {
     audio_pending_packet_t *entry;
@@ -256,8 +259,6 @@ static void opus_software_decoder_init(const POPUS_MULTISTREAM_CONFIGURATION con
     s_opus_fallback_available = 1;
 }
 
-static volatile int s_audio_codec_candidate;
-static volatile int s_audio_codec_active;
 int AudEsplus_GetActiveAudioCodec(void)
 {
     return __atomic_load_n(&s_audio_codec_active, __ATOMIC_ACQUIRE);
