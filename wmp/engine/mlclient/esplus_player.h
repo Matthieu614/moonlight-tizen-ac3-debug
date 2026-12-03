@@ -65,7 +65,16 @@ void esplus_frame_pacing_test_wait_stats(uint64_t *wait_calls,
 void esplus_frame_pacing_test_broadcast(void);
 #endif
 int64_t esplus_correction_us(void);
+typedef struct {
+    uint64_t pts_ns_effective;
+    uint64_t mono_submit_completed_ms;
+    wmp_esplus_submit_result_t submit_result;
+} esplus_video_submit_diagnostic_t;
 wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet);
+wmp_esplus_submit_result_t esplus_submit_video(
+    const wmp_esplus_packet_t *packet,
+    esplus_video_submit_diagnostic_t *diagnostic);
+uint64_t esplus_video_start_completed_mono_ms(void);
 /* True only for the SET ABI whose synchronous input-payload copy was audited. */
 int esplus_video_payload_copy_verified(void);
 int esplus_video_ready(void);

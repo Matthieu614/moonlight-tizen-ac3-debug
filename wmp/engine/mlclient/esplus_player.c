@@ -161,6 +161,7 @@ static int s_cached_video_info_valid;
 static int s_cached_window_width, s_cached_window_height;
 static pthread_cond_t s_state_cv = PTHREAD_COND_INITIALIZER;
 static volatile int s_prepared, s_prepare_ok, s_started;
+static volatile uint64_t s_video_start_completed_ms;
 static int s_video_ready;
 static int s_audio_ready;
 static int s_prepare_failed, s_start_failed;
@@ -1670,6 +1671,7 @@ int esplus_create_open(void)
     s_start_tried = 0;
     __atomic_store_n(&s_player_closing, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&s_started, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_video_start_completed_ms, 0, __ATOMIC_RELEASE);
     s_prepare_called = 0;
     s_idr_t0 = s_idr_last = 0;
     s_idr_n = s_video_tries = 0;
@@ -2135,6 +2137,7 @@ int esplus_prepare(void)
         else if (s_audio_enabled && !s_audio_registration_done)
             esplus_prepare_watchdog_arm_locked(ESPLUS_WATCHDOG_STAGE_AUDIO_REGISTRATION, ESPLUS_AUDIO_REGISTRATION_TIMEOUT_MS);
         __atomic_store_n(&s_started, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&s_video_start_completed_ms, 0, __ATOMIC_RELEASE);
         s_idr_t0 = esplus_mono_ms();
         s_idr_last = 0;
         s_idr_n = 0;
@@ -2165,14 +2168,40 @@ int esplus_video_payload_copy_verified(void)
     return wmp_esplus_adapter_validate_video_packet_abi(&s_adapter);
 }
 
+uint64_t esplus_video_start_completed_mono_ms(void)
+{
+    return __atomic_load_n(&s_video_start_completed_ms, __ATOMIC_ACQUIRE);
+}
+
 #ifndef WMP_ESPLUS_PACING_HARNESS
-wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
+static wmp_esplus_submit_result_t esplus_submit_finish(
+    esplus_video_submit_diagnostic_t *diagnostic,
+    wmp_esplus_submit_result_t result,
+    uint64_t pts_ns_effective)
+{
+    if (diagnostic) {
+        diagnostic->pts_ns_effective = pts_ns_effective;
+        diagnostic->submit_result = result;
+    }
+    return result;
+}
+
+static wmp_esplus_submit_result_t esplus_submit_internal(
+    const wmp_esplus_packet_t *packet,
+    esplus_video_submit_diagnostic_t *diagnostic)
 {
     wmp_esplus_submit_result_t result;
     wmp_esplus_packet_t adjusted_packet;
     const wmp_esplus_packet_t *submit_packet = packet;
     wmp_esplus_call_result_t started;
     int diag_first_video_submit = 0;
+    if (diagnostic) {
+        diagnostic->pts_ns_effective = packet && packet->type == WMP_ESPLUS_STREAM_VIDEO
+            ? packet->pts_ns : 0;
+        diagnostic->submit_result.status = WMP_ESPLUS_SUBMIT_UNCLASSIFIED;
+        diagnostic->submit_result.raw_status = INT_MIN;
+        diagnostic->mono_submit_completed_ms = 0;
+    }
 
     if (packet && packet->type == WMP_ESPLUS_STREAM_VIDEO &&
         !__atomic_exchange_n(&s_diag_submit_seen, 1, __ATOMIC_ACQ_REL)) {
@@ -2185,13 +2214,15 @@ wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
         result.status = WMP_ESPLUS_SUBMIT_NOT_PREPARED;
         result.raw_status = INT_MIN;
         pthread_mutex_unlock(&s_lock);
-        return result;
+        return esplus_submit_finish(diagnostic, result,
+            submit_packet ? submit_packet->pts_ns : (packet ? packet->pts_ns : 0));
     }
     if (__atomic_load_n(&s_opus_fallback_error, __ATOMIC_ACQUIRE)) {
         result.status = WMP_ESPLUS_SUBMIT_NOT_PREPARED;
         result.raw_status = INT_MIN;
         pthread_mutex_unlock(&s_lock);
-        return result;
+        return esplus_submit_finish(diagnostic, result,
+            submit_packet ? submit_packet->pts_ns : (packet ? packet->pts_ns : 0));
     }
     if (packet && packet->type == WMP_ESPLUS_STREAM_VIDEO) {
         /*
@@ -2206,7 +2237,8 @@ wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
             pthread_mutex_unlock(&s_lock);
             if (diag_first_video_submit)
                 MLT_DIAG("first ESPlus video submit NOT_FORWARDED: ready_to_prepare callback has not arrived");
-            return result;
+            return esplus_submit_finish(diagnostic, result,
+            submit_packet ? submit_packet->pts_ns : (packet ? packet->pts_ns : 0));
         }
 
         if (s_prepare_failed || s_start_failed ||
@@ -2224,7 +2256,8 @@ wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
             pthread_mutex_unlock(&s_lock);
             if (diag_first_video_submit)
                 MLT_DIAG("first ESPlus video submit NOT_FORWARDED: startup state rejected the feeder");
-            return result;
+            return esplus_submit_finish(diagnostic, result,
+            submit_packet ? submit_packet->pts_ns : (packet ? packet->pts_ns : 0));
         }
 
         /*
@@ -2246,6 +2279,7 @@ wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
             started = wmp_esplus_adapter_start(&s_adapter);
             MLT_DIAG("ESPlus start RETURN status=%d raw=%d", (int)started.status, started.raw_status);
             if (started.status == WMP_ESPLUS_CALL_SUCCESS) {
+                __atomic_store_n(&s_video_start_completed_ms, esplus_mono_ms(), __ATOMIC_RELEASE);
                 __atomic_store_n(&s_started, 1, __ATOMIC_RELEASE);
                 pthread_cond_broadcast(&s_state_cv);
             } else {
@@ -2257,7 +2291,8 @@ wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
                 result.status = WMP_ESPLUS_SUBMIT_REJECTED;
                 result.raw_status = INT_MIN;
                 pthread_mutex_unlock(&s_lock);
-                return result;
+                return esplus_submit_finish(diagnostic, result,
+            submit_packet ? submit_packet->pts_ns : (packet ? packet->pts_ns : 0));
             }
             mldiag_player("start", started.raw_status);
         }
@@ -2273,7 +2308,8 @@ wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
             result.status = WMP_ESPLUS_SUBMIT_NOT_PREPARED;
             result.raw_status = INT_MIN;
             pthread_mutex_unlock(&s_lock);
-            return result;
+            return esplus_submit_finish(diagnostic, result,
+            submit_packet ? submit_packet->pts_ns : (packet ? packet->pts_ns : 0));
         }
     }
 
@@ -2281,7 +2317,8 @@ wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
         result.status = WMP_ESPLUS_SUBMIT_REJECTED;
         result.raw_status = INT_MIN;
         pthread_mutex_unlock(&s_lock);
-        return result;
+        return esplus_submit_finish(diagnostic, result,
+            submit_packet ? submit_packet->pts_ns : (packet ? packet->pts_ns : 0));
     }
     if (packet && packet->type == WMP_ESPLUS_STREAM_VIDEO &&
         esplus_lat_mode() == ESPLUS_LAT_NUDGE) {
@@ -2319,6 +2356,8 @@ wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
         result.status = WMP_ESPLUS_SUBMIT_NOT_PREPARED;
         result.raw_status = INT_MIN;
     }
+    if (diagnostic)
+        diagnostic->mono_submit_completed_ms = esplus_mono_ms();
     if (packet && packet->type == WMP_ESPLUS_STREAM_VIDEO)
         ++s_video_tries;
     mldiag_submit(packet && packet->type == WMP_ESPLUS_STREAM_VIDEO,
@@ -2341,8 +2380,29 @@ wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
     if (diag_first_video_submit)
         MLT_DIAG("first ESPlus video submit RETURN status=%d raw=%d",
                  (int)result.status, result.raw_status);
-    return result;
+    return esplus_submit_finish(diagnostic, result,
+            submit_packet ? submit_packet->pts_ns : (packet ? packet->pts_ns : 0));
 }
+wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
+{
+    return esplus_submit_internal(packet, NULL);
+}
+
+wmp_esplus_submit_result_t esplus_submit_video(
+    const wmp_esplus_packet_t *packet,
+    esplus_video_submit_diagnostic_t *diagnostic)
+{
+    wmp_esplus_submit_result_t result;
+    if (!packet || packet->type != WMP_ESPLUS_STREAM_VIDEO) {
+        if (diagnostic)
+            diagnostic->mono_submit_completed_ms = 0;
+        result.status = WMP_ESPLUS_SUBMIT_INVALID_PACKET;
+        result.raw_status = INT_MIN;
+        return esplus_submit_finish(diagnostic, result, 0);
+    }
+    return esplus_submit_internal(packet, diagnostic);
+}
+
 #endif /* WMP_ESPLUS_TRANSPORT_TEST */
 
 int esplus_opus_fallback_ready(void)
@@ -2554,6 +2614,7 @@ static void esplus_close_internal(void)
     __atomic_store_n(&s_opus_fallback_error, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&s_opus_fallback_ready, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&s_started, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_video_start_completed_ms, 0, __ATOMIC_RELEASE);
     s_start_tried = 0;
     s_prepare_called = 0;
     s_idr_t0 = s_idr_last = 0;
@@ -2594,4 +2655,5 @@ void esplus_close(void)
     pthread_mutex_unlock(&s_lock);
     pthread_mutex_unlock(&s_recovery_lock);
 }
+
 
