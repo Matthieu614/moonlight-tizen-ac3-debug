@@ -50,8 +50,17 @@
 
   var upperGl = createContext(upperCanvas);
   var lowerGl = createContext(lowerCanvas);
+
+  function releaseContext(context) {
+    if (!context) return;
+    var extension = context.getExtension('WEBGL_lose_context');
+    if (extension) extension.loseContext();
+  }
+
   if (!upperGl || !lowerGl) {
     console.warn('[background_webgl.js] WebGL 2.0 unavailable for both background surfaces; retaining CSS fallback.');
+    releaseContext(upperGl);
+    releaseContext(lowerGl);
     activateCssFallback();
     return;
   }
@@ -137,14 +146,12 @@
 
     // If only one of the two contexts was lost, explicitly release the other.
     var survivingGl = event.currentTarget === upperCanvas ? lowerGl : upperGl;
-    if (survivingGl) {
-      var extension = survivingGl.getExtension('WEBGL_lose_context');
-      if (extension) extension.loseContext();
-    }
+    releaseContext(survivingGl);
 
     if (upperCanvas.parentNode) upperCanvas.parentNode.removeChild(upperCanvas);
     if (lowerCanvas.parentNode) lowerCanvas.parentNode.removeChild(lowerCanvas);
     activateCssFallback();
+    global.ThemeBackgroundWebGL = null;
   }
 
   upperCanvas.addEventListener('webglcontextlost', restoreFallback, false);
