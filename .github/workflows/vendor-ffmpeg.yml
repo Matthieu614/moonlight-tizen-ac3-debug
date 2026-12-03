@@ -6,6 +6,7 @@ on:
       - fix/audio-lifecycle-barrier
     paths:
       - ffmpeg/ffmpeg-9.0.2-sources.zip
+      - .github/workflows/vendor-ffmpeg.yml
   workflow_dispatch:
 
 permissions:
@@ -69,13 +70,11 @@ jobs:
           rm "$archive"
           git add -A ffmpeg
 
-          # The FFmpeg directory must contain regular files, never a gitlink.
           test "$(git ls-files -s ffmpeg/configure | awk 'NR == 1 {print $1}')" = "100644"
           if git ls-files -s ffmpeg | grep -q '^160000 '; then
             echo "::error::FFmpeg is still indexed as a submodule"
             exit 1
           fi
-          # Keep the unrelated nanors submodule declaration untouched.
           test "$(git config -f .gitmodules --get submodule.moonlight-common-c/nanors.path)" = "moonlight-common-c/nanors"
           test "$(git config -f .gitmodules --get submodule.moonlight-common-c/nanors.url)" = "https://github.com/sleepybishop/nanors.git"
 
