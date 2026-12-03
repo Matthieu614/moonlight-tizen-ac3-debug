@@ -946,21 +946,17 @@ vm.runInNewContext(source, {
     'stream startup must not read the streaming-engine HTML control');
   assert.ok(messagesSource.includes('framePacing: args[12]'),
     'the native WMP request must forward the persisted frame-pacing argument');
-  const availabilityStart = indexSource.indexOf('function updateFramePacingAvailability()');
-  const availabilityEnd = indexSource.indexOf('\n}', availabilityStart);
-  assert.ok(availabilityStart >= 0 && availabilityEnd > availabilityStart,
-    'frame-pacing availability helper must inspect the selected persisted engine');
-  const availabilityBody = indexSource.slice(availabilityStart, availabilityEnd);
-  assert.ok(availabilityBody.includes("engine !== 'ESPLUSPLAYER' && engine !== 'WMP'"),
-    'frame pacing must remain available only for engines with a supported pacing implementation');
-  assert.ok(availabilityBody.includes('component.enable()') &&
-    availabilityBody.includes('component.disable()'),
-    'the frame-pacing switch must be enabled for supported engines and disabled for native ESPlus engines');
-  assert.ok(availabilityBody.includes('input.disabled = !enabled') &&
-    availabilityBody.includes("option.toggleClass('is-disabled', !enabled)"),
-    'the native-engine availability policy must cover both the switch and its containing option');
-  assert.ok(availabilityBody.includes("engine = String(configSummarySnapshot && configSummarySnapshot.streamingEngine"),
-    'frame-pacing availability must be derived from the persisted streaming-engine snapshot');
+  assert.ok(!indexSource.includes('function updateFramePacingAvailability()'),
+    'frame pacing must not be disabled or re-enabled according to the selected streaming engine');
+  const saveStreamingEngineStart = indexSource.indexOf('function saveStreamingEngine()');
+  const saveStreamingEngineEnd = indexSource.indexOf('\n}', saveStreamingEngineStart);
+  const saveStreamingEngineBody = indexSource.slice(saveStreamingEngineStart, saveStreamingEngineEnd);
+  assert.ok(saveStreamingEngineStart >= 0 && saveStreamingEngineEnd > saveStreamingEngineStart &&
+    !saveStreamingEngineBody.includes('framePacing'),
+    'changing the streaming engine must not alter the saved frame-pacing preference');
+  assert.ok(indexSource.includes("$('#framePacingSwitch').on('click', saveFramePacing);") &&
+    indexSource.includes("storeData('framePacing', chosenFramePacing, null);"),
+    'the frame-pacing switch must remain interactive and persist the user selection for every engine');
 
   console.log('ESPlusPlayer trusted MessagePort bridge tests passed.');
 })().catch(error => {
