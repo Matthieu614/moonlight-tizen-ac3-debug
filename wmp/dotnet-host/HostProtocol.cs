@@ -1311,12 +1311,13 @@ namespace MoonlightWmpHost
             }
         }
 
-        private static void SendStatsSnapshotCompleteIfEnabled(string appId, string remotePort)
+        private static void SendStatsSnapshotCompleteIfEnabled(string appId, string remotePort,
+                                                                    bool hasStatisticsValues)
         {
             lock (Gate)
             {
                 if (!_statsEnabled || !_statsSnapshotPending) return;
-                Event(appId, remotePort, "StatsSnapshotMsg: 1", null);
+                Event(appId, remotePort, "StatsSnapshotMsg: " + (hasStatisticsValues ? "1" : "0"), null);
                 _statsSnapshotPending = false;
             }
         }
@@ -1833,7 +1834,22 @@ namespace MoonlightWmpHost
                         captureTiming.MaxLatencyUs.ToString(CultureInfo.InvariantCulture) + "," +
                         captureTiming.AverageLatencyUs.ToString(CultureInfo.InvariantCulture);
                     SendStatsEventIfEnabled(appId, remotePort, graphMessage, null);
-                    SendStatsSnapshotCompleteIfEnabled(appId, remotePort);
+
+                    // Match EMSS: the first snapshot is reveal-ready only when it contains
+                    // at least one measured statistics value, not merely because it was sent.
+                    bool hasStatisticsValues =
+                        streamInfo.VideoFpsReceived > 0 ||
+                        streamInfo.VideoFpsDecoded > 0 ||
+                        streamInfo.VideoFpsRendered > 0 ||
+                        streamInfo.VideoFpsTotal > 0 ||
+                        streamInfo.VideoDroppedFramesInterval > 0 ||
+                        streamInfo.NetworkRttMs > 0 ||
+                        streamInfo.HostLatencyMaxTenthsMs > 0 ||
+                        captureTiming.SampleCount > 0 ||
+                        streamInfo.AudioFecRecovered > 0 ||
+                        streamInfo.AudioFecFailed > 0 ||
+                        streamInfo.AudioFecOutOfOrder > 0;
+                    SendStatsSnapshotCompleteIfEnabled(appId, remotePort, hasStatisticsValues);
                     }
                 }
                 catch (Exception ex)
