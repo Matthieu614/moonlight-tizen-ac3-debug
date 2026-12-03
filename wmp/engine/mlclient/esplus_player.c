@@ -153,7 +153,7 @@ static unsigned s_player_generation;
 
 #define ESPLUS_AUDIO_BUFFER_TRACE_CAPACITY 128u
 typedef struct {
-    uint64_t sequence;
+    uint32_t sequence;
     unsigned player_generation;
     int stream;
     int status;
@@ -162,9 +162,9 @@ typedef struct {
 
 static esplus_audio_buffer_trace_slot_t
     s_audio_buffer_trace_slots[ESPLUS_AUDIO_BUFFER_TRACE_CAPACITY];
-static uint64_t s_audio_buffer_trace_write_pos;
-static uint64_t s_audio_buffer_trace_read_pos;
-static uint64_t s_audio_buffer_trace_dropped;
+static uint32_t s_audio_buffer_trace_write_pos;
+static uint32_t s_audio_buffer_trace_read_pos;
+static uint32_t s_audio_buffer_trace_dropped;
 static wmp_esplus_audio_info_t s_cached_opus_pcm_info;
 static int s_cached_opus_pcm_info_valid;
 static volatile int s_opus_fallback_error;
@@ -1551,18 +1551,19 @@ static void esplus_audio_buffer_trace_push(
     unsigned player_generation, wmp_esplus_stream_e stream,
     wmp_esplus_buffer_status_e status, uint64_t mono_timestamp_ms)
 {
-    uint64_t pos = __atomic_load_n(&s_audio_buffer_trace_write_pos, __ATOMIC_RELAXED);
+    uint32_t pos = __atomic_load_n(&s_audio_buffer_trace_write_pos, __ATOMIC_RELAXED);
 
     for (;;) {
-        uint64_t read_pos = __atomic_load_n(&s_audio_buffer_trace_read_pos, __ATOMIC_ACQUIRE);
-        uint64_t next;
+        uint32_t read_pos = __atomic_load_n(&s_audio_buffer_trace_read_pos, __ATOMIC_ACQUIRE);
+        uint32_t next;
 
         /*
-         * A relaxed write-position load may be older than the consumer's
-         * read position. Let the CAS below refresh it instead of allowing
-         * unsigned subtraction to misclassify that stale snapshot as full.
+         * Use 32-bit atomics here: they are native-width on the 32-bit
+         * Tizen ARM targets, unlike potentially lock-backed 64-bit atomics.
+         * A stale producer snapshot behind read_pos is rebased; modular
+         * subtraction still handles the normal uint32_t counter wrap.
          */
-        if (pos < read_pos)
+        if ((uint32_t)(pos - read_pos) > UINT32_MAX / 2u)
             pos = read_pos;
 
         if (pos - read_pos >= ESPLUS_AUDIO_BUFFER_TRACE_CAPACITY) {
@@ -1599,10 +1600,10 @@ size_t esplus_audio_buffer_status_drain(
         return 0;
 
     while (count < capacity) {
-        uint64_t pos = __atomic_load_n(&s_audio_buffer_trace_read_pos, __ATOMIC_RELAXED);
-        uint64_t write_pos = __atomic_load_n(&s_audio_buffer_trace_write_pos, __ATOMIC_ACQUIRE);
+        uint32_t pos = __atomic_load_n(&s_audio_buffer_trace_read_pos, __ATOMIC_RELAXED);
+        uint32_t write_pos = __atomic_load_n(&s_audio_buffer_trace_write_pos, __ATOMIC_ACQUIRE);
         esplus_audio_buffer_trace_slot_t *slot;
-        uint64_t published;
+        uint32_t published;
 
         if (pos >= write_pos)
             break;
@@ -1627,7 +1628,7 @@ size_t esplus_audio_buffer_status_drain(
 
 uint64_t esplus_audio_buffer_status_dropped(void)
 {
-    return __atomic_load_n(&s_audio_buffer_trace_dropped, __ATOMIC_ACQUIRE);
+    return (uint64_t)__atomic_load_n(&s_audio_buffer_trace_dropped, __ATOMIC_ACQUIRE);
 }
 
 static void on_buffer(wmp_esplus_stream_e stream, wmp_esplus_buffer_status_e status, void *context)
