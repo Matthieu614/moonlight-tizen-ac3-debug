@@ -253,6 +253,8 @@ static int audio_pending_enqueue_locked(const wmp_esplus_packet_t *packet,
         s_audio_pending_head = entry;
     s_audio_pending_tail = entry;
     ++s_audio_pending_count;
+    s_audio_pending_bytes += packet->size;
+    ++s_audio_fifo_diag.queue_enqueued;
 
     if (s_audio_pending_count > s_audio_fifo_diag.max_queue_packets)
         s_audio_fifo_diag.max_queue_packets = s_audio_pending_count;
