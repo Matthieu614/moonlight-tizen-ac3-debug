@@ -47,7 +47,11 @@
     } catch (error) {
       supported = false;
     }
-    window._ambientWebGL2Supported = supported;
+    Object.defineProperty(window, '_ambientWebGL2Supported', {
+      value: supported,
+      writable: false,
+      configurable: false
+    });
     if (context) {
       try {
         var lose = context.getExtension('WEBGL_lose_context');
