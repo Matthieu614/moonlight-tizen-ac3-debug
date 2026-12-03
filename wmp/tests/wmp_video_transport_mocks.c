@@ -94,6 +94,32 @@ wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
     return result;
 }
 
+/*
+ * The transport harness builds esplus_player.c with WMP_ESPLUS_PACING_HARNESS,
+ * which excludes the production diagnostic submit wrappers. Keep the
+ * transport test linked against the same API used by video_esplus.c while
+ * routing the actual submit result through the existing controllable mock.
+ */
+wmp_esplus_submit_result_t esplus_submit_video(
+    const wmp_esplus_packet_t *packet,
+    esplus_video_submit_diagnostic_t *diagnostic)
+{
+    wmp_esplus_submit_result_t result = esplus_submit(packet);
+    struct timespec now;
+
+    if (diagnostic) {
+        diagnostic->pts_ns_effective = packet ? packet->pts_ns : 0;
+        diagnostic->submit_result = result;
+        if (clock_gettime(CLOCK_MONOTONIC, &now) == 0) {
+            diagnostic->mono_submit_completed_ms =
+                (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
+        } else {
+            diagnostic->mono_submit_completed_ms = 0;
+        }
+    }
+    return result;
+}
+
 uint64_t LiGetMicroseconds(void)
 {
     struct timespec ts;
