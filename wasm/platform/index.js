@@ -11751,27 +11751,6 @@ function snackbarLogMemoryLimitExceeded(message) {
   });
 }
 
-function probeWebGLContext(contextName) {
-  var probeCanvas = document.createElement('canvas');
-  var probeContext = null;
-  try {
-    probeContext = probeCanvas.getContext(contextName);
-    return !!(probeContext && probeContext.getError() === probeContext.NO_ERROR);
-  } catch (error) {
-    return false;
-  } finally {
-    if (probeContext) {
-      try {
-        var loseContext = probeContext.getExtension('WEBGL_lose_context');
-        if (loseContext) loseContext.loseContext();
-      } catch (error) {}
-    }
-    probeCanvas.width = 0;
-    probeCanvas.height = 0;
-    probeCanvas = null;
-  }
-}
-
 function getWebGLCapabilitySummary() {
   // WebGL 2.0 support is probed once during ambient preference initialization.
   // Never create and immediately lose another context while an About preview
