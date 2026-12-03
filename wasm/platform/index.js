@@ -9275,7 +9275,6 @@ function saveStreamingEngine() {
     }).then(function() {
       applyAudioBackendPolicy(chosenEngine === 'ESPLUSPLAYER'
         ? 'enter-esplusplayer' : 'leave-esplusplayer');
-      updateFramePacingAvailability();
     });
   }).catch(function(error) {
     console.error('%c[index.js, saveStreamingEngine]', 'color: red;', 'Could not apply the persisted streaming-engine preference:', error);
@@ -10642,26 +10641,6 @@ function setAudioSliderEnabled(selector, enabled) {
   if (slider) slider.setAttribute('aria-disabled', enabled ? 'false' : 'true');
 }
 
-// Native ESPlus currently has no safe frame-pacing implementation. Keep the
-// preference editable for EMSS, but disable the control while WMP is selected.
-function updateFramePacingAvailability() {
-  var preferences = configSummarySnapshot && configSummarySnapshot.preferences;
-  var engine = String(configSummarySnapshot && configSummarySnapshot.streamingEngine ||
-    (preferences && preferences.streamingEngine) || 'EMSS');
-  var enabled = engine !== 'ESPLUSPLAYER' && engine !== 'WMP';
-  var option = $('#videoFramePacingSubOptions');
-  option.toggleClass('is-disabled', !enabled);
-
-  var label = $('#framePacingBtn')[0];
-  var input = $('#framePacingSwitch')[0];
-  var component = label && label.MaterialSwitch;
-  if (component) {
-    if (enabled && typeof component.enable === 'function') component.enable();
-    else if (!enabled && typeof component.disable === 'function') component.disable();
-  } else if (input) input.disabled = !enabled;
-  if (input) input.setAttribute('aria-disabled', enabled ? 'false' : 'true');
-}
-
 function updateAudioBackendSettings() {
   var audioEnabled = !isAudioOutputDisabled();
   var preferences = configSummarySnapshot && configSummarySnapshot.preferences;
@@ -10833,7 +10812,6 @@ function applyAudioBackendPolicy(reason) {
     return;
   }
   var engine = preferences.streamingEngine === 'WMP' ? 'ESPLUSPLAYER' : String(preferences.streamingEngine || 'EMSS');
-  updateFramePacingAvailability(engine);
   var dolbyValue = preferences.ac3AudioMode;
   var dolbyEnabled = dolbyValue === true || dolbyValue === 'true' || dolbyValue === 1;
   var backend = String(preferences.audioBackend || 'EMSS');
@@ -10895,7 +10873,6 @@ function completeAudioBackendPolicyLoad() {
   readStreamingSettingsSnapshot().then(function(snapshot) {
     configSummarySnapshot = snapshot;
     refreshPersistedSettingDependencies();
-    updateFramePacingAvailability();
     var dolbyValue = snapshot.preferences.ac3AudioMode;
     updateAc3AudioModeUI(dolbyValue === true || dolbyValue === 'true' || dolbyValue === 1, 'startup');
     configSummaryValuesReady = true;
