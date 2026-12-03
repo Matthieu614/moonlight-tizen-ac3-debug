@@ -14,6 +14,8 @@
   var vertexBuffer = null;
   var texture = null;
   var frameHandle = 0;
+  var paused = false;
+  var pauseStartedAt = null;
   var active = false;
   var pendingStart = false;
   var startRequestId = 0;
@@ -243,7 +245,7 @@
   }
 
   function draw(now) {
-    if (!active || !gl || lost) return;
+    if (!active || paused || !gl || lost) return;
     resize();
     readAccent();
     var elapsed = (now - startTime) / 1000;
@@ -298,6 +300,8 @@
 
   function release(loseContext) {
     active = false;
+    paused = false;
+    pauseStartedAt = null;
     if (frameHandle) cancelAnimationFrame(frameHandle);
     frameHandle = 0;
     if (canvas) canvas.removeEventListener('webglcontextlost', handleContextLost, false);
@@ -376,7 +380,8 @@
       resize();
       startTime = performance.now();
       active = true;
-      frameHandle = requestAnimationFrame(draw);
+      if (paused) pauseStartedAt = startTime;
+      else frameHandle = requestAnimationFrame(draw);
       return true;
     } catch (error) {
       release(true);
@@ -426,6 +431,31 @@
     return true;
   }
 
+  function pause() {
+    if (paused) return;
+    paused = true;
+    if (active) {
+      pauseStartedAt = performance.now();
+      if (frameHandle) cancelAnimationFrame(frameHandle);
+      frameHandle = 0;
+    }
+  }
+
+  function resume() {
+    if (!paused) return;
+    var now = performance.now();
+    if (active && pauseStartedAt !== null) {
+      var pausedDuration = Math.max(0, now - pauseStartedAt);
+      startTime += pausedDuration;
+      for (var i = 0; i < particles.length; i++) {
+        if (typeof particles[i].restartedAt === 'number') particles[i].restartedAt += pausedDuration;
+      }
+    }
+    pauseStartedAt = null;
+    paused = false;
+    if (active && gl && !lost && !frameHandle) frameHandle = requestAnimationFrame(draw);
+  }
+
   function stop() {
     startRequestId++;
     pendingStart = false;
@@ -435,6 +465,8 @@
 
     return {
       start: start,
+      pause: pause,
+      resume: resume,
       stop: stop,
       isActive: function() { return active && !!gl && !lost; }
     };
