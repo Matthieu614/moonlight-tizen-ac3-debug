@@ -730,13 +730,6 @@ void esplus_stream_clock_start(void)
                                       0, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE);
 }
 
-/* s_lock must be held; the public clock-start API also has an unlocked caller. */
-static void esplus_stream_clock_start_locked(void)
-{
-    esplus_stream_clock_start();
-    esplus_audio_rebuild_maybe_resume_locked();
-}
-
 uint64_t esplus_stream_clock_pts_ns(void)
 {
     uint64_t origin = __atomic_load_n(&s_stream_clock_origin_ns, __ATOMIC_ACQUIRE);
