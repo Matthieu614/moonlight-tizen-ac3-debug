@@ -96,6 +96,12 @@
     attributeFilter: ['data-color-theme']
   });
 
+  canvas.addEventListener('webglcontextlost', function(event) {
+    event.preventDefault();
+    canvas.style.display = 'none';
+    fallback.classList.remove('background-webgl-active');
+  }, false);
+
   global.ThemeBackgroundWebGL = {
     update: renderTheme
   };
