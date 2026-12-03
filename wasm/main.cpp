@@ -269,12 +269,18 @@ void MoonlightInstance::CloseMediaSource() {
   const bool sourceClosed = m_SourceClosedCV.wait_for(lock, std::chrono::seconds(5), [this] {
     return m_SourceClosed.load();
   });
+  lock.unlock();
+
   if (!sourceClosed) {
-    ClLogMessage("Timed out waiting for the media source to close\n");
+    ClLogMessage("Timed out waiting for the media source to close; retaining it to avoid destroying an active source\\n");
   } else {
     // Detach the closed source from the persistent HTML media element so Tizen
     // does not keep displaying its final decoded frame between streaming sessions.
     m_MediaElement.SetSrc(nullptr);
+
+    // Close() only transitions the source to the closed state; it does not
+    // release the C++ object. Destroy it after detaching it from the media element.
+    m_Source.reset();
   }
 
   m_EmssReadyState = EmssReadyState::kDetached;
