@@ -6923,6 +6923,7 @@ var ambientBackgroundPreferenceLoaded = false;
 var ambientBackgroundStartupReady = false;
 var ambientWebGL2SupportChecked = true;
 var ambientWebGL2Supported = window._ambientWebGL2Supported === true;
+var ambientWebGL2SupportUiInitialized = false;
 var streamTransitionHiding = false;
 var streamTransitionAfterHiddenCallbacks = [];
 var streamTransitionFirstFrameCallback = null;
@@ -10315,9 +10316,10 @@ function applyAmbientBackgroundPreset(preset, persist) {
 }
 
 function initializeAmbientBackgroundSupport() {
-  if (ambientWebGL2SupportChecked) return;
-  // Filter only presets without a non-WebGL fallback. Waves retains its SVG
-  // fallback; Bubbles and Symbols retain their HTML/CSS animation paths.
+  if (ambientWebGL2SupportUiInitialized) return;
+  ambientWebGL2SupportUiInitialized = true;
+  // Apply the menu restrictions using the immutable capability decision
+  // already made before the document body was parsed.
   AMBIENT_BACKGROUND_WEBGL_ONLY_PRESETS.forEach(function(preset) {
     var option = document.querySelector(
       '.ambientBackgroundMenu .mdl-menu__item[data-value="' + preset + '"]'
