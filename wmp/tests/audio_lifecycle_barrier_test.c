@@ -585,6 +585,44 @@ static bool test_readiness_matrix(void)
     }
     return ok;
 }
+static bool test_readiness_arrival_orders(void)
+{
+    unsigned generation = esplus_player_generation();
+    for (unsigned order = 0; order < 2; ++order) {
+        pthread_mutex_lock(&s_lock);
+        s_audio_enabled = 1;
+        __atomic_store_n(&s_audio_ready, order == 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&s_stream_clock_origin_ns, order == 0 ? 0u : 1u, __ATOMIC_RELEASE);
+        __atomic_store_n(&s_player_closing, 0, __ATOMIC_RELEASE);
+        s_prepare_terminal = 0; s_prepare_failed = 0; s_start_failed = 0;
+        __atomic_store_n(&s_player_error, 0, __ATOMIC_RELEASE);
+        pthread_mutex_lock(&s_audio_lifecycle_lock);
+        s_audio_accepting = 0; s_audio_rebuilding = 1; s_audio_closing = 0;
+        s_audio_rebuild_target_generation = generation;
+        pthread_mutex_unlock(&s_audio_lifecycle_lock);
+        esplus_audio_rebuild_maybe_resume_locked();
+        pthread_mutex_unlock(&s_lock);
+        pthread_mutex_lock(&s_audio_lifecycle_lock);
+        bool remained_closed = s_audio_rebuilding && !s_audio_accepting;
+        pthread_mutex_unlock(&s_audio_lifecycle_lock);
+        if (!remained_closed) return false;
+
+        pthread_mutex_lock(&s_lock);
+        if (order == 0)
+            __atomic_store_n(&s_stream_clock_origin_ns, 1u, __ATOMIC_RELEASE);
+        else
+            __atomic_store_n(&s_audio_ready, 1, __ATOMIC_RELEASE);
+        esplus_audio_rebuild_maybe_resume_locked();
+        pthread_mutex_unlock(&s_lock);
+        pthread_mutex_lock(&s_audio_lifecycle_lock);
+        bool resumed = !s_audio_rebuilding && s_audio_accepting;
+        pthread_mutex_unlock(&s_audio_lifecycle_lock);
+        if (!resumed) return false;
+    }
+    __atomic_store_n(&s_stream_clock_origin_ns, 0u, __ATOMIC_RELEASE);
+    esplus_stream_clock_start(); /* Public API is intentionally called unlocked. */
+    return esplus_stream_clock_pts_ns() != 0;
+}
 static bool run_concurrency_suite(void)
 {
     bool ok = true;
@@ -595,6 +633,7 @@ static bool run_concurrency_suite(void)
     if (!test_begin_exclusion_and_generation()) { fprintf(stderr, "Begin exclusion/generation failed\n"); ok = false; }
     if (!test_cleanup_prevents_late_resume()) { fprintf(stderr, "Late End reopened after cleanup\n"); ok = false; }
     if (!test_readiness_matrix()) { fprintf(stderr, "Readiness matrix failed\n"); ok = false; }
+    if (!test_readiness_arrival_orders()) { fprintf(stderr, "Readiness arrival order failed\n"); ok = false; }
     bool ordered = false;
     if (!check_tracker_clean(&ordered)) ok = false;
     if (!ordered) { fprintf(stderr, "No s_lock -> audio lock order observed\n"); ok = false; }
