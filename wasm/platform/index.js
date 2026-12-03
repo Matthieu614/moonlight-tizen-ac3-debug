@@ -10411,11 +10411,16 @@ function initializeAmbientBackgroundSupport() {
 function loadAmbientBackgroundPreference() {
   getData('ambientBackgroundPreset', function(previousValue) {
     var storedValue = previousValue && previousValue.ambientBackgroundPreset;
+    var migrateLegacyPreset = storedValue === 'pipelines';
+    if (migrateLegacyPreset) storedValue = 'bands';
     ambientBackgroundPreferenceLoaded = true;
     applyAmbientBackgroundPreset(
       typeof storedValue === 'string' ? storedValue : 'waves',
       false
     );
+    if (migrateLegacyPreset) {
+      storeData('ambientBackgroundPreset', ambientBackgroundPreset, null);
+    }
 
     // Startup may have reached the Hosts view while the saved preference was loading.
     var mainUi = document.getElementById('main-ui-layer');
