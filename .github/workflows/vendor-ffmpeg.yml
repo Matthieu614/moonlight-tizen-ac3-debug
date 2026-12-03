@@ -49,7 +49,7 @@ jobs:
           source_dir="$(dirname "${configure_files[0]}")"
           test -s "$source_dir/configure"
           test -s "$source_dir/RELEASE"
-          grep -qx '9.0.2' "$source_dir/RELEASE"
+          test "$(tr -d '\\r\\n' < "$source_dir/RELEASE")" = "9.0.2"
           test -d "$source_dir/libavcodec"
           test -d "$source_dir/libavformat"
           test -d "$source_dir/libavutil"
