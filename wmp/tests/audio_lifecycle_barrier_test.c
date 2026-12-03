@@ -361,6 +361,8 @@ wmp_esplus_submit_result_t wmp_esplus_adapter_submit(
 void mldiag_player(const char *what, int rc) { (void)what; (void)rc; }
 void mldiag_submit(int is_video, int ok, int status)
 { (void)is_video; (void)ok; (void)status; }
+void opus_eac3_transcoder_cleanup(void) {}
+void opus_multistream_decoder_destroy(OpusMSDecoder *st) { (void)st; }
 
 static void gate_reset(bool block)
 {
@@ -486,14 +488,29 @@ static bool test_begin_exclusion_and_generation(void)
     if (!AudEsplus_BeginAudioRebuild()) return false;
     if (AudEsplus_BeginAudioRebuild()) return false;
     AudEsplus_EndAudioRebuild(generation + 1u);
+    __atomic_store_n(&s_player_generation, generation + 2u, __ATOMIC_RELEASE);
+    AudEsplus_EndAudioRebuild(generation + 1u);
     pthread_mutex_lock(&s_audio_lifecycle_lock);
     bool stale_rejected = s_audio_rebuilding && !s_audio_accepting;
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
     AudEsplus_EndAudioRebuild(generation + 2u);
+    __atomic_store_n(&s_player_generation, generation, __ATOMIC_RELEASE);
     pthread_mutex_lock(&s_audio_lifecycle_lock);
     bool current_accepted = !s_audio_rebuilding && s_audio_accepting;
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
     return stale_rejected && current_accepted;
+}
+static bool test_cleanup_prevents_late_resume(void)
+{
+    reset_lifecycle();
+    unsigned generation = esplus_player_generation();
+    if (!AudEsplus_BeginAudioRebuild()) return false;
+    ar_cleanup();
+    AudEsplus_EndAudioRebuild(generation + 2u);
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    bool ok = s_audio_closing && !s_audio_accepting && !s_audio_rebuilding;
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
+    return ok;
 }
 static bool test_readiness_matrix(void)
 {
