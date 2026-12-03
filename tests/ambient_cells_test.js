@@ -68,7 +68,7 @@ assert.strictEqual(lastOptions.scale, 3,
   'Cells must render at one ninth of the native pixel count');
 assert.strictEqual(lastOptions.scaleMobile, 3,
   'the reduced render scale must also apply on mobile-class devices');
-assert.strictEqual(lastOptions.color1, 0x72B69B,
+assert.strictEqual(lastOptions.color1, 0xA1CEBC,
   'the brighter Cells color must retain the active theme hue');
 assert.strictEqual(lastOptions.color2, 0x1C362C,
   'the darker Cells color must retain the active theme hue');
@@ -78,7 +78,7 @@ assert.strictEqual(first.firstChild.style.opacity, '0.35',
 
 themeAccent = '#FF8C00';
 window.AmbientCellsVanta.updateThemeColors();
-assert.strictEqual(lastOptions.updated.color1, 0xCC995C,
+assert.strictEqual(lastOptions.updated.color1, 0xDDBB92,
   'the brighter color must follow the new theme hue');
 assert.strictEqual(lastOptions.updated.color2, 0x3E2B14,
   'the darker color must follow the new theme hue');
