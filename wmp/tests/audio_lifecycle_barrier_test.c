@@ -293,7 +293,7 @@ static bool run_smoke_check(void)
     s_prepare_failed = false;
     s_start_failed = false;
     __atomic_store_n(&s_player_error, 0, __ATOMIC_SEQ_CST);
-    esplus_stream_clock_start_locked();
+    esplus_stream_clock_start();
 
     pthread_mutex_lock(&s_audio_lifecycle_lock);
     s_audio_accepting = true;
