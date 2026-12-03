@@ -421,6 +421,7 @@ static void ar_cleanup(void)
     pthread_mutex_lock(&s_audio_lifecycle_lock);
     s_audio_accepting = 0;
     s_audio_rebuilding = 0;
+    s_audio_rebuild_target_generation = 0;
     s_audio_closing = 1;
     pthread_cond_broadcast(&s_audio_lifecycle_cond);
     while (s_audio_active_producers != 0)
