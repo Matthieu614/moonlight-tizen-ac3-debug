@@ -159,9 +159,9 @@
   function start(targetElement) {
     if (canvas || !global.WebGL2RenderingContext || document.hidden) return !!canvas;
     wrapper = targetElement || document.getElementById('ambient-trails');
-    // The About card uses a deliberately subdued preview. Apply this in the
-    // shader's alpha, not CSS opacity, so it affects the WebGL surface itself.
-    renderOpacity = targetElement ? 0.35 : 1;
+    // Apply the original Waves intensity in the shader, never through CSS
+    // opacity on the WebGL canvas or its wrapper.
+    renderOpacity = 0.35;
     var svgFallback = !targetElement && document.getElementById('ambient-wave-svg');
     if (!wrapper || (!targetElement && !svgFallback)) {
       wrapper = null;
