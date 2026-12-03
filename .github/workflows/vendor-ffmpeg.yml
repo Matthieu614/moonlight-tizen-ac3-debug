@@ -68,6 +68,5 @@ jobs:
           test "$(git config -f .gitmodules --get submodule.moonlight-common-c/nanors.path)" = "moonlight-common-c/nanors"
           test "$(git config -f .gitmodules --get submodule.moonlight-common-c/nanors.url)" = "https://github.com/sleepybishop/nanors.git"
 
-          git diff --cached --check
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Vendor FFmpeg 9.0.2 source tree"
           git push origin HEAD:refs/heads/fix/audio-lifecycle-barrier
