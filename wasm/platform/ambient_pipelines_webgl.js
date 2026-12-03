@@ -27,6 +27,7 @@
   var tick = 0;
   var lastRenderTimestamp = 0;
   var active = false;
+  var paused = false;
   var lost = false;
   var width = 1;
   var height = 1;
@@ -227,7 +228,7 @@
   }
 
   function render(timestamp) {
-    if (!active || !gl || lost) return;
+    if (paused || !active || !gl || lost) { frame = 0; return; }
     var now = typeof timestamp === 'number' ? timestamp : performance.now();
     var elapsed = lastRenderTimestamp > 0 ? Math.max(0, now - lastRenderTimestamp) : (1000 / 60);
     lastRenderTimestamp = now;
@@ -295,6 +296,23 @@
     gl.bindTexture(gl.TEXTURE_2D, trailTextures[trailReadIndex]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     frame = requestAnimationFrame(render);
+  }
+
+  function pause() {
+    if (paused) return;
+    paused = true;
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    lastRenderTimestamp = 0;
+  }
+
+  function resume() {
+    if (!paused) return;
+    paused = false;
+    lastRenderTimestamp = 0;
+    if (active && gl && !lost && !frame && !document.hidden) {
+      frame = requestAnimationFrame(render);
+    }
   }
 
   function release(lose) {
@@ -375,7 +393,7 @@
       themeObserver = new MutationObserver(readTheme);
       themeObserver.observe(document.body, { attributes: true, attributeFilter: ['data-color-theme'] });
       active = true;
-      frame = requestAnimationFrame(render);
+      if (!paused) frame = requestAnimationFrame(render);
       return true;
     } catch (error) {
       console.error('[Pipelines] Renderer initialization failed:', error);
@@ -386,13 +404,15 @@
 
   function stop() { release(true); }
 
-    return { start: start, stop: stop, isActive: function() { return active && !!gl && !lost; } };
+    return { start: start, stop: stop, pause: pause, resume: resume, isActive: function() { return active && !!gl && !lost; } };
   }
 
   var defaultInstance = createInstance();
   global.AmbientPipelinesWebGL = {
     start: defaultInstance.start,
     stop: defaultInstance.stop,
+    pause: defaultInstance.pause,
+    resume: defaultInstance.resume,
     isActive: defaultInstance.isActive,
     createInstance: createInstance
   };
