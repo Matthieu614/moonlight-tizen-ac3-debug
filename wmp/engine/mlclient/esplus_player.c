@@ -143,6 +143,7 @@ static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t s_recovery_lock = PTHREAD_MUTEX_INITIALIZER;
 static int opus_recovery_worker_start(void);
 static void esplus_close_internal(void);
+static void drain_audio_buffer_status_events(void);
 static uint64_t esplus_mono_ns(void);
 static void esplus_audio_rebuild_maybe_resume_locked(void);
 static int prepare_watchdog_worker_start(void);
@@ -166,6 +167,7 @@ static esplus_audio_buffer_trace_slot_t
 static uint32_t s_audio_buffer_trace_write_pos;
 static uint32_t s_audio_buffer_trace_read_pos;
 static uint32_t s_audio_buffer_trace_dropped;
+static uint64_t s_audio_buffer_trace_dropped_reported;
 static wmp_esplus_audio_info_t s_cached_opus_pcm_info;
 static int s_cached_opus_pcm_info_valid;
 static volatile int s_opus_fallback_error;
@@ -228,6 +230,7 @@ volatile int esplus_performance_stats_enabled;
 
 
 static uint64_t s_last_video_pts_ms, s_last_audio_pts_ms;
+static int s_last_audio_pts_valid; /* Protected by s_lock. */
 static uint64_t s_last_video_t; /* monotonic time of newest accepted video packet */
 volatile int s_need_idr;
 typedef enum {
@@ -1228,6 +1231,8 @@ void esplus_sample_tick(uint64_t now_ms)
     uint64_t catchup_seek_pts_ms = 0;
     int32_t catchup_seek_depth_ms = 0;
     pthread_mutex_lock(&s_lock);
+    /* INT32_MIN means no accepted audio PTS or no current playback-clock sample. */
+    esplus_stats.audio_depth_ms = INT32_MIN;
     if (s_pl && __atomic_load_n(&s_started, __ATOMIC_ACQUIRE)) {
         /* The completion watchdog must not depend on playback-clock reads. */
         if (__atomic_load_n(&s_catchup_state, __ATOMIC_ACQUIRE) == CATCHUP_PENDING &&
@@ -1263,7 +1268,8 @@ void esplus_sample_tick(uint64_t now_ms)
                 !__atomic_exchange_n(&s_diag_playback_clock_seen, 1, __ATOMIC_ACQ_REL))
                 diag_playback_clock = 1;
             esplus_stats.depth_ms = (int32_t)(s_last_video_pts_ms - play);
-            esplus_stats.audio_depth_ms = (int32_t)(s_last_audio_pts_ms - play);
+            if (s_last_audio_pts_valid)
+                esplus_stats.audio_depth_ms = (int32_t)(s_last_audio_pts_ms - play);
             {
                 uint64_t age = s_last_video_t ? esplus_mono_ms() - s_last_video_t : UINT64_MAX;
                 int fresh = age <= NUDGE_FRESH_MS;
@@ -1424,6 +1430,7 @@ static void *sampler(void *arg)
             continue;
         pthread_mutex_unlock(&s_smp_mu);
         esplus_sample_tick(esplus_mono_ms());
+        drain_audio_buffer_status_events();
         pthread_mutex_lock(&s_smp_mu);
     }
     pthread_mutex_unlock(&s_smp_mu);
@@ -1662,6 +1669,30 @@ uint64_t esplus_audio_buffer_status_dropped(void)
     return (uint64_t)__atomic_load_n(&s_audio_buffer_trace_dropped, __ATOMIC_ACQUIRE);
 }
 
+/* Single consumer: sampler thread while active, then close thread after join. */
+static void drain_audio_buffer_status_events(void)
+{
+    esplus_audio_buffer_status_event_t events[ESPLUS_AUDIO_BUFFER_TRACE_CAPACITY];
+    size_t count, i;
+    uint64_t dropped;
+
+    count = esplus_audio_buffer_status_drain(
+        events, ESPLUS_AUDIO_BUFFER_TRACE_CAPACITY);
+    for (i = 0; i < count; ++i) {
+        MLT_DIAG("audio buffer_status generation=%u stream=%d status=%d mono_ms=%llu",
+            events[i].player_generation, events[i].stream, events[i].status,
+            (unsigned long long)events[i].mono_timestamp_ms);
+    }
+
+    dropped = esplus_audio_buffer_status_dropped();
+    if (dropped != s_audio_buffer_trace_dropped_reported) {
+        MLT("audio buffer_status trace dropped_total=%llu dropped_delta=%llu",
+            (unsigned long long)dropped,
+            (unsigned long long)(dropped - s_audio_buffer_trace_dropped_reported));
+        s_audio_buffer_trace_dropped_reported = dropped;
+    }
+}
+
 static void on_buffer(wmp_esplus_stream_e stream, wmp_esplus_buffer_status_e status, void *context)
 {
     if (context && (unsigned)(uintptr_t)context != __atomic_load_n(&s_player_generation, __ATOMIC_ACQUIRE))
@@ -1818,6 +1849,7 @@ int esplus_create_open(void)
     s_idr_t0 = s_idr_last = 0;
     s_idr_n = s_video_tries = 0;
     s_last_video_pts_ms = s_last_audio_pts_ms = 0;
+    s_last_audio_pts_valid = 0;
     s_last_video_t = 0;
     __atomic_store_n(&s_need_idr, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&s_catchup_state, CATCHUP_IDLE, __ATOMIC_RELEASE);
@@ -2567,6 +2599,7 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
             __atomic_fetch_add(&esplus_stats.submitted, 1, __ATOMIC_RELAXED);
         } else if (packet->type == WMP_ESPLUS_STREAM_AUDIO) {
             s_last_audio_pts_ms = ms;
+            s_last_audio_pts_valid = 1;
         }
     }
     pthread_mutex_unlock(&s_lock);
@@ -2820,6 +2853,9 @@ static void esplus_close_internal(void)
         wmp_esplus_adapter_unbind(&s_adapter);
     }
 
+    /* Capture events emitted during native stop/close before resetting state. */
+    drain_audio_buffer_status_events();
+
     pthread_mutex_lock(&s_lock);
     s_pl = NULL;
     esplus_prepare_watchdog_disarm_locked();
@@ -2839,6 +2875,7 @@ static void esplus_close_internal(void)
     s_idr_t0 = s_idr_last = 0;
     s_idr_n = s_video_tries = 0;
     s_last_video_pts_ms = s_last_audio_pts_ms = 0;
+    s_last_audio_pts_valid = 0;
     s_last_video_t = 0;
     __atomic_store_n(&s_need_idr, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&s_catchup_state, CATCHUP_IDLE, __ATOMIC_RELEASE);
