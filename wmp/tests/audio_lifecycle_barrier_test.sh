@@ -12,7 +12,7 @@ CC="${CC:-cc}"
   -Wall -Wextra -Werror -Wno-unused-function \
   -ffunction-sections -fdata-sections \
   -pthread \
-  -I"$ROOT/moonlight-common/c/src" \
+  -I"$ROOT/moonlight-common-c/src" \
   -I"$ROOT/wmp/engine/mlclient" \
   -I"$ROOT/wmp/service/src" \
   -I"$ROOT/libgamestream" \
