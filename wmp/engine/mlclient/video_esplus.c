@@ -14,7 +14,7 @@
 #include <sched.h>
 #include <time.h>
 
-#include "Limelight-internal.h"
+#include "VideoPtsOrigin.h"
 #include "esplus_stats.h"
 #include "esplus_player.h"
 #include "mldiag.h"
