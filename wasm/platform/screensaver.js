@@ -63,7 +63,7 @@
       e.overlay.setAttribute('aria-hidden', 'true');
     }
     screensaverVisible = false;
-    if (wasVisible) setAmbientRenderersPaused(false);
+    if (wasVisible && !document.hidden) setAmbientRenderersPaused(false);
   }
 
   function relocateLogo() {
