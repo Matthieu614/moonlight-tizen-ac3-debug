@@ -6921,6 +6921,8 @@ var ambientBackgroundPreferenceLoaded = false;
 // Keep animated backgrounds stopped until background services, saved hosts and
 // their initial status checks (plus optional network discovery) have completed.
 var ambientBackgroundStartupReady = false;
+var ambientBackgroundScreensaverSuspended = false;
+var ambientBackgroundMainActive = false;
 var ambientWebGL2SupportChecked = true;
 var ambientWebGL2Supported = window._ambientWebGL2Supported === true;
 var ambientWebGL2SupportUiInitialized = false;
@@ -10179,40 +10181,84 @@ function removeAmbientBackgroundElement(preset) {
   if (element && element.parentNode) element.parentNode.removeChild(element);
 }
 
+function setAmbientBackgroundCssAnimationPaused(preset, paused) {
+  var definition = AMBIENT_BACKGROUND_ELEMENTS[preset];
+  var element = definition && document.getElementById(definition.id);
+  if (!element) return;
+  element.style.animationPlayState = paused ? 'paused' : '';
+  var descendants = element.querySelectorAll('*');
+  for (var i = 0; i < descendants.length; i++) {
+    descendants[i].style.animationPlayState = paused ? 'paused' : '';
+  }
+}
+
 // Each background owns its implementation details. The application interacts
 // only with the common activate/deactivate contract below.
 var AMBIENT_BACKGROUND_LIFECYCLE = {
   waves: {
     activate: activateAmbientWavesBackground,
-    deactivate: deactivateAmbientWavesBackground
+    deactivate: deactivateAmbientWavesBackground,
+    pause: function() {
+      if (ambientWebGL2Supported && window.AmbientWavesWebGL) window.AmbientWavesWebGL.pause();
+      else setAmbientBackgroundCssAnimationPaused('waves', true);
+    },
+    resume: function() {
+      if (ambientWebGL2Supported && window.AmbientWavesWebGL) window.AmbientWavesWebGL.resume();
+      else setAmbientBackgroundCssAnimationPaused('waves', false);
+    }
   },
   bubbles: {
     activate: activateAmbientBubblesBackground,
-    deactivate: deactivateAmbientBubblesBackground
+    deactivate: deactivateAmbientBubblesBackground,
+    pause: function() {
+      if (ambientWebGL2Supported && window.AmbientBubblesWebGL) window.AmbientBubblesWebGL.pause();
+      else setAmbientBackgroundCssAnimationPaused('bubbles', true);
+    },
+    resume: function() {
+      if (ambientWebGL2Supported && window.AmbientBubblesWebGL) window.AmbientBubblesWebGL.resume();
+      else setAmbientBackgroundCssAnimationPaused('bubbles', false);
+    }
   },
   symbols: {
     activate: activateAmbientSymbolsBackground,
-    deactivate: deactivateAmbientSymbolsBackground
+    deactivate: deactivateAmbientSymbolsBackground,
+    pause: function() {
+      if (ambientWebGL2Supported && window.AmbientSymbolsWebGL) window.AmbientSymbolsWebGL.pause();
+      else setAmbientBackgroundCssAnimationPaused('symbols', true);
+    },
+    resume: function() {
+      if (ambientWebGL2Supported && window.AmbientSymbolsWebGL) window.AmbientSymbolsWebGL.resume();
+      else setAmbientBackgroundCssAnimationPaused('symbols', false);
+    }
   },
   pipelines: {
     activate: activateAmbientPipelinesBackground,
-    deactivate: deactivateAmbientPipelinesBackground
+    deactivate: deactivateAmbientPipelinesBackground,
+    pause: function() { if (window.AmbientPipelinesWebGL) window.AmbientPipelinesWebGL.pause(); },
+    resume: function() { if (window.AmbientPipelinesWebGL) window.AmbientPipelinesWebGL.resume(); }
   },
   ground: {
     activate: activateAmbientGroundBackground,
-    deactivate: deactivateAmbientGroundBackground
+    deactivate: deactivateAmbientGroundBackground,
+    pause: function() { if (window.AmbientGroundVanta) window.AmbientGroundVanta.pause(); },
+    resume: function() { if (window.AmbientGroundVanta) window.AmbientGroundVanta.resume(); }
   },
   cells: {
     activate: activateAmbientCellsBackground,
-    deactivate: deactivateAmbientCellsBackground
+    deactivate: deactivateAmbientCellsBackground,
+    pause: function() { if (window.AmbientCellsVanta) window.AmbientCellsVanta.pause(); },
+    resume: function() { if (window.AmbientCellsVanta) window.AmbientCellsVanta.resume(); }
   },
   none: {
     activate: function() {},
-    deactivate: function() {}
+    deactivate: function() {},
+    pause: function() {},
+    resume: function() {}
   }
 };
 
 function deactivateAmbientBackground() {
+  ambientBackgroundMainActive = false;
   Object.keys(AMBIENT_BACKGROUND_LIFECYCLE).forEach(function(name) {
     try {
       AMBIENT_BACKGROUND_LIFECYCLE[name].deactivate();
@@ -10234,6 +10280,33 @@ function activateAmbientBackground(target) {
   }
 }
 
+function pauseActiveAmbientBackground() {
+  if (ambientBackgroundScreensaverSuspended) return;
+  ambientBackgroundScreensaverSuspended = true;
+  if (!ambientBackgroundMainActive) return;
+  var lifecycle = AMBIENT_BACKGROUND_LIFECYCLE[ambientBackgroundPreset] || AMBIENT_BACKGROUND_LIFECYCLE.none;
+  try {
+    lifecycle.pause();
+  } catch (error) {
+    console.warn('[ambient] Could not pause the active background for the screensaver:', error);
+  }
+}
+
+function resumeActiveAmbientBackground() {
+  if (!ambientBackgroundScreensaverSuspended) return;
+  ambientBackgroundScreensaverSuspended = false;
+  if (!ambientBackgroundMainActive) return;
+  var lifecycle = AMBIENT_BACKGROUND_LIFECYCLE[ambientBackgroundPreset] || AMBIENT_BACKGROUND_LIFECYCLE.none;
+  try {
+    lifecycle.resume();
+  } catch (error) {
+    console.warn('[ambient] Could not resume the active background after the screensaver:', error);
+  }
+}
+
+window.pauseActiveAmbientBackground = pauseActiveAmbientBackground;
+window.resumeActiveAmbientBackground = resumeActiveAmbientBackground;
+
 function updateAmbientBackgroundActivation(activate) {
   // Preference restoration and early UI restoration can happen before host
   // recovery. Never start an ambient renderer until startup explicitly releases it.
@@ -10241,6 +10314,7 @@ function updateAmbientBackgroundActivation(activate) {
   var mainUi = document.getElementById('main-ui-layer');
   if (!mainUi) {
     if (!activate) deactivateAmbientBackground();
+    ambientBackgroundMainActive = false;
     return;
   }
 
@@ -10257,8 +10331,20 @@ function updateAmbientBackgroundActivation(activate) {
     mainUi.classList.add(activeClass);
   }
 
-  if (activate) activateAmbientBackground();
-  else deactivateAmbientBackground();
+  if (activate) {
+    var activated = activateAmbientBackground();
+    ambientBackgroundMainActive = activated && ambientBackgroundPreset !== 'none';
+    if (ambientBackgroundScreensaverSuspended && ambientBackgroundMainActive) {
+      var lifecycle = AMBIENT_BACKGROUND_LIFECYCLE[ambientBackgroundPreset] || AMBIENT_BACKGROUND_LIFECYCLE.none;
+      try {
+        lifecycle.pause();
+      } catch (error) {
+        console.warn('[ambient] Could not pause a newly activated background while the screensaver is visible:', error);
+      }
+    }
+  } else {
+    deactivateAmbientBackground();
+  }
 }
 
 function applyAmbientBackgroundPreset(preset, persist) {
