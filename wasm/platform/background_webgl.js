@@ -8,8 +8,9 @@
     backgroundLayer.classList.add('background-css-fallback-active');
   }
 
-  // The fallback gradient is enabled only when WebGL cannot initialize.
-  if (!global.WebGL2RenderingContext) {
+  // Rendering mode was fixed by the initial document-head capability probe.
+  // Never switch to fallback during this application run.
+  if (global._ambientWebGL2Supported !== true) {
     activateCssFallback();
     return;
   }
@@ -43,7 +44,7 @@
         preserveDrawingBuffer: true
       });
     } catch (error) {
-      console.warn('[background_webgl.js] WebGL 2.0 context creation failed; retaining CSS fallback.', error);
+      console.error('[background_webgl.js] Initial WebGL 2.0 capability probe succeeded, but a background context could not be created.', error);
       return null;
     }
   }
@@ -58,10 +59,9 @@
   }
 
   if (!upperGl || !lowerGl) {
-    console.warn('[background_webgl.js] WebGL 2.0 unavailable for both background surfaces; retaining CSS fallback.');
+    console.error('[background_webgl.js] Background WebGL context initialization failed after the startup capability probe.');
     releaseContext(upperGl);
     releaseContext(lowerGl);
-    activateCssFallback();
     return;
   }
 
@@ -120,10 +120,17 @@
     paintRows(lowerGl, top, bottom);
   }
 
-  renderTheme();
+  try {
+    renderTheme();
+  } catch (error) {
+    console.error('[background_webgl.js] Background WebGL painting failed after startup initialization.', error);
+    releaseContext(upperGl);
+    releaseContext(lowerGl);
+    return;
+  }
 
-  // Reveal both GPU surfaces only after both contexts have been initialized
-  // and painted successfully. CSS remains the fallback otherwise.
+  // Insert the GPU surfaces only after both contexts have been initialized
+  // and painted successfully.
   backgroundLayer.appendChild(upperCanvas);
   backgroundLayer.appendChild(lowerCanvas);
 
@@ -149,7 +156,6 @@
 
     if (upperCanvas.parentNode) upperCanvas.parentNode.removeChild(upperCanvas);
     if (lowerCanvas.parentNode) lowerCanvas.parentNode.removeChild(lowerCanvas);
-    activateCssFallback();
     global.ThemeBackgroundWebGL = null;
   }
 
