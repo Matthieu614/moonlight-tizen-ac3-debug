@@ -204,10 +204,10 @@ static volatile uint32_t s_audio_preroll_codec;
 static volatile int s_test_video_feed_enabled = -1;
 #endif
 /* Give the host/capture/encoder path up to 5 s to deliver a complete IDR preroll. */
-#define ESPLUS_PREROLL_TIMEOUT_MS 5000u
+#define ESPLUS_PREROLL_TIMEOUT_MS 10000u
 /* Audio registration is a separate client-side stage; keep its existing 3 s bound. */
-#define ESPLUS_AUDIO_REGISTRATION_TIMEOUT_MS 5000u
-#define ESPLUS_PREPARE_TIMEOUT_MS 5000u
+#define ESPLUS_AUDIO_REGISTRATION_TIMEOUT_MS 10000u
+#define ESPLUS_PREPARE_TIMEOUT_MS 10000u
 #define ESPLUS_WATCHDOG_STAGE_NONE 0
 #define ESPLUS_WATCHDOG_STAGE_PREROLL 1
 #define ESPLUS_WATCHDOG_STAGE_AUDIO_REGISTRATION 2
