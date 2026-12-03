@@ -46,8 +46,10 @@ static size_t g_preroll_stub_calls;
 static uint32_t g_last_preroll_bytes;
 static uint32_t g_last_preroll_codec;
 static int g_adapter_submit_status = 2; /* WMP_ESPLUS_SUBMIT_NOT_PREPARED */
-static uint64_t g_adapter_submitted_pts[8];
-static size_t g_adapter_submitted_count;
+static uint64_t g_adapter_attempted_pts[8];
+static size_t g_adapter_attempt_count;
+static uint64_t g_adapter_accepted_pts[8];
+static size_t g_adapter_accepted_count;
 
 static thread_lock_entry_t *get_or_create_thread_locked(pthread_t tid, bool create)
 {
@@ -356,9 +358,13 @@ wmp_esplus_submit_result_t wmp_esplus_adapter_submit(
         (wmp_esplus_submit_status_e)g_adapter_submit_status, 0
     };
     (void)adapter;
-    if (packet && g_adapter_submitted_count <
-        sizeof(g_adapter_submitted_pts) / sizeof(g_adapter_submitted_pts[0]))
-        g_adapter_submitted_pts[g_adapter_submitted_count++] = packet->pts_ns;
+    if (packet && g_adapter_attempt_count <
+        sizeof(g_adapter_attempted_pts) / sizeof(g_adapter_attempted_pts[0]))
+        g_adapter_attempted_pts[g_adapter_attempt_count++] = packet->pts_ns;
+    if (packet && r.status == WMP_ESPLUS_SUBMIT_SUCCESS &&
+        g_adapter_accepted_count <
+        sizeof(g_adapter_accepted_pts) / sizeof(g_adapter_accepted_pts[0]))
+        g_adapter_accepted_pts[g_adapter_accepted_count++] = packet->pts_ns;
     return r;
 }
 void mldiag_player(const char *what, int rc) { (void)what; (void)rc; }
@@ -705,10 +711,11 @@ static bool test_audio_clock_and_pts_preservation(void)
     s_dolby = 1;
     esplus_stream_clock_reset();
     g_adapter_submit_status = WMP_ESPLUS_SUBMIT_SUCCESS;
-    g_adapter_submitted_count = 0;
+    g_adapter_attempt_count = 0;
+    g_adapter_accepted_count = 0;
     ar_decodePlay(payload, sizeof(payload));
     if (__atomic_load_n(&s_stream_clock_origin_ns, __ATOMIC_ACQUIRE) == 0 ||
-        g_adapter_submitted_count != 1)
+        g_adapter_attempt_count != 1 || g_adapter_accepted_count != 1)
         goto done;
 
     /* A queued packet must retain its exact PTS when retried before newer data. */
@@ -727,14 +734,19 @@ static bool test_audio_clock_and_pts_preservation(void)
     second.duration_ns = 32000000ull;
 
     g_adapter_submit_status = WMP_ESPLUS_SUBMIT_NOT_PREPARED;
-    g_adapter_submitted_count = 0;
+    g_adapter_attempt_count = 0;
+    g_adapter_accepted_count = 0;
     audio_submit_or_queue(&first, 1);
     if (s_audio_pending_count != 1) goto done;
     g_adapter_submit_status = WMP_ESPLUS_SUBMIT_SUCCESS;
     audio_submit_or_queue(&second, 1);
-    ok = g_adapter_submitted_count == 2 &&
-         g_adapter_submitted_pts[0] == first.pts_ns &&
-         g_adapter_submitted_pts[1] == second.pts_ns &&
+    ok = g_adapter_attempt_count == 3 &&
+         g_adapter_attempted_pts[0] == first.pts_ns &&
+         g_adapter_attempted_pts[1] == first.pts_ns &&
+         g_adapter_attempted_pts[2] == second.pts_ns &&
+         g_adapter_accepted_count == 2 &&
+         g_adapter_accepted_pts[0] == first.pts_ns &&
+         g_adapter_accepted_pts[1] == second.pts_ns &&
          s_audio_pending_count == 0;
 
 done:
