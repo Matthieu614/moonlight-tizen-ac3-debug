@@ -47,6 +47,7 @@ static int s_audio_accepting;
 static int s_audio_rebuilding;
 static int s_audio_closing;
 static unsigned s_audio_active_producers;
+static unsigned s_audio_rebuild_target_generation;
 
 static uint64_t opus_monotonic_ns(void)
 {
@@ -107,10 +108,18 @@ int AudEsplus_BeginAudioRebuild(void)
     }
     s_audio_accepting = 0;
     s_audio_rebuilding = 1;
+    /*
+     * OPUS recovery closes the current player (+1 generation) and binds the
+     * replacement player (+1 generation) before readiness can reopen audio.
+     * Capture that exact replacement generation now; never derive the target
+     * from the generation observed later by a readiness callback.
+     */
+    s_audio_rebuild_target_generation = esplus_player_generation() + 2u;
     while (s_audio_active_producers != 0 && !s_audio_closing)
         pthread_cond_wait(&s_audio_lifecycle_cond, &s_audio_lifecycle_lock);
     if (s_audio_closing) {
         s_audio_rebuilding = 0;
+        s_audio_rebuild_target_generation = 0;
         pthread_cond_broadcast(&s_audio_lifecycle_cond);
         pthread_mutex_unlock(&s_audio_lifecycle_lock);
         return 0;
@@ -123,9 +132,11 @@ void AudEsplus_EndAudioRebuild(unsigned generation)
 {
     pthread_mutex_lock(&s_audio_lifecycle_lock);
     if (!s_audio_closing && s_audio_rebuilding &&
+        generation == s_audio_rebuild_target_generation &&
         generation == esplus_player_generation()) {
         s_audio_rebuilding = 0;
         s_audio_accepting = 1;
+        s_audio_rebuild_target_generation = 0;
         pthread_cond_broadcast(&s_audio_lifecycle_cond);
     }
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
@@ -239,6 +250,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
     s_audio_accepting = 1;
     s_audio_rebuilding = 0;
     s_audio_closing = 0;
+    s_audio_rebuild_target_generation = 0;
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
     MLT_DIAG("audio renderer init ENTER audio_config=0x%x", audioConfig);
     s_opus_head_size = 0;
@@ -398,6 +410,7 @@ static void ar_stop(void)
     pthread_mutex_lock(&s_audio_lifecycle_lock);
     s_audio_accepting = 0;
     s_audio_rebuilding = 0;
+    s_audio_rebuild_target_generation = 0;
     s_audio_closing = 1;
     pthread_cond_broadcast(&s_audio_lifecycle_cond);
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
