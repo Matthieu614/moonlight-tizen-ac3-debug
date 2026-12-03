@@ -442,7 +442,15 @@ static bool test_begin_waits_for_producer(void)
     bool waiting = s_audio_rebuilding && !s_audio_accepting &&
                    s_audio_active_producers == 1;
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
-    if (!waiting) return false;
+    size_t before;
+    __real_pthread_mutex_lock(&g_tracker_lock); before = g_preroll_stub_calls;
+    __real_pthread_mutex_unlock(&g_tracker_lock);
+    static char rejected_data[4] = { 9,8,7,6 };
+    ar_decodePlay(rejected_data, sizeof(rejected_data));
+    __real_pthread_mutex_lock(&g_tracker_lock);
+    bool rejected_during_rebuild = before == g_preroll_stub_calls;
+    __real_pthread_mutex_unlock(&g_tracker_lock);
+    if (!waiting || !rejected_during_rebuild) return false;
     release_preroll();
     pthread_join(producer, NULL); pthread_join(begin, NULL);
     pthread_mutex_lock(&s_audio_lifecycle_lock);
