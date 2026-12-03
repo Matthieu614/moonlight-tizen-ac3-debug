@@ -1,4 +1,6 @@
 #include <pthread.h>
+#include <errno.h>
+#include <time.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -378,22 +380,44 @@ static void gate_reset(bool block)
     g_lifecycle_wait_seen = false;
     pthread_mutex_unlock(&g_gate_lock);
 }
+static void gate_timed_wait_or_fail(const char *what)
+{
+    struct timespec deadline;
+    int rc;
+    if (clock_gettime(CLOCK_REALTIME, &deadline) != 0) {
+        fprintf(stderr, "clock_gettime failed while waiting for %s\n", what);
+        pthread_mutex_unlock(&g_gate_lock);
+        exit(1);
+    }
+    deadline.tv_sec += 15;
+    rc = pthread_cond_timedwait(&g_gate_cond, &g_gate_lock, &deadline);
+    if (rc == ETIMEDOUT) {
+        fprintf(stderr, "Timed out after 15s waiting for %s\n", what);
+        pthread_mutex_unlock(&g_gate_lock);
+        exit(1);
+    }
+    if (rc != 0) {
+        fprintf(stderr, "pthread_cond_timedwait failed for %s: %d\n", what, rc);
+        pthread_mutex_unlock(&g_gate_lock);
+        exit(1);
+    }
+}
 static void wait_preroll_entered(void)
 {
     pthread_mutex_lock(&g_gate_lock);
-    while (!g_preroll_entered) pthread_cond_wait(&g_gate_cond, &g_gate_lock);
+    while (!g_preroll_entered) gate_timed_wait_or_fail("producer to enter preroll gate");
     pthread_mutex_unlock(&g_gate_lock);
 }
 static void wait_preroll_waiters(unsigned count)
 {
     pthread_mutex_lock(&g_gate_lock);
-    while (g_preroll_waiters < count) pthread_cond_wait(&g_gate_cond, &g_gate_lock);
+    while (g_preroll_waiters < count) gate_timed_wait_or_fail("all producers to reach preroll gate");
     pthread_mutex_unlock(&g_gate_lock);
 }
 static void wait_lifecycle_wait(void)
 {
     pthread_mutex_lock(&g_gate_lock);
-    while (!g_lifecycle_wait_seen) pthread_cond_wait(&g_gate_cond, &g_gate_lock);
+    while (!g_lifecycle_wait_seen) gate_timed_wait_or_fail("lifecycle drain wait");
     pthread_mutex_unlock(&g_gate_lock);
 }
 static void release_preroll(void)
