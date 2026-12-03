@@ -537,16 +537,10 @@ namespace MoonlightWmpHost
                 bool trace = value != null &&
                     value.IndexOf("video stream registration status=", StringComparison.Ordinal) >= 0;
                 if (trace)
-                {
                     RecordNativeDiagnosticMarker("HostProtocol.NativeLogLine ENTER; next operation acquires Gate");
-                    Log.Info("WMPDIAG NativeLogLine ENTER: registration result reached managed callback");
-                }
                 RecordNativeDiagnostic(value);
                 if (trace)
-                {
                     RecordNativeDiagnosticMarker("HostProtocol.NativeLogLine RETURN; target log enqueued");
-                    Log.Info("WMPDIAG NativeLogLine RETURN: registration result enqueued");
-                }
             }
             catch (Exception ex)
             {
@@ -612,7 +606,6 @@ namespace MoonlightWmpHost
             if (value.Length > NativeDiagnosticLogLineLimit)
                 value = value.Substring(0, NativeDiagnosticLogLineLimit) + " [truncated]";
             bool trace = value.IndexOf("video stream registration status=", StringComparison.Ordinal) >= 0;
-            if (trace) Log.Info("WMPDIAG native log waiting for HostProtocol.Gate");
             long sequence;
             lock (Gate)
             {
@@ -625,8 +618,6 @@ namespace MoonlightWmpHost
                     CultureInfo.InvariantCulture) + " " + value);
                 sequence = ++_nativeDiagnosticLogSequence;
             }
-            if (trace) Log.Info("WMPDIAG native log enqueued sequence=" +
-                sequence.ToString(CultureInfo.InvariantCulture));
             ScheduleDiagnosticDispatch();
         }
 
