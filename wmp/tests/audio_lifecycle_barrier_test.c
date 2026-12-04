@@ -934,13 +934,27 @@ static bool test_audio_sync_rejection_preserves_pending_fifo(void)
 
 static bool test_audio_sync_model_ignores_transport_status(void)
 {
-    /* The admission estimator deliberately has no ESPlus status input.
-     * Its virtual clock continues to advance during either transient state. */
+    const wmp_esplus_submit_status_e statuses[] = {
+        WMP_ESPLUS_SUBMIT_NOT_PREPARED, WMP_ESPLUS_SUBMIT_BACKPRESSURE
+    };
     audio_sync_test_configure(1, 0, 4000000000ull);
-    if (!audio_sync_test_packet(20000000ull, 4000000000ull) ||
-        !audio_sync_test_packet(20000000ull, 4020000000ull))
-        return false;
-    return s_audio_sync_diag.policy_accepted == 2 &&
+    audio_diag_reset_session();
+    for (size_t i = 0; i < sizeof(statuses) / sizeof(statuses[0]); ++i) {
+        wmp_esplus_submit_result_t result;
+        memset(&result, 0, sizeof(result));
+        result.status = statuses[i];
+        result.raw_status = (int)i;
+        pthread_mutex_lock(&s_audio_pending_lock);
+        audio_diag_record_submit_locked(result, 0);
+        pthread_mutex_unlock(&s_audio_pending_lock);
+        if (!audio_sync_test_packet(20000000ull,
+                4000000000ull + (uint64_t)i * 20000000ull))
+            return false;
+    }
+    return s_audio_fifo_diag.submit_attempts == 2 &&
+           s_audio_fifo_diag.submit_not_prepared == 1 &&
+           s_audio_fifo_diag.submit_backpressure == 1 &&
+           s_audio_sync_diag.policy_accepted == 2 &&
            s_audio_sync_diag.policy_dropped == 0;
 }
 
