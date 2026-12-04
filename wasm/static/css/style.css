@@ -132,6 +132,9 @@ body {
     height: 100%;
     z-index: 0;
     pointer-events: none;
+    /* Startup state: a flat theme color, with no CSS gradient. */
+    background-color: var(--theme-background);
+    background-image: none;
 }
 
 /* CSS background is strictly a fallback when WebGL 2.0 cannot be used. */
