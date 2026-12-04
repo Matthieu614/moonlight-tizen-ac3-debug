@@ -668,6 +668,14 @@ void MoonlightInstance::MediaElementListener::OnError(
 ) {
   const int numericErrorCode = static_cast<int>(errorCode);
   const std::string detail = errorMessage ? errorMessage : "";
+  // Detaching the already-closed EMSS source clears the persistent media element.
+  // Tizen reports that empty-source transition as a format error; it is not a
+  // playback failure and must not be forwarded as one after the source is detached.
+  if (numericErrorCode == 4 && !m_Instance->m_SourceAttached.load()) {
+    ClLogMessage("HTMLMediaElement::OnError ignored after EMSS source detach (code=%d): %s\n",
+      numericErrorCode, detail.c_str());
+    return;
+  }
   ClLogMessage("HTMLMediaElement::OnError (code=%d): %s\n",
     numericErrorCode, detail.c_str());
   // Samsung owns errorMessage and its lifetime ends when this callback returns.
