@@ -359,6 +359,7 @@ static void *video_transport_consumer(void *unused)
         int transport_aborted = 0;
         int fatal = 0;
         uint64_t pacing_generation = 0;
+        int pacing_active = 0;
         esplus_video_submit_diagnostic_t submit_diagnostic = {0};
         video_au_trace_record_t trace = {0};
 
@@ -441,15 +442,17 @@ static void *video_transport_consumer(void *unused)
         /* Do not pace startup/preroll traffic. The first native playback-clock
          * advance is the readiness boundary; the pacer anchors on the first AU
          * after that point, so startup PTS gaps cannot stall the payload pool. */
-        if (esplus_frame_pacing_enabled() && esplus_video_ready() &&
-            esplus_frame_pacing_get_generation(&pacing_generation) != 0) {
-            /*
-             * Pacing is optional: if its synchronization cannot initialize,
-             * disable it and keep the native video transport alive.
-             */
-            MLT("frame pacing initialization failed; disabling pacing and continuing video without it");
-            esplus_set_frame_pacing_enabled(0);
-            pacing_generation = 0;
+        if (esplus_frame_pacing_enabled() && esplus_video_ready()) {
+            if (esplus_frame_pacing_get_generation(&pacing_generation) != 0) {
+                /*
+                 * Pacing is optional: if its synchronization cannot initialize,
+                 * disable it and keep the native video transport alive.
+                 */
+                MLT("frame pacing initialization failed; disabling pacing and continuing video without it");
+                esplus_set_frame_pacing_enabled(0);
+            } else {
+                pacing_active = 1;
+            }
         }
         s_video_transport_submit_inflight = 1;
         trace.preroll_state = (uint32_t)s_video_preroll_state;
@@ -465,7 +468,7 @@ static void *video_transport_consumer(void *unused)
         /* Pacing is outside the BACKPRESSURE retry loop and before the first
          * native submit. The pacer anchors itself on the first valid packet
          * after an invalidation; disabled pacing remains a no-op. */
-        if (pacing_generation != 0) {
+        if (pacing_active) {
             esplus_frame_pace_result_t pace_result =
                 esplus_frame_pace(entry.packet.pts_ns, pacing_generation);
             if (pace_result == ESPLUS_FRAME_PACE_CANCELLED) {
