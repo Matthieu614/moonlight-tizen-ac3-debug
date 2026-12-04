@@ -4,8 +4,15 @@
   var backgroundLayer = document.getElementById('background-layer');
   if (!backgroundLayer) return;
 
-  // The application background has no CSS fallback: it is rendered only by WebGL 2.0.
-  if (global._ambientWebGL2Supported !== true) return;
+  function activateCssFallback() {
+    backgroundLayer.classList.add('background-css-fallback-active');
+  }
+
+  // No CSS gradient by default. Enable it only when WebGL 2.0 is unavailable.
+  if (global._ambientWebGL2Supported !== true) {
+    activateCssFallback();
+    return;
+  }
 
   var upperCanvas = document.createElement('canvas');
   upperCanvas.id = 'background-webgl-canvas';
@@ -52,6 +59,7 @@
     console.error('[background_webgl.js] Background WebGL context initialization failed after the startup capability probe.');
     releaseContext(upperGl);
     releaseContext(lowerGl);
+    activateCssFallback();
     return;
   }
 
@@ -116,6 +124,7 @@
     console.error('[background_webgl.js] Background WebGL painting failed after startup initialization.', error);
     releaseContext(upperGl);
     releaseContext(lowerGl);
+    activateCssFallback();
     return;
   }
 
@@ -147,6 +156,7 @@
     if (upperCanvas.parentNode) upperCanvas.parentNode.removeChild(upperCanvas);
     if (lowerCanvas.parentNode) lowerCanvas.parentNode.removeChild(lowerCanvas);
     global.ThemeBackgroundWebGL = null;
+    activateCssFallback();
   }
 
   upperCanvas.addEventListener('webglcontextlost', restoreFallback, false);
