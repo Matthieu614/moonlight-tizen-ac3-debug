@@ -233,6 +233,13 @@ void LiReportVideoRendererError(void) {}
 
 #include "../engine/mlclient/audio_opus.c"
 
+/* AudEsplus_FillCallbacks() normally uses Common C's initializer. Keep this
+ * unit test independent of the Common C object files. */
+void LiInitializeAudioCallbacks(PAUDIO_RENDERER_CALLBACKS callbacks)
+{
+    memset(callbacks, 0, sizeof(*callbacks));
+}
+
 static AUDIO_RENDERER_CALLBACKS g_audio_test_callbacks;
 static uint32_t g_metadata_observer_calls;
 
