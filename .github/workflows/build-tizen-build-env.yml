@@ -56,8 +56,8 @@ jobs:
           # Keep build-time downloads on the runner network namespace as well.
           network: host
           tags: |
-            ghcr.io/${{ github.repository_owner }}/moonlight-tizen-build-env:6.1-v5
-            ghcr.io/${{ github.repository_owner }}/moonlight-tizen-build-env:sha-${{ github.sha }}
+            ghcr.io/matthieu614/moonlight-tizen-build-env:6.1-v5
+            ghcr.io/matthieu614/moonlight-tizen-build-env:sha-${{ github.sha }}
           cache-from: type=gha,scope=tizen-build-env
           cache-to: type=gha,mode=max,scope=tizen-build-env
 
@@ -65,7 +65,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/moonlight-tizen-build-env:6.1-v5"
+          image="ghcr.io/matthieu614/moonlight-tizen-build-env:6.1-v5"
           # La verificación funcional se ejecuta como RUN dentro de la propia
           # construcción. Aquí solo comprobamos que la etiqueta publicada existe,
           # sin descargar y extraer una imagen que llena el disco del runner.
