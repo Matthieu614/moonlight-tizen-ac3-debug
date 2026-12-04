@@ -11984,7 +11984,7 @@ var persistedPreferences = {};
 var persistedPreferencesPendingWrites = {};
 var persistedPreferencesReady = false;
 var persistedPreferencesLoadPromise = null;
-var NON_PREFERENCE_DATA_KEYS = ['cert', 'hosts', 'previewApps', 'uniqueid'];
+var NON_PREFERENCE_DATA_KEYS = ['cert', 'hosts', 'previewApps', 'smartHubPreviewState', 'uniqueid'];
 window.persistedPreferences = persistedPreferences;
 window.persistedPreferencesReady = false;
 
@@ -13404,6 +13404,58 @@ var pendingSmartHubPreviewSignature = null;
 var pendingSmartHubPreviewRequestId = null;
 var lastSmartHubPreviewAttemptAt = 0;
 var SMART_HUB_PREVIEW_RETRY_DELAY = 60000;
+var SMART_HUB_PREVIEW_MIN_INTERVAL = 10 * 60 * 1000;
+var smartHubPreviewIntervalCheckPending = false;
+var lastSuccessfulSmartHubPreviewAt = 0;
+
+// Samsung requires at least ten minutes between setPreviewData() calls.
+// Read the persisted timestamp before launching the background service so
+// skipped updates never wake it.
+function updatePreviewData(force) {
+  if (smartHubPreviewIntervalCheckPending) {
+    console.log('%c[index.js, updatePreviewData]', 'color: gray;', 'Smart Hub Preview interval check is already pending; skipping duplicate request.');
+    return;
+  }
+
+  smartHubPreviewIntervalCheckPending = true;
+  getData('smartHubPreviewState', function(storedState) {
+    smartHubPreviewIntervalCheckPending = false;
+    var state = storedState && storedState.smartHubPreviewState;
+    var lastPublishedAt = state && state.lastSuccessfulPublicationAt;
+    if (lastPublishedAt != null && (!Number.isFinite(lastPublishedAt) || lastPublishedAt <= 0)) {
+      console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Stored Smart Hub Preview publication timestamp is invalid; refusing to launch the service.');
+      return;
+    }
+
+    lastSuccessfulSmartHubPreviewAt = lastPublishedAt || 0;
+    var now = Date.now();
+    var elapsed = lastSuccessfulSmartHubPreviewAt > 0 ? now - lastSuccessfulSmartHubPreviewAt : SMART_HUB_PREVIEW_MIN_INTERVAL;
+    if (elapsed < SMART_HUB_PREVIEW_MIN_INTERVAL) {
+      var remainingSeconds = Math.ceil((SMART_HUB_PREVIEW_MIN_INTERVAL - elapsed) / 1000);
+      console.log('%c[index.js, updatePreviewData]', 'color: gray;', 'Samsung Preview update deferred for ' + remainingSeconds + ' seconds to respect the ten-minute minimum interval.');
+      return;
+    }
+
+    publishPreviewDataAfterInterval(force);
+  }, function(error) {
+    smartHubPreviewIntervalCheckPending = false;
+    console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Could not read the persisted Smart Hub Preview timestamp; refusing to launch the service:', error);
+  });
+}
+
+// Persist only a reply-confirmed publication. The reply timestamp is later than
+// the setPreviewData() call, making the ten-minute guard conservative.
+function recordSmartHubPreviewSuccess(previewSignature, requestId) {
+  lastPublishedSmartHubPreviewSignature = previewSignature;
+  var publishedAt = Date.now();
+  lastSuccessfulSmartHubPreviewAt = publishedAt;
+  storeData('smartHubPreviewState', {
+    lastSuccessfulPublicationAt: publishedAt
+  }, null).catch(function(error) {
+    console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Preview publication succeeded, but its timestamp could not be persisted (requestId=' + requestId + '). A restart may therefore lose the ten-minute protection:', error);
+  });
+  console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Confirmed Smart Hub Preview publication timestamp recorded (requestId=' + requestId + ', timestamp=' + publishedAt + ').');
+}
 
 function getSmartHubPreviewSignature(sections) {
   var comparableSections = sections.map(function(section) {
@@ -13429,7 +13481,7 @@ function getSmartHubPreviewSignature(sections) {
   return JSON.stringify({ sections: comparableSections });
 }
 
-function updatePreviewData(force) {
+function publishPreviewDataAfterInterval(force) {
   var replyReceived = false;
   var replyTimedOut = false;
   var replyTimeout = null;
@@ -13557,7 +13609,7 @@ function updatePreviewData(force) {
           }
           if (replyTimedOut) {
             if (returnedRequestId === requestId && status === 'ok') {
-              lastPublishedSmartHubPreviewSignature = previewSignature;
+              recordSmartHubPreviewSuccess(previewSignature, requestId);
               console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Late Smart Hub reply confirms Preview publication (requestId=' + requestId + ').');
             } else {
               console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Late Smart Hub service reply (requestId=' + requestId + ', returnedRequestId=' + (returnedRequestId || 'missing') + '): ' + (status || 'empty response'));
@@ -13577,7 +13629,7 @@ function updatePreviewData(force) {
               pendingSmartHubPreviewRequestId = null;
             }
           if (status === 'ok' && returnedRequestId === requestId) {
-            lastPublishedSmartHubPreviewSignature = previewSignature;
+            recordSmartHubPreviewSuccess(previewSignature, requestId);
             console.log('%c[index.js, updatePreviewData]', 'color: green;', 'Smart Hub Preview published successfully (requestId=' + requestId + ').');
           } else {
             console.error('%c[index.js, updatePreviewData]', 'color: red;', 'Smart Hub Preview service returned (requestId=' + requestId + ', returnedRequestId=' + (returnedRequestId || 'missing') + '): ' + (status || 'empty response'));
