@@ -357,7 +357,6 @@ static void *video_transport_consumer(void *unused)
         int backpressure_timeout = 0;
         int transition_aborted = 0;
         int transport_aborted = 0;
-        int pacing_error = 0;
         int fatal = 0;
         uint64_t pacing_generation = 0;
         esplus_video_submit_diagnostic_t submit_diagnostic = {0};
@@ -483,7 +482,7 @@ static void *video_transport_consumer(void *unused)
 
         result.status = WMP_ESPLUS_SUBMIT_NOT_PREPARED;
         result.raw_status = INT_MIN;
-        for (; !transition_aborted && !pacing_error;) {
+        for (; !transition_aborted;) {
             /* Check under the transport mutex before every native attempt.
              * A transition may start immediately after this check; in that
              * case the current call is allowed to return, but a BACKPRESSURE
@@ -544,9 +543,7 @@ static void *video_transport_consumer(void *unused)
         else
             trace.submit_finished_mono_ms = esplus_mono_ms();
 
-        if (pacing_error)
-            trace.outcome = 3;
-        else if (transport_aborted)
+        if (transport_aborted)
             trace.outcome = 6;
         else if (result.status == WMP_ESPLUS_SUBMIT_NOT_PREPARED && !transition_aborted)
             trace.outcome = 5;
