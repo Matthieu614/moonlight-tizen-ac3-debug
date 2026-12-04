@@ -663,9 +663,9 @@ static void audio_sync_diagnostic_reset(void)
     pthread_mutex_lock(&s_audio_pending_lock);
     memset(&s_audio_sync_diag, 0, sizeof(s_audio_sync_diag));
     s_audio_sync_diag.policy_enabled =
-        policy && policy[0] == '1' && policy[1] == '\\0';
+        policy && policy[0] == '1' && policy[1] == '\0';
     s_audio_sync_diag.diagnostics_enabled =
-        diagnostics && diagnostics[0] == '1' && diagnostics[1] == '\\0';
+        diagnostics && diagnostics[0] == '1' && diagnostics[1] == '\0';
     pthread_mutex_unlock(&s_audio_pending_lock);
     MLT_DIAG("audio_sync configured enabled=%d diagnostics=%d margin_ms=100 model=virtual_input_1x",
         s_audio_sync_diag.policy_enabled, s_audio_sync_diag.diagnostics_enabled);
