@@ -280,6 +280,8 @@ static void audio_diag_report(int force)
         unsigned i;
         for (i = 0; i < 3; ++i) {
             audio_sample_metadata_diagnostics_t *m = &s_audio_sample_metadata_diag[i];
+            (void)origins;
+            (void)m;
             MLT_DIAG("audio_sample_metadata origin=%s count=%llu sequence=%llu rtp_timestamp=%llu receive_time_us=%llu recovery_time_us=%llu sample_length=%llu",
                 origins[i],
                 (unsigned long long)__atomic_load_n(&m->count, __ATOMIC_RELAXED),
