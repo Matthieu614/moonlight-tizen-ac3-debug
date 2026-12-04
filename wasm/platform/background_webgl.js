@@ -5,6 +5,11 @@
   if (!backgroundLayer) return;
 
   function activateCssFallback() {
+    // Enforce mutual exclusion: never leave WebGL surfaces behind the CSS fallback.
+    var upper = document.getElementById('background-webgl-canvas');
+    var lower = document.getElementById('background-webgl-gradient-canvas');
+    if (upper && upper.parentNode) upper.parentNode.removeChild(upper);
+    if (lower && lower.parentNode) lower.parentNode.removeChild(lower);
     backgroundLayer.classList.add('background-css-fallback-active');
   }
 
@@ -127,6 +132,10 @@
     activateCssFallback();
     return;
   }
+
+  // WebGL and CSS fallback are mutually exclusive. Remove the fallback state
+  // before inserting either GPU surface.
+  backgroundLayer.classList.remove('background-css-fallback-active');
 
   // Insert the GPU surfaces only after both contexts have been initialized
   // and painted successfully.
