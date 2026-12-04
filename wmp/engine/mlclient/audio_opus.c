@@ -1285,10 +1285,8 @@ static void ar_decodePlay(char *data, int len)
         (uint32_t)__atomic_load_n(&s_audio_codec_candidate, __ATOMIC_ACQUIRE));
 producer_done:
     audio_diag_report(0);
-    if (audio_metadata_callback_pending_get()) {
+    if (audio_metadata_callback_pending_get())
         __atomic_fetch_add(&s_audio_metadata_callbacks_pending, 1ull, __ATOMIC_RELEASE);
-        audio_metadata_callback_pending_set(0);
-    }
     pthread_mutex_lock(&s_audio_lifecycle_lock);
     --s_audio_active_producers;
     if (s_audio_active_producers == 0)
