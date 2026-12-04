@@ -561,6 +561,7 @@ static void esplus_prepare_watchdog_expire(unsigned player_generation,
                 esplus_prepare_watchdog_arm_locked(ESPLUS_WATCHDOG_STAGE_AUDIO_PREROLL,
                                                    ESPLUS_AUDIO_PREROLL_TIMEOUT_MS);
             pthread_mutex_unlock(&s_lock);
+            valid = 0;
         }
     }
     if (valid && VidEsplus_GetTransportGeneration() == transport_generation) {
