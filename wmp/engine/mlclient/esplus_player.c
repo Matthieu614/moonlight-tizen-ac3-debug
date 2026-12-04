@@ -202,6 +202,7 @@ static volatile uint64_t s_audio_before_prepare, s_audio_before_ready;
 static volatile uint32_t s_audio_preroll_codec;
 #ifdef WMP_ESPLUS_PACING_HARNESS
 static volatile int s_test_video_feed_enabled = -1;
+static volatile int s_test_video_ready = -1;
 #endif
 /* Give the host/capture/encoder path up to 5 s to deliver a complete IDR preroll. */
 #define ESPLUS_PREROLL_TIMEOUT_MS 10000u
@@ -452,6 +453,11 @@ int64_t esplus_correction_us(void)
 uint32_t esplus_sample_seq(void) { return s_tick_seq; }
 int esplus_video_ready(void)
 {
+#ifdef WMP_ESPLUS_PACING_HARNESS
+    int test_override = __atomic_load_n(&s_test_video_ready, __ATOMIC_ACQUIRE);
+    if (test_override >= 0)
+        return test_override;
+#endif
     uint64_t playing_ms = 0;
     int ready = 0;
 
@@ -677,6 +683,10 @@ int esplus_video_feed_enabled(void)
 void esplus_video_feed_test_set(int enabled)
 {
     __atomic_store_n(&s_test_video_feed_enabled, enabled, __ATOMIC_RELEASE);
+}
+void esplus_video_ready_test_set(int ready)
+{
+    __atomic_store_n(&s_test_video_ready, ready, __ATOMIC_RELEASE);
 }
 #endif
 static int esplus_start_prepare_if_ready(void);
