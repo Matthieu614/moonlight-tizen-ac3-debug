@@ -76,6 +76,8 @@ void ml_engine_set_connection_warnings_enabled(int enabled);
 void ml_engine_set_dolby_passthrough_enabled(int enabled);
 /* Configure the optional WMP video frame pacer for the next/current session. */
 void ml_engine_set_frame_pacing_enabled(int enabled);
+/* Enable/disable the live performance-statistics sampling path. */
+void ml_engine_set_performance_stats_enabled(int enabled);
 
 /* Live playback statistics (UI overlay, pkg/ui/PROTOCOL.md `mlstats`). The caller
  * sets struct_size = sizeof(ml_engine_stats); the engine fills the struct and
