@@ -10873,6 +10873,7 @@ function applyAudioBackendPolicy(reason) {
   setAudioBackendMenuAvailability(engine, dolbyEnabled);
   storeData('audioBackend', backend, null).then(function() {
     updateAudioBackendSettings();
+    updateDolbyAudioAdvancedSettings();
   }).catch(function(error) {
     console.error('%c[index.js, applyAudioBackendPolicy]', 'color: red;', 'Could not persist the effective audio backend:', error);
   });
