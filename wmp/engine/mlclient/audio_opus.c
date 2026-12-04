@@ -55,6 +55,14 @@ static pthread_key_t s_audio_metadata_callback_key;
 static pthread_once_t s_audio_metadata_callback_key_once = PTHREAD_ONCE_INIT;
 static int s_audio_metadata_callback_key_status = -1;
 static volatile uint64_t s_audio_metadata_callbacks_pending;
+typedef void (*audio_sample_metadata_observer_t)(
+    char *data, int len, const AUDIO_SAMPLE_METADATA *metadata);
+static audio_sample_metadata_observer_t s_audio_metadata_observer;
+
+void AudEsplus_SetAudioMetadataObserver(audio_sample_metadata_observer_t observer)
+{
+    __atomic_store_n(&s_audio_metadata_observer, observer, __ATOMIC_RELEASE);
+}
 
 static void audio_metadata_callback_key_create(void)
 {
@@ -1300,15 +1308,23 @@ producer_done:
 static void ar_decodePlayWithMetadata(char *data, int len,
                                       const AUDIO_SAMPLE_METADATA *metadata)
 {
-    (void)data;
-    if (audio_metadata_callback_pending_get()) {
+    int pending = audio_metadata_callback_pending_get();
+    audio_sample_metadata_observer_t observer;
+
+    if (pending) {
 #ifdef MLT_TRACE
         if (metadata)
             audio_sample_metadata_trace_enqueue(metadata, len);
-#else
-        (void)len;
-        (void)metadata;
 #endif
+    }
+
+    /* Keep the token outstanding until both ESPlus bookkeeping and the
+     * diagnostic observer have completed. */
+    observer = __atomic_load_n(&s_audio_metadata_observer, __ATOMIC_ACQUIRE);
+    if (observer)
+        observer(data, len, metadata);
+
+    if (pending) {
         audio_metadata_callback_pending_set(0);
         __atomic_fetch_sub(&s_audio_metadata_callbacks_pending, 1ull, __ATOMIC_RELEASE);
     }
