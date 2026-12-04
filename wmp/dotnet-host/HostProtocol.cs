@@ -1907,10 +1907,14 @@ namespace MoonlightWmpHost
                     "; bitrateKbps=" + request.Bitrate.ToString(CultureInfo.InvariantCulture) +
                     "; audio=" + (request.AudioEnabled != 0 ? "enabled" : "disabled") +
                     "; gameMode=" + (request.GameMode != 0 ? "on" : "off"));
+                bool audioSyncPolicyEnabled = request.AudioEnabled != 0 &&
+                    request.AudioSyncEnabled != 0;
                 bool audioSyncDiagnosticsEnabled = request.DebugMode != 0 &&
-                    request.AudioEnabled != 0 && request.AudioSyncEnabled != 0;
+                    audioSyncPolicyEnabled;
+                RecordDiagnostic("audio sync policy: " +
+                    (audioSyncPolicyEnabled ? "enabled" : "disabled"));
                 RecordDiagnostic("audio sync diagnostics: " +
-                    (audioSyncDiagnosticsEnabled ? "enabled (observe-only)" : "disabled"));
+                    (audioSyncDiagnosticsEnabled ? "enabled" : "disabled"));
                 RecordDiagnostic("frame pacing: " +
                     (request.FramePacing != 0 ? "enabled" : "disabled"));
                 startupDeadline = DateTime.UtcNow.AddSeconds(StartupTimeoutSeconds);
