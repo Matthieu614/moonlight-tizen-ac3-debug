@@ -332,6 +332,7 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
                                   uint32_t codec)
 {
     unsigned attempts = 0;
+    int current_available = 0;
     wmp_esplus_submit_result_t result;
     wmp_esplus_packet_t candidate;
 
@@ -374,9 +375,10 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
         audio_diag_record_submit_locked(result, 0);
         if (result.status == WMP_ESPLUS_SUBMIT_SUCCESS) {
             audio_pending_mark_submitted(&candidate, codec);
+            current_available = 1;
         } else if (result.status == WMP_ESPLUS_SUBMIT_BACKPRESSURE ||
                    result.status == WMP_ESPLUS_SUBMIT_NOT_PREPARED) {
-            (void)audio_pending_enqueue_locked(&candidate, codec);
+            current_available = audio_pending_enqueue_locked(&candidate, codec) == 0;
         } else {
             ++s_audio_fifo_diag.queue_dropped;
             ALOG("audio submit failed status=%d raw=%d\n",
@@ -386,10 +388,12 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
         candidate = *packet;
         if (candidate.pts_ns < s_audio_pending_rebase_pts_ns)
             candidate.pts_ns = s_audio_pending_rebase_pts_ns;
-        (void)audio_pending_enqueue_locked(&candidate, codec);
+        current_available = audio_pending_enqueue_locked(&candidate, codec) == 0;
     }
 
     pthread_mutex_unlock(&s_audio_pending_lock);
+    if (current_available)
+        esplus_audio_preroll_record(packet->size, codec);
 }
 
 static uint64_t opus_monotonic_ns(void)
@@ -812,8 +816,6 @@ static void ar_decodePlay(char *data, int len)
 
     audio_diag_record_input((uint32_t)len);
     if (s_opus_fallback_failed) goto producer_done;
-
-    esplus_audio_preroll_record((uint32_t)len, __atomic_load_n(&s_audio_codec_candidate, __ATOMIC_ACQUIRE));
 
     if (__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
         __atomic_fetch_add(&esplus_stats.audio_bytes_received, (uint64_t)len, __ATOMIC_RELAXED);
