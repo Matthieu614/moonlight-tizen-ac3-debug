@@ -845,6 +845,23 @@ fail:
 
 #undef LOAD_PACING_SYMBOL
 
+static void frame_pacing_symbols_reset(void)
+{
+    /* Called only after the video transport has stopped using the player. */
+    p_frame_pacing_pthread_once = NULL;
+    p_frame_pacing_mutex_lock = NULL;
+    p_frame_pacing_mutex_unlock = NULL;
+    p_frame_pacing_condattr_init = NULL;
+    p_frame_pacing_condattr_setclock = NULL;
+    p_frame_pacing_condattr_destroy = NULL;
+    p_frame_pacing_cond_init = NULL;
+    p_frame_pacing_cond_broadcast = NULL;
+    p_frame_pacing_cond_timedwait = NULL;
+    p_frame_pacing_clock_gettime = NULL;
+    __atomic_store_n(&s_frame_pacing_loader_state, 0, __ATOMIC_RELEASE);
+}
+
+
 static void frame_pacing_sync_init(void)
 {
 #ifdef WMP_ESPLUS_PACING_HARNESS
@@ -2991,6 +3008,8 @@ static void esplus_close_internal(void)
     s_fps_t0 = 0;
     nudge_reset(); s_tick_prev_ms = 0;
     __atomic_store_n(&s_auto_nudge, 0, __ATOMIC_RELAXED);
+    /* The pacer resolves through this handle; invalidate those pointers before dlclose. */
+    frame_pacing_symbols_reset();
     /* Serialize dlclose with a possible next esplus_create_open(). */
     wmp_esplus_close(&s_api);
     if (!s_prepare_terminal)
