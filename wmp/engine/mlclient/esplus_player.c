@@ -257,6 +257,13 @@ static pthread_mutex_t s_frame_pacing_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t s_frame_pacing_cond;
 static pthread_once_t s_frame_pacing_once = PTHREAD_ONCE_INIT;
 static int s_frame_pacing_sync_status = -1;
+#ifdef WMP_ESPLUS_PACING_HARNESS
+static int s_frame_pacing_test_force_init_failure;
+void esplus_frame_pacing_test_force_init_failure(int enabled)
+{
+    s_frame_pacing_test_force_init_failure = enabled != 0;
+}
+#endif
 static uint64_t s_frame_pacing_generation;
 static uint64_t s_frame_pacing_pts_origin_ns;
 static uint64_t s_frame_pacing_clock_origin_ns;
@@ -751,6 +758,12 @@ int esplus_frame_pacing_enabled(void)
 
 static void frame_pacing_sync_init(void)
 {
+#ifdef WMP_ESPLUS_PACING_HARNESS
+    if (s_frame_pacing_test_force_init_failure) {
+        MLT("frame pacing: forced synchronization initialization failure (test)");
+        return;
+    }
+#endif
     pthread_condattr_t attr;
     int rc;
     int attr_initialized = 0;
