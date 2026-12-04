@@ -1418,6 +1418,8 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
         char* transportHeader;
         bool videoPortParsed;
         size_t pingPayloadLen;
+        size_t pingPayloadIndex;
+        char pingPayloadHex[sizeof(VideoPingPayload.payload) * 2 + 1];
         char remoteIp[URLSAFESTRING_LEN];
 
         if (!setupStream(&response,
@@ -1457,14 +1459,19 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
 
         transportHeader = getOptionContent(response.options, "Transport");
         pingPayloadLen = pingPayload != NULL ? strlen(pingPayload) : 0;
+        for (pingPayloadIndex = 0; pingPayloadIndex < sizeof(VideoPingPayload.payload); pingPayloadIndex++) {
+            snprintf(&pingPayloadHex[pingPayloadIndex * 2], 3, "%02x",
+                     (unsigned char)VideoPingPayload.payload[pingPayloadIndex]);
+        }
+        pingPayloadHex[sizeof(VideoPingPayload.payload) * 2] = '\0';
         addrToUrlSafeString(&RemoteAddr, remoteIp, sizeof(remoteIp));
-        WMP_NET_DIAG("RTSP video SETUP accepted status=%d remote=%s rtsp_port=%u transport=%s server_port_parsed=%d video_port=%u ping_payload_present=%d ping_payload_len=%u ping_payload_first=0x%02x",
+        WMP_NET_DIAG("RTSP video SETUP accepted status=%d remote=%s rtsp_port=%u transport=%s server_port_parsed=%d video_port=%u ping_payload_present=%d ping_payload_len=%u ping_payload_hex=%s",
                      response.message.response.statusCode,
                      remoteIp, (unsigned int)RtspPortNumber,
                      transportHeader != NULL ? transportHeader : "(missing)",
                      videoPortParsed, (unsigned int)VideoPortNumber,
                      pingPayload != NULL, (unsigned int)pingPayloadLen,
-                     pingPayloadLen > 0 ? (unsigned int)(unsigned char)pingPayload[0] : 0);
+                     pingPayloadHex);
 
         // With no audio SETUP, the video SETUP provides the RTSP session token.
         if (!AudioTransportEnabled) {
@@ -1554,6 +1561,9 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
             ret = response.message.response.statusCode;
             goto Exit;
         }
+
+        WMP_NET_DIAG("RTSP ANNOUNCE accepted status=%d",
+                     response.message.response.statusCode);
 
         // The codec is active only when the server explicitly confirms the exact selection.
         // A missing or mismatched header leaves the existing Opus path unchanged.
