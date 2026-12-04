@@ -909,7 +909,6 @@ static bool test_audio_sync_rejection_preserves_pending_fifo(void)
     unsigned saved_count;
     size_t saved_bytes;
     uint64_t saved_rebase_pts;
-    uint64_t now_ns = opus_monotonic_ns();
 
     memset(&pending, 0, sizeof(pending));
     pending.payload = queued_payload;
@@ -926,8 +925,6 @@ static bool test_audio_sync_rejection_preserves_pending_fifo(void)
     current.duration_ns = 20000000ull;
     current.pts_ns = 1000000000ull;
 
-    audio_sync_test_configure(1, 0, now_ns);
-    s_audio_sync_diag.estimated_end_ns = 120000000ull;
     audio_diag_reset_session();
 
     pthread_mutex_lock(&s_lock);
@@ -953,6 +950,11 @@ static bool test_audio_sync_rejection_preserves_pending_fifo(void)
     s_audio_pending_bytes = sizeof(queued_payload);
     s_audio_pending_rebase_pts_ns = 0;
     pthread_mutex_unlock(&s_audio_pending_lock);
+
+    /* Start the virtual queue at the current clock so the 120 ms ahead value
+     * remains above the threshold when the real route evaluates the packet. */
+    audio_sync_test_configure(1, 0, opus_monotonic_ns());
+    s_audio_sync_diag.estimated_end_ns = 120000000ull;
 
     /* The adapter stub returns NOT_PREPARED. The old FIFO entry must still be
      * retried, but the new packet must be rejected before submit/enqueue. */
