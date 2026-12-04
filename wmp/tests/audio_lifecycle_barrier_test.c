@@ -854,11 +854,21 @@ static bool test_audio_sync_burst_limit(void)
     if (!audio_sync_test_packet(60000000ull, 1000000000ull)) return false;
     if (!audio_sync_test_packet(60000000ull, 1000000000ull)) return false;
     if (audio_sync_test_packet(20000000ull, 1000000000ull)) return false;
-    bool ok = s_audio_sync_diag.policy_accepted == 2 &&
-              s_audio_sync_diag.policy_dropped == 1 &&
-              s_audio_sync_diag.hypothetical_accepted == 2 &&
-              s_audio_sync_diag.hypothetical_drops == 1;
-    return ok;
+    bool both_enabled_ok = s_audio_sync_diag.policy_accepted == 2 &&
+                           s_audio_sync_diag.policy_dropped == 1 &&
+                           s_audio_sync_diag.hypothetical_accepted == 2 &&
+                           s_audio_sync_diag.hypothetical_drops == 1;
+
+    /* Observer-only mode records hypothetical drops but admits every packet. */
+    audio_sync_test_configure(0, 1, 1500000000ull);
+    bool observer_only_ok =
+        audio_sync_test_packet(60000000ull, 1500000000ull) &&
+        audio_sync_test_packet(60000000ull, 1500000000ull) &&
+        audio_sync_test_packet(20000000ull, 1500000000ull) &&
+        s_audio_sync_diag.policy_accepted == 0 &&
+        s_audio_sync_diag.policy_dropped == 0 &&
+        s_audio_sync_diag.hypothetical_drops == 1;
+    return both_enabled_ok && observer_only_ok;
 }
 
 static bool test_audio_sync_pause_recovers_admission(void)
