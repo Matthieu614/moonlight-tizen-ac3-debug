@@ -46,6 +46,7 @@ build_and_run() {
   "$TMP/wmp-video-transport-test" watchdog-close-submit
   "$TMP/wmp-video-transport-test" watchdog-prepare-inflight
   "$TMP/wmp-video-transport-test" pacing-init-fallback
+  "$TMP/wmp-video-transport-test" pacing-runtime-fallback
   "$TMP/wmp-video-transport-test" pacing-cancel
   "$TMP/wmp-video-transport-test" seek-baseline
   "$TMP/wmp-video-transport-test" rebuild-stop-baseline
