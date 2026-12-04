@@ -1311,6 +1311,7 @@ function attachListeners() {
   $('.audioBackendMenu li').on('click', saveAudioBackend);
   $('.audioConfigMenu li').on('click', saveAudioConfiguration);
   $('#ac3AudioModeSwitch').on('click', saveAc3AudioMode);
+  $('#forceSoftwareOpusSwitch').on('click', saveForceSoftwareOpus);
   $('.dolbyChannelLayoutMenu li').on('click', saveDolbyChannelLayout);
   $('.dolbyDecodingModeMenu li').on('click', saveDolbyDecodingMode);
   $('#audioSyncSwitch').on('click', saveAudioSync);
@@ -1423,7 +1424,7 @@ function loadConfigSummarySettings(callback) {
   // Preload every persisted setting displayed in the summary strip before the
   // normal UI is restored. getData invokes its callback on both success and
   // read failure, so the barrier cannot be held by a missing setting.
-  var pending = 10;
+  var pending = 11;
   var finished = false;
   function completeOne() {
     pending--;
@@ -1502,6 +1503,7 @@ function loadConfigSummarySettings(callback) {
   applySwitch('optimizeBitrate', '#optimizeBitrateBtn', true);
   applySwitch('hdrMode', '#hdrModeBtn', false);
   applySwitch('ac3AudioMode', '#ac3AudioModeBtn', false);
+  applySwitch('forceSoftwareOpus', '#forceSoftwareOpusBtn', false);
   applySwitch('gameMode', '#gameModeBtn',
     parseFloat(platformVer) < 9.0 && parseFloat(platformVer) !== 5.5);
 }
@@ -8332,7 +8334,8 @@ function startGame(host, appID) {
             h264Level,
             selectHoldStreamMenu,
             mouseEmulationStick,
-            streamSettings.streamingEngine
+            streamSettings.streamingEngine,
+            persistedPreferences.forceSoftwareOpus === true || persistedPreferences.forceSoftwareOpus === 'true' || persistedPreferences.forceSoftwareOpus === 1
           ]);
         }, async function(failedResumeApp) {
           await abortPreparedNativeService();
@@ -10741,14 +10744,15 @@ function updateDolbyAudioAdvancedSettings() {
   const engineValue = preferences && preferences.streamingEngine;
   const engine = engineValue === 'WMP' ? 'ESPLUSPLAYER' : (engineValue || 'EMSS');
   const dolbyValue = preferences && preferences.ac3AudioMode;
-  const dolbyEnabled = audioEnabled && (
-    dolbyValue === true || dolbyValue === 'true' || dolbyValue === 1
-  );
+  const dolbyPreferenceEnabled = dolbyValue === true || dolbyValue === 'true' || dolbyValue === 1;
+  const dolbyEnabled = audioEnabled && dolbyPreferenceEnabled;
   // These controls configure the EMSS Dolby track. ESPlusPlayer does not
   // currently consume either setting, so never expose them for that engine.
   const emssDolbyEnabled = engine === 'EMSS' && dolbyEnabled;
   const is51Selected = preferences && preferences.audioConfig === '51Surround';
   const layoutVisible = emssDolbyEnabled && is51Selected;
+  const forceSoftwareOpusVisible = engine === 'EMSS' && !dolbyPreferenceEnabled;
+  $('#forceSoftwareOpusOption').toggle(forceSoftwareOpusVisible);
 
   // Speaker placement has no effect in Stereo, so hide the entire option instead
   // of leaving a disabled control visible.
@@ -10930,6 +10934,14 @@ function saveAc3AudioMode() {
     }).catch(function(error) {
       console.error('%c[index.js, saveAc3AudioMode]', 'color: red;', 'Could not apply the saved Dolby audio preference:', error);
     });
+  }, 100);
+}
+
+function saveForceSoftwareOpus() {
+  setTimeout(function() {
+    var enabled = $('#forceSoftwareOpusSwitch').prop('checked');
+    console.log('%c[index.js, saveForceSoftwareOpus]', 'color: green;', 'Saving force software Opus state: ' + enabled);
+    storeData('forceSoftwareOpus', enabled, null);
   }, 100);
 }
 
@@ -12157,7 +12169,7 @@ function readStreamingSettingsSnapshot() {
       framePacing: true, optimizeGames: true, rumbleFeedback: true,
       mouseEmulation: false, mouseEmulationStick: 'right', selectHoldStreamMenu: true, flipABfaceButtons: false,
       flipXYfaceButtons: false, audioBackend: 'EMSS', audioConfig: 'Stereo',
-      ac3AudioMode: false, audioSync: false, audioJitter: 100,
+      ac3AudioMode: false, forceSoftwareOpus: false, audioSync: false, audioJitter: 100,
       playHostAudio: false, decryptHostAudio: false, videoCodec: 'H264',
       h264Level: 'Auto', hdrMode: false, fullRange: false, gameMode: gameModeDefault,
       disableWarnings: false, performanceStats: false,
