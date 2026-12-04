@@ -134,6 +134,21 @@ body {
     pointer-events: none;
 }
 
+/* CSS background is strictly a fallback when WebGL 2.0 cannot be used. */
+#background-layer.background-css-fallback-active {
+    background: linear-gradient(
+        to bottom,
+        var(--theme-background) 0%,
+        var(--theme-background) 40%,
+        var(--theme-background-dark) 100%
+    );
+}
+
+/* The Black and orange theme has no CSS-gradient fallback. */
+body[data-color-theme="black-orange"] #background-layer.background-css-fallback-active {
+    background: none;
+}
+
 /* WebGL hosts are separate from all fallback wrapper classes. */
 #main-content.settings-view-active > .ambient-webgl-host {
     display: none !important;
