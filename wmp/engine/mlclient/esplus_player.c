@@ -761,6 +761,83 @@ int esplus_frame_pacing_enabled(void)
     return __atomic_load_n(&s_frame_pacing_enabled, __ATOMIC_ACQUIRE);
 }
 
+/*
+ * Resolve the frame-pacing primitives at runtime. Some Tizen runtimes expose
+ * pthread symbols through libpthread, while clock_gettime is provided by libc.
+ * Missing symbols disable pacing; they must never prevent video transport.
+ */
+static void *s_frame_pacing_pthread_lib;
+static void *s_frame_pacing_libc;
+static int (*p_frame_pacing_pthread_once)(pthread_once_t *, void (*)(void));
+static int (*p_frame_pacing_mutex_lock)(pthread_mutex_t *);
+static int (*p_frame_pacing_mutex_unlock)(pthread_mutex_t *);
+static int (*p_frame_pacing_condattr_init)(pthread_condattr_t *);
+static int (*p_frame_pacing_condattr_setclock)(pthread_condattr_t *, clockid_t);
+static int (*p_frame_pacing_condattr_destroy)(pthread_condattr_t *);
+static int (*p_frame_pacing_cond_init)(pthread_cond_t *, const pthread_condattr_t *);
+static int (*p_frame_pacing_cond_broadcast)(pthread_cond_t *);
+static int (*p_frame_pacing_cond_timedwait)(pthread_cond_t *, pthread_mutex_t *, const struct timespec *);
+static int (*p_frame_pacing_clock_gettime)(clockid_t, struct timespec *);
+
+#define LOAD_PACING_SYMBOL(handle, target, symbol) do { \
+    *(void **)(&(target)) = dlsym((handle), (symbol)); \
+    if (!(target)) goto fail; \
+} while (0)
+
+static int frame_pacing_posix_load(void)
+{
+    const char *error;
+
+    if (s_frame_pacing_pthread_lib && s_frame_pacing_libc)
+        return 1;
+
+    s_frame_pacing_pthread_lib = dlopen("libpthread.so.0", RTLD_NOW | RTLD_LOCAL);
+    if (!s_frame_pacing_pthread_lib)
+        s_frame_pacing_pthread_lib = dlopen("libc.so.6", RTLD_NOW | RTLD_LOCAL);
+    if (!s_frame_pacing_pthread_lib)
+        goto fail;
+
+    s_frame_pacing_libc = dlopen("libc.so.6", RTLD_NOW | RTLD_LOCAL);
+    if (!s_frame_pacing_libc)
+        s_frame_pacing_libc = dlopen("libc.so", RTLD_NOW | RTLD_LOCAL);
+    if (!s_frame_pacing_libc)
+        goto fail;
+
+    LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_pthread_once, "pthread_once");
+    LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_mutex_lock, "pthread_mutex_lock");
+    LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_mutex_unlock, "pthread_mutex_unlock");
+    LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_condattr_init, "pthread_condattr_init");
+    LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_condattr_setclock, "pthread_condattr_setclock");
+    LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_condattr_destroy, "pthread_condattr_destroy");
+    LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_cond_init, "pthread_cond_init");
+    LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_cond_broadcast, "pthread_cond_broadcast");
+    LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_cond_timedwait, "pthread_cond_timedwait");
+    LOAD_PACING_SYMBOL(s_frame_pacing_libc, p_frame_pacing_clock_gettime, "clock_gettime");
+    MLT("frame pacing: POSIX symbols loaded dynamically");
+    return 1;
+
+fail:
+    error = dlerror();
+    MLT("frame pacing: runtime POSIX symbol loading failed: %s",
+        error ? error : "required library or symbol unavailable");
+    if (s_frame_pacing_libc) dlclose(s_frame_pacing_libc);
+    if (s_frame_pacing_pthread_lib) dlclose(s_frame_pacing_pthread_lib);
+    s_frame_pacing_libc = s_frame_pacing_pthread_lib = NULL;
+    p_frame_pacing_pthread_once = NULL;
+    p_frame_pacing_mutex_lock = NULL;
+    p_frame_pacing_mutex_unlock = NULL;
+    p_frame_pacing_condattr_init = NULL;
+    p_frame_pacing_condattr_setclock = NULL;
+    p_frame_pacing_condattr_destroy = NULL;
+    p_frame_pacing_cond_init = NULL;
+    p_frame_pacing_cond_broadcast = NULL;
+    p_frame_pacing_cond_timedwait = NULL;
+    p_frame_pacing_clock_gettime = NULL;
+    return 0;
+}
+
+#undef LOAD_PACING_SYMBOL
+
 static void frame_pacing_sync_init(void)
 {
 #ifdef WMP_ESPLUS_PACING_HARNESS
@@ -774,20 +851,20 @@ static void frame_pacing_sync_init(void)
     int attr_initialized = 0;
     int cond_initialized = 0;
 
-    rc = pthread_condattr_init(&attr);
+    rc = p_frame_pacing_condattr_init(&attr);
     if (rc != 0) {
         MLT("frame pacing: pthread_condattr_init failed: %d", rc);
         return;
     }
     attr_initialized = 1;
 
-    rc = pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+    rc = p_frame_pacing_condattr_setclock(&attr, CLOCK_MONOTONIC);
     if (rc != 0) {
-        MLT("frame pacing: pthread_condattr_setclock(CLOCK_MONOTONIC) failed: %d", rc);
+        MLT("frame pacing: p_frame_pacing_condattr_setclock(CLOCK_MONOTONIC) failed: %d", rc);
         goto done;
     }
 
-    rc = pthread_cond_init(&s_frame_pacing_cond, &attr);
+    rc = p_frame_pacing_cond_init(&s_frame_pacing_cond, &attr);
     if (rc != 0) {
         MLT("frame pacing: pthread_cond_init failed: %d", rc);
         goto done;
@@ -796,7 +873,7 @@ static void frame_pacing_sync_init(void)
 
 done:
     if (attr_initialized) {
-        int destroy_rc = pthread_condattr_destroy(&attr);
+        int destroy_rc = p_frame_pacing_condattr_destroy(&attr);
         if (destroy_rc != 0) {
             MLT("frame pacing: pthread_condattr_destroy failed: %d", destroy_rc);
             if (cond_initialized) {
@@ -818,20 +895,24 @@ int esplus_frame_pacing_get_generation(uint64_t *generation)
     if (!generation)
         return EINVAL;
 
-    rc = pthread_once(&s_frame_pacing_once, frame_pacing_sync_init);
+    if (!frame_pacing_posix_load()) return ENOSYS;
+
+    if (!frame_pacing_posix_load()) return;
+
+    rc = p_frame_pacing_pthread_once(&s_frame_pacing_once, frame_pacing_sync_init);
     if (rc != 0 || s_frame_pacing_sync_status != 0) {
         MLT("frame pacing: generation snapshot unavailable once_rc=%d init_status=%d",
             rc, s_frame_pacing_sync_status);
         return rc != 0 ? rc : EINVAL;
     }
 
-    rc = pthread_mutex_lock(&s_frame_pacing_mutex);
+    rc = p_frame_pacing_mutex_lock(&s_frame_pacing_mutex);
     if (rc != 0) {
         MLT("frame pacing: generation snapshot mutex lock failed: %d", rc);
         return rc;
     }
     *generation = s_frame_pacing_generation;
-    rc = pthread_mutex_unlock(&s_frame_pacing_mutex);
+    rc = p_frame_pacing_mutex_unlock(&s_frame_pacing_mutex);
     if (rc != 0)
         MLT("frame pacing: generation snapshot mutex unlock failed: %d", rc);
     return rc;
@@ -841,14 +922,16 @@ void esplus_frame_pacing_cancel_waiters(void)
 {
     int rc;
 
-    rc = pthread_once(&s_frame_pacing_once, frame_pacing_sync_init);
+    if (!frame_pacing_posix_load()) return;
+
+    rc = p_frame_pacing_pthread_once(&s_frame_pacing_once, frame_pacing_sync_init);
     if (rc != 0 || s_frame_pacing_sync_status != 0) {
         MLT("frame pacing: cannot cancel waiters; synchronization initialization failed once_rc=%d init_status=%d",
             rc, s_frame_pacing_sync_status);
         return;
     }
 
-    rc = pthread_mutex_lock(&s_frame_pacing_mutex);
+    rc = p_frame_pacing_mutex_lock(&s_frame_pacing_mutex);
     if (rc != 0) {
         MLT("frame pacing: cancel-waiters mutex lock failed: %d", rc);
         return;
@@ -857,12 +940,12 @@ void esplus_frame_pacing_cancel_waiters(void)
     /* Wake current waits without changing the stream's pacing baseline. */
     ++s_frame_pacing_generation;
 
-    rc = pthread_cond_broadcast(&s_frame_pacing_cond);
+    rc = p_frame_pacing_cond_broadcast(&s_frame_pacing_cond);
     if (rc != 0)
         MLT("frame pacing: cancel-waiters condition broadcast failed: %d", rc);
 
     {
-        int unlock_rc = pthread_mutex_unlock(&s_frame_pacing_mutex);
+        int unlock_rc = p_frame_pacing_mutex_unlock(&s_frame_pacing_mutex);
         if (unlock_rc != 0)
             MLT("frame pacing: cancel-waiters mutex unlock failed: %d", unlock_rc);
     }
@@ -872,14 +955,16 @@ void esplus_frame_pacing_invalidate(void)
 {
     int rc;
 
-    rc = pthread_once(&s_frame_pacing_once, frame_pacing_sync_init);
+    if (!frame_pacing_posix_load()) return;
+
+    rc = p_frame_pacing_pthread_once(&s_frame_pacing_once, frame_pacing_sync_init);
     if (rc != 0 || s_frame_pacing_sync_status != 0) {
         MLT("frame pacing: cannot invalidate; synchronization initialization failed once_rc=%d init_status=%d",
             rc, s_frame_pacing_sync_status);
         return;
     }
 
-    rc = pthread_mutex_lock(&s_frame_pacing_mutex);
+    rc = p_frame_pacing_mutex_lock(&s_frame_pacing_mutex);
     if (rc != 0) {
         MLT("frame pacing: invalidate mutex lock failed: %d", rc);
         return;
@@ -898,12 +983,12 @@ void esplus_frame_pacing_invalidate(void)
     s_frame_pacing_test_max_wait_ns = 0;
 #endif
 
-    rc = pthread_cond_broadcast(&s_frame_pacing_cond);
+    rc = p_frame_pacing_cond_broadcast(&s_frame_pacing_cond);
     if (rc != 0)
         MLT("frame pacing: invalidate condition broadcast failed: %d", rc);
 
     {
-        int unlock_rc = pthread_mutex_unlock(&s_frame_pacing_mutex);
+        int unlock_rc = p_frame_pacing_mutex_unlock(&s_frame_pacing_mutex);
         if (unlock_rc != 0)
             MLT("frame pacing: invalidate mutex unlock failed: %d", unlock_rc);
     }
