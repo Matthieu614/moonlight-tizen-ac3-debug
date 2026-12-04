@@ -369,8 +369,9 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
     audio_sync_diagnostic_snapshot_t sync_snapshot;
     int sync_report = 0;
     pthread_mutex_lock(&s_audio_pending_lock);
-    sync_report = audio_sync_diagnostic_update_locked(packet->duration_ns,
-        opus_monotonic_ns(), &sync_snapshot);
+    if (s_audio_sync_diag.enabled)
+        sync_report = audio_sync_diagnostic_update_locked(packet->duration_ns,
+            opus_monotonic_ns(), &sync_snapshot);
 
     while (s_audio_pending_head && attempts < AUDIO_PENDING_RETRY_BUDGET) {
         audio_pending_packet_t *head = s_audio_pending_head;
