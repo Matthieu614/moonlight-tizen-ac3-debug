@@ -330,7 +330,7 @@ static void audio_sample_metadata_trace_start(void)
         __atomic_store_n(&s_audio_sample_metadata_trace_active, 1, __ATOMIC_RELEASE);
     } else {
         __atomic_store_n(&s_audio_sample_metadata_trace_active, 0, __ATOMIC_RELEASE);
-        ALOG("audio metadata trace worker unavailable: pthread_create=%d\\n", result);
+        ALOG("audio metadata trace worker unavailable: pthread_create=%d\n", result);
     }
 }
 
@@ -994,8 +994,10 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
     if (s_opus_eac3_transcoding)
         __atomic_store_n(&esplus_stats.audio_input_channels, (uint32_t)s_channel_count, __ATOMIC_RELAXED);
 
+#ifdef MLT_TRACE
     /* Start the optional trace worker before audio callbacks can be delivered. */
     audio_sample_metadata_trace_start();
+#endif
 
     /* This is the lifecycle barrier: prepare_async cannot run before this. */
     MLT_DIAG("audio renderer audio_registration_complete ENTER success=1");
