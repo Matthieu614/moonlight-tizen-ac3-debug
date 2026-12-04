@@ -32,6 +32,54 @@ extern uint32_t AudEsplus_TakeOpusSoftwareDecodeAverageUs(void);
 
 static int g_dolby_passthrough_enabled;
 static int g_audio_enabled = 1;
+
+/* Per-origin counters keep rare FEC/PLC observations visible without logging
+ * every audio sample. This callback is diagnostic-only: it never touches audio. */
+static uint32_t g_audio_sample_metadata_counts[4];
+
+static void log_audio_sample_metadata(char *sampleData, int sampleLength,
+                                      const AUDIO_SAMPLE_METADATA *metadata)
+{
+  const char *origin_name;
+  uint32_t origin_index;
+  uint32_t count;
+
+  (void)sampleData;
+  (void)sampleLength;
+
+  if (!metadata) {
+    MLT("Audio sample metadata missing");
+    return;
+  }
+
+  switch (metadata->origin) {
+    case AUDIO_SAMPLE_ORIGIN_RECEIVED:
+      origin_index = 0;
+      origin_name = "received";
+      break;
+    case AUDIO_SAMPLE_ORIGIN_FEC_RECOVERED:
+      origin_index = 1;
+      origin_name = "fec_recovered";
+      break;
+    case AUDIO_SAMPLE_ORIGIN_PLC:
+      origin_index = 2;
+      origin_name = "plc";
+      break;
+    default:
+      origin_index = 3;
+      origin_name = "unknown";
+      break;
+  }
+
+  count = __atomic_add_fetch(&g_audio_sample_metadata_counts[origin_index], 1,
+                             __ATOMIC_RELAXED);
+  if (count <= 8 || (count & 31u) == 0) {
+    MLT("Audio sample metadata origin=%s count=%u seq=%u rtp_ts=%u receive_us=%llu recovery_us=%llu",
+        origin_name, count, metadata->sequenceNumber, metadata->rtpTimestamp,
+        (unsigned long long)metadata->receiveTimeUs,
+        (unsigned long long)metadata->recoveryTimeUs);
+  }
+}
 static volatile int g_running;   /* 1 while a session is up */
 static volatile int g_video_ready_latched; /* 1 once ESPlus readiness is confirmed */
 static volatile int g_started;   /* 1 once LiStartConnection succeeded (needs LiStop) */
@@ -234,6 +282,10 @@ static int start_connection(int game_mode) {
   PAUDIO_RENDERER_CALLBACKS arCallbacks = NULL;
   if (g_audio_enabled) {
     AudEsplus_FillCallbacks(&ar);
+    /* Install the metadata observer here, not in AudEsplus_FillCallbacks().
+     * It only logs metadata; the legacy callback remains the audio consumer. */
+    ar.decodeAndPlaySampleWithMetadata = log_audio_sample_metadata;
+    MLT("Audio sample metadata observer active; AudioPacketDuration is milliseconds while RTP timestamps use 48 kHz ticks (existing FEC/PLC timestamp formula intentionally unchanged)");
     arCallbacks = &ar;
   }
   CONNECTION_LISTENER_CALLBACKS cl;
