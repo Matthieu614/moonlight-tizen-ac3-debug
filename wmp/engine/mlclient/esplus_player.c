@@ -789,14 +789,9 @@ static int frame_pacing_posix_load(void)
     const char *error;
     int expected = 0;
     int state = __atomic_load_n(&s_frame_pacing_loader_state, __ATOMIC_ACQUIRE);
-    void *player_library = s_api.library;
 
     if (state == 2) return 1;
     if (state == -1) return 0;
-    if (!player_library) {
-        MLT("frame pacing: ESPlus player library handle is unavailable");
-        return 0;
-    }
     if (!__atomic_compare_exchange_n(&s_frame_pacing_loader_state, &expected, 1,
                                      0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
         do {
@@ -805,20 +800,38 @@ static int frame_pacing_posix_load(void)
         return state == 2;
     }
 
-    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_pthread_once, "pthread_once");
-    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_mutex_lock, "pthread_mutex_lock");
-    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_mutex_unlock, "pthread_mutex_unlock");
-    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_condattr_init, "pthread_condattr_init");
-    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_condattr_setclock, "pthread_condattr_setclock");
-    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_condattr_destroy, "pthread_condattr_destroy");
-    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_cond_init, "pthread_cond_init");
-    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_cond_broadcast, "pthread_cond_broadcast");
-    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_cond_timedwait, "pthread_cond_timedwait");
 #ifdef WMP_ESPLUS_PACING_HARNESS
+    /* Host tests exercise the real pacer without constructing an ESPlus player. */
+    p_frame_pacing_pthread_once = pthread_once;
+    p_frame_pacing_mutex_lock = pthread_mutex_lock;
+    p_frame_pacing_mutex_unlock = pthread_mutex_unlock;
+    p_frame_pacing_condattr_init = pthread_condattr_init;
+    p_frame_pacing_condattr_setclock = pthread_condattr_setclock;
+    p_frame_pacing_condattr_destroy = pthread_condattr_destroy;
+    p_frame_pacing_cond_init = pthread_cond_init;
+    p_frame_pacing_cond_broadcast = pthread_cond_broadcast;
+    p_frame_pacing_cond_timedwait = pthread_cond_timedwait;
     /* Preserve --wrap=clock_gettime in deterministic host-side pacing tests. */
     p_frame_pacing_clock_gettime = clock_gettime;
 #else
-    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_clock_gettime, "clock_gettime");
+    {
+        void *player_library = s_api.library;
+        if (!player_library) {
+            MLT("frame pacing: ESPlus player library handle is unavailable");
+            goto fail;
+        }
+
+        LOAD_PACING_SYMBOL(player_library, p_frame_pacing_pthread_once, "pthread_once");
+        LOAD_PACING_SYMBOL(player_library, p_frame_pacing_mutex_lock, "pthread_mutex_lock");
+        LOAD_PACING_SYMBOL(player_library, p_frame_pacing_mutex_unlock, "pthread_mutex_unlock");
+        LOAD_PACING_SYMBOL(player_library, p_frame_pacing_condattr_init, "pthread_condattr_init");
+        LOAD_PACING_SYMBOL(player_library, p_frame_pacing_condattr_setclock, "pthread_condattr_setclock");
+        LOAD_PACING_SYMBOL(player_library, p_frame_pacing_condattr_destroy, "pthread_condattr_destroy");
+        LOAD_PACING_SYMBOL(player_library, p_frame_pacing_cond_init, "pthread_cond_init");
+        LOAD_PACING_SYMBOL(player_library, p_frame_pacing_cond_broadcast, "pthread_cond_broadcast");
+        LOAD_PACING_SYMBOL(player_library, p_frame_pacing_cond_timedwait, "pthread_cond_timedwait");
+        LOAD_PACING_SYMBOL(player_library, p_frame_pacing_clock_gettime, "clock_gettime");
+    }
 #endif
     __atomic_store_n(&s_frame_pacing_loader_state, 2, __ATOMIC_RELEASE);
     MLT("frame pacing: synchronization symbols resolved through active ESPlus player library handle");
@@ -842,7 +855,6 @@ fail:
     __atomic_store_n(&s_frame_pacing_loader_state, -1, __ATOMIC_RELEASE);
     return 0;
 }
-
 #undef LOAD_PACING_SYMBOL
 
 static void frame_pacing_symbols_reset(void)
