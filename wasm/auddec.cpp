@@ -7,6 +7,7 @@
 #include "samsung/wasm/elementary_media_packet.h"
 #include "dolby_decoder.hpp"
 #include "opus_dolby_transcoder.hpp"
+#include "avsync_probe.hpp"
 
 using std::chrono_literals::operator""s;
 using std::chrono_literals::operator""ms;
@@ -160,6 +161,7 @@ static void DecodeAndAppendPacket(samsung::wasm::ElementaryMediaTrack* track, sa
 
   // Attempt to append the packet to the audio track for rendering
   if (track->AppendPacket(pkt)) {
+    avprobe::RecordAudio(s_pktPts.count());
     // If successful, update the presentation timestamp for the next packet
     s_pktPts += s_frameDuration;
   } else {
@@ -188,6 +190,7 @@ static void AppendOpusPassthroughPacket(samsung::wasm::ElementaryMediaTrack* tra
   };
 
   if (track->AppendPacket(pkt)) {
+    avprobe::RecordAudio(s_pktPts.count());
     s_pktPts += s_frameDuration;
     if (!s_LoggedFirstOpusPassthroughPacket) {
       MoonlightInstance::ClLogMessage("Opus passthrough: first compressed packet accepted by EMSS\n");
@@ -268,6 +271,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
 
   // Initialize packet timestamp and per-session audio bitrate counters.
   s_pktPts = 0s;
+  avprobe::Reset(avprobe::AudioTrack());
   g_Instance->m_AudioBytesReceived.store(0, std::memory_order_relaxed);
   g_Instance->m_AudioBytesOutput.store(0, std::memory_order_relaxed);
 
@@ -510,6 +514,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
         return;
       }
 
+      avprobe::RecordAudio(packetPts.count());
       s_DolbyDecodeErrors = 0;
       s_pktPts = packetPts + decodedDuration;
       s_estimatedAudioEnd = std::max(s_estimatedAudioEnd, ntp) + decodedDuration;
@@ -530,6 +535,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       ClLogMessage("Append %s audio packet failed\n", codecName);
       return;
     }
+    avprobe::RecordAudio(packetPts.count());
 
     s_estimatedAudioEnd = std::max(s_estimatedAudioEnd, ntp) + kDolbyFrameDuration;
     return;
@@ -601,6 +607,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
           kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3");
         continue;
       }
+      avprobe::RecordAudio(packetPts.count());
       if (collectPerformanceStats &&
           g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
         g_Instance->m_AudioBytesOutput.fetch_add(

@@ -3060,6 +3060,7 @@ function handleMessage(msg) {
     if (performanceStatsStreamTerminated || !performanceStatsCollectionRequested) return;
     var sourceStatsText = msg.replace('StatMsg: ', '');
     if (!sourceStatsText) return;
+    if (typeof window.avProbeUpdate === 'function') window.avProbeUpdate(sourceStatsText);
     if (performanceStatsPendingFirstReveal) {
       if (!performanceStatsPendingSnapshot) performanceStatsPendingSnapshot = {};
       performanceStatsPendingSnapshot.statsText = sourceStatsText;

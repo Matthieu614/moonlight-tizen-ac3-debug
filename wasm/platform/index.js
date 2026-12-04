@@ -8139,6 +8139,13 @@ function startGame(host, appID) {
       var disableWarnings = streamSettings.disableWarnings;
       var performanceStats = streamSettings.performanceStats;
       var dolbyChannelLayout = streamSettings.dolbyChannelLayout;
+      var dolbyDecodingMode = streamSettings.dolbyDecodingMode;
+      // AV sync probe (diagnostic build): expose the session settings to the QR code.
+      window._avProbeSettings = {
+        audioBackend: audioBackend, audioSync: audioSync, framePacing: framePacing,
+        dolbyDecodingMode: dolbyDecodingMode, gameMode: gameMode, audioConfig: audioConfig,
+        frameRate: frameRate, bitrate: bitrate, videoCodec: videoCodec, hdrMode: hdrMode
+      };
 
       // Keep H.264 level identifiers transport-safe and compatible with older saved preferences.
       h264Level = normalizeH264LevelId(h264Level);
