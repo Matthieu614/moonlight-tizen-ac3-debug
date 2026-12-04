@@ -40,8 +40,18 @@ var routeMap = Object.create(null);
 var previewPublicationInProgress = false;
 var pendingPreviewPublication = null;
 
+var serviceLogPath = '/home/owner/apps_rw/MoonLightS/data/preview-service.log';
+
 function log(message) {
-  console.log('[SmartHub Service] ' + message);
+  var line = new Date().toISOString() + ' [SmartHub Service] ' + message;
+  console.log(line);
+  if (fs) {
+    try {
+      fs.appendFileSync(serviceLogPath, line + '\n');
+    } catch (e) {
+      console.error('[SmartHub Service] Could not write ' + serviceLogPath + ': ' + e.message);
+    }
+  }
 }
 
 function finish(req, status, shouldExit, requestId) {
