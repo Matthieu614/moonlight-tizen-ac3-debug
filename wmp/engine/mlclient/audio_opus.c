@@ -430,6 +430,10 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
         int32_t video_depth = __atomic_load_n(&esplus_stats.depth_ms, __ATOMIC_RELAXED);
         int32_t audio_depth = __atomic_load_n(&esplus_stats.audio_depth_ms, __ATOMIC_RELAXED);
         int32_t audio_depth_aligned = __atomic_load_n(&esplus_stats.audio_depth_aligned_ms, __ATOMIC_RELAXED);
+        /* MLT_DIAG compiles out in non-trace lifecycle harnesses. */
+        (void)video_depth;
+        (void)audio_depth;
+        (void)audio_depth_aligned;
         MLT_DIAG("audio_sync sample elapsed_ms=%llu estimated_end_ms=%llu ahead_ms=%llu video_depth_ms=%d audio_depth_ms=%d audio_depth_aligned_ms=%d packets=%llu hypothetical_accepted=%llu hypothetical_drops=%llu max_ahead_ms=%llu margin_ms=100 policy=observe_only",
             (unsigned long long)sync_snapshot.elapsed_ms,
             (unsigned long long)sync_snapshot.estimated_end_ms,
