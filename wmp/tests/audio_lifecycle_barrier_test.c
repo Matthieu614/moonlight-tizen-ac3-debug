@@ -24,6 +24,7 @@ static bool g_preroll_entered;
 static bool g_release_preroll;
 static unsigned g_preroll_waiters;
 static bool g_lifecycle_wait_seen;
+static bool g_cleanup_done;
 
 #define MAX_TRACKED_THREADS 64
 #define MAX_TRACKED_LOCKS 16
@@ -397,6 +398,7 @@ static void gate_reset(bool block)
     g_preroll_waiters = 0;
     g_release_preroll = false;
     g_lifecycle_wait_seen = false;
+    g_cleanup_done = false;
     pthread_mutex_unlock(&g_gate_lock);
 }
 static void gate_timed_wait_or_fail(const char *what)
@@ -491,7 +493,20 @@ static void *begin_thread(void *result)
 }
 static void *cleanup_thread(void *unused)
 {
-    (void)unused; ar_cleanup(); return NULL;
+    (void)unused;
+    ar_cleanup();
+    pthread_mutex_lock(&g_gate_lock);
+    g_cleanup_done = true;
+    pthread_cond_broadcast(&g_gate_cond);
+    pthread_mutex_unlock(&g_gate_lock);
+    return NULL;
+}
+static void wait_cleanup_done(void)
+{
+    pthread_mutex_lock(&g_gate_lock);
+    while (!g_cleanup_done)
+        gate_timed_wait_or_fail("audio cleanup to complete");
+    pthread_mutex_unlock(&g_gate_lock);
 }
 static void *stop_thread(void *unused)
 {
@@ -580,7 +595,9 @@ static bool test_cleanup_waits_and_wins(void)
     bool both_active = s_audio_closing && s_audio_active_producers == 2;
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
     release_preroll();
-    pthread_join(first, NULL); pthread_join(second, NULL); pthread_join(cleanup, NULL);
+    pthread_join(first, NULL); pthread_join(second, NULL);
+    wait_cleanup_done();
+    pthread_join(cleanup, NULL);
     pthread_mutex_lock(&s_audio_lifecycle_lock);
     bool drained = s_audio_closing && !s_audio_accepting &&
                    !s_audio_rebuilding && s_audio_active_producers == 0;
