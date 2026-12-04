@@ -18,6 +18,69 @@ static bool pingThreadStarted;
 static atomic_bool receivedDataFromPeer;
 static uint64_t firstReceiveTime;
 
+/*
+ * Audio timing diagnostics. Keep a short sequence-indexed history so the
+ * decoder callback can report receive-to-submit delay without changing the
+ * public audio callback ABI. Missing history for a delivered sequence can
+ * indicate FEC recovery or that the packet aged out of this ring.
+ */
+#define AUDIO_TIMING_RX_HISTORY_SIZE 256u
+
+typedef struct _AUDIO_TIMING_RX_RECORD {
+    uint32_t sequence;
+    uint64_t mono_us;
+} AUDIO_TIMING_RX_RECORD;
+
+static AUDIO_TIMING_RX_RECORD audioTimingRxHistory[AUDIO_TIMING_RX_HISTORY_SIZE];
+static uint32_t audioTimingRxLogCount;
+static uint32_t audioTimingSubmitLogCount;
+
+static void recordAudioTimingReceive(PRTP_PACKET rtp) {
+    uint64_t monoUs;
+    uint32_t sample;
+
+    if (rtp->packetType != 97) {
+        return;
+    }
+
+    monoUs = PltGetMicroseconds();
+    AUDIO_TIMING_RX_RECORD* record =
+        &audioTimingRxHistory[rtp->sequenceNumber % AUDIO_TIMING_RX_HISTORY_SIZE];
+    __atomic_store_n(&record->mono_us, monoUs, __ATOMIC_RELAXED);
+    __atomic_store_n(&record->sequence, (uint32_t)rtp->sequenceNumber, __ATOMIC_RELEASE);
+
+    sample = __atomic_add_fetch(&audioTimingRxLogCount, 1, __ATOMIC_RELAXED);
+    if (sample <= 4 || (rtp->sequenceNumber & 31u) == 0) {
+        Limelog("Audio timing RX seq=%u rtp_ts=%u mono_us=%llu\\n",
+                rtp->sequenceNumber, rtp->timestamp, (unsigned long long)monoUs);
+    }
+}
+
+static void logAudioTimingSubmit(PRTP_PACKET rtp) {
+    uint64_t monoUs = PltGetMicroseconds();
+    uint64_t receiveMonoUs = 0;
+    uint32_t sample;
+    uint32_t recovered;
+    AUDIO_TIMING_RX_RECORD* record =
+        &audioTimingRxHistory[rtp->sequenceNumber % AUDIO_TIMING_RX_HISTORY_SIZE];
+
+    if (__atomic_load_n(&record->sequence, __ATOMIC_ACQUIRE) == (uint32_t)rtp->sequenceNumber) {
+        receiveMonoUs = __atomic_load_n(&record->mono_us, __ATOMIC_RELAXED);
+    }
+
+    sample = __atomic_add_fetch(&audioTimingSubmitLogCount, 1, __ATOMIC_RELAXED);
+    if (sample <= 4 || (rtp->sequenceNumber & 31u) == 0) {
+        recovered = atomic_load_explicit(&rtpAudioQueue.stats.packetCountFecRecovered,
+                                         memory_order_relaxed);
+        Limelog("Audio timing SUBMIT seq=%u rtp_ts=%u rx_mono_us=%llu submit_mono_us=%llu rx_to_submit_us=%llu fec_recovered_total=%u\\n",
+                rtp->sequenceNumber, rtp->timestamp,
+                (unsigned long long)receiveMonoUs, (unsigned long long)monoUs,
+                (unsigned long long)(receiveMonoUs != 0 && monoUs >= receiveMonoUs
+                    ? monoUs - receiveMonoUs : 0),
+                recovered);
+    }
+}
+
 #ifdef LC_DEBUG
 #define INVALID_OPUS_HEADER 0x00
 static uint8_t opusHeaderByte;
@@ -74,6 +137,9 @@ int initializeAudioStream(void) {
     atomic_store_explicit(&receivedDataFromPeer, false, memory_order_relaxed);
     pingThreadStarted = false;
     firstReceiveTime = 0;
+    memset(audioTimingRxHistory, 0, sizeof(audioTimingRxHistory));
+    audioTimingRxLogCount = 0;
+    audioTimingSubmitLogCount = 0;
     audioDecryptionCtx = PltCreateCryptoContext(0);
 #ifdef LC_DEBUG
     opusHeaderByte = INVALID_OPUS_HEADER;
@@ -171,6 +237,7 @@ static void decodeInputData(PQUEUED_AUDIO_PACKET packet) {
     }
 
     PRTP_PACKET rtp = (PRTP_PACKET)&packet->data[0];
+    logAudioTimingSubmit(rtp);
     if (lastSeq != 0 && (unsigned short)(lastSeq + 1) != rtp->sequenceNumber) {
         Limelog("Network dropped audio data (expected %d, but received %d)\n", lastSeq + 1, rtp->sequenceNumber);
     }
@@ -339,6 +406,7 @@ static void AudioReceiveThreadProc(void* context) {
         rtp->timestamp = BE32(rtp->timestamp);
         rtp->ssrc = BE32(rtp->ssrc);
 
+        recordAudioTimingReceive(rtp);
         queueStatus = RtpaAddPacket(&rtpAudioQueue, (PRTP_PACKET)&packet->data[0], (uint16_t)packet->header.size);
         if (RTPQ_HANDLE_NOW(queueStatus)) {
             if ((AudioCallbacks.capabilities & CAPABILITY_DIRECT_SUBMIT) == 0) {
