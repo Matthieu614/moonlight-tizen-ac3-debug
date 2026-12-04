@@ -424,6 +424,60 @@ fail:
     return -1;
 }
 
+static int run_pacing_waits_for_playback_ready(void)
+{
+    uint64_t calls_before, calls_after;
+    int origin_set;
+
+    esplus_video_ready_test_set(0);
+    esplus_set_frame_pacing_enabled(1);
+    esplus_frame_pacing_invalidate();
+    CHECK(video_transport_start() == 0);
+
+    /* Startup traffic must reach ESPlus without entering the frame pacer. */
+    CHECK(enqueue_idr_pts(10000000000ull) == 0);
+    {
+        struct timespec deadline = deadline_after_ms(TEST_TIMEOUT_MS);
+        CHECK(video_mock_wait_bp(&deadline) == 0);
+    }
+    CHECK(esplus_frame_pacing_test_snapshot(NULL, NULL, NULL, NULL,
+          NULL, NULL, NULL, &calls_before) == 0);
+    CHECK(calls_before == 0);
+    video_mock_release();
+    CHECK(wait_state(0, 0, 1) == 0);
+    CHECK(video_mock_calls() == 2);
+
+    /* Once the native playback clock is ready, pacing starts and anchors
+     * against the first post-startup access unit instead of the startup PTS. */
+    esplus_video_ready_test_set(1);
+    CHECK(enqueue_idr_pts(20000000000ull) == 0);
+    CHECK(wait_state(0, 0, 1) == 0);
+    CHECK(video_mock_calls() == 3);
+    CHECK(esplus_frame_pacing_test_snapshot(NULL, &origin_set, NULL, NULL,
+          NULL, NULL, NULL, &calls_after) == 0);
+    CHECK(origin_set == 1 && calls_after == 1);
+
+    CHECK(enqueue_idr_pts(20015000000ull) == 0);
+    CHECK(wait_for_pacing_waiter() == 0);
+    CHECK(wait_state(0, 0, 1) == 0);
+    CHECK(video_mock_calls() == 4);
+    CHECK(esplus_frame_pacing_test_snapshot(NULL, NULL, NULL, NULL,
+          NULL, NULL, NULL, &calls_after) == 0);
+    CHECK(calls_after == 2);
+    CHECK(video_mock_errors() == 0);
+
+    video_transport_stop();
+    esplus_set_frame_pacing_enabled(0);
+    esplus_video_ready_test_set(-1);
+    return 0;
+fail:
+    video_mock_release();
+    video_transport_stop();
+    esplus_set_frame_pacing_enabled(0);
+    esplus_video_ready_test_set(-1);
+    return -1;
+}
+
 static int run_pacing_retry_once(void)
 {
     uint64_t calls_before, calls_after;
@@ -873,6 +927,7 @@ int main(int argc, char **argv)
     else if (strcmp(argv[1], "pacing-init-fallback") == 0) rc = run_pacing_init_fallback();
     else if (strcmp(argv[1], "pacing-runtime-fallback") == 0) rc = run_pacing_runtime_fallback();
     else if (strcmp(argv[1], "pacing-cancel") == 0) rc = run_pacing_cancel();
+    else if (strcmp(argv[1], "pacing-waits-for-playback-ready") == 0) rc = run_pacing_waits_for_playback_ready();
     else if (strcmp(argv[1], "seek-baseline") == 0) rc = run_seek_baseline();
     else if (strcmp(argv[1], "rebuild-stop-baseline") == 0) rc = run_rebuild_stop_baseline();
     else if (strcmp(argv[1], "pacing-retry-once") == 0) rc = run_pacing_retry_once();
