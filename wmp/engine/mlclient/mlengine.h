@@ -135,8 +135,6 @@ int ml_engine_get_capture_timing_info(ml_engine_capture_timing_info *out);
 
 /* 1 once ESPlus has started and accepted video output; used for displayVideo. */
 int ml_engine_video_ready(void);
-/* Bitmask: 1=evdev keyboard, 2=evdev mouse, 4=evdev gamepad. */
-int ml_engine_input_capabilities(void);
 /* 0 until accepted; 1=OPUS, 2=AC-3, 3=E-AC-3 passthrough, 4=OPUS/libopus PCM, 5=OPUS/FFmpeg E-AC-3. */
 int ml_engine_get_active_audio_codec(void);
 /* Requested quality: 0=normal, 1=HQ. Host-reported quality: 0=normal, 1=HQ, -1=unknown. */
