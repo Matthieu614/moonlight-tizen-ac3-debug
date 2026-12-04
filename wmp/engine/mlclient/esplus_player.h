@@ -56,6 +56,7 @@ esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_
 void esplus_frame_pacing_cancel_waiters(void);
 void esplus_frame_pacing_invalidate(void);
 #ifdef WMP_ESPLUS_PACING_HARNESS
+void esplus_video_ready_test_set(int ready);
 void esplus_frame_pacing_test_force_init_failure(int enabled);
 void esplus_frame_pacing_test_force_pace_error(int enabled);
 int esplus_frame_pacing_test_snapshot(uint64_t *generation, int *origin_set,
