@@ -1426,6 +1426,7 @@ void esplus_sample_tick(uint64_t now_ms)
     pthread_mutex_lock(&s_lock);
     /* INT32_MIN means no accepted audio PTS or no current playback-clock sample. */
     esplus_stats.audio_depth_ms = INT32_MIN;
+    esplus_stats.audio_depth_aligned_ms = INT32_MIN;
     if (s_pl && __atomic_load_n(&s_started, __ATOMIC_ACQUIRE)) {
         /* The completion watchdog must not depend on playback-clock reads. */
         if (__atomic_load_n(&s_catchup_state, __ATOMIC_ACQUIRE) == CATCHUP_PENDING &&
@@ -1463,6 +1464,13 @@ void esplus_sample_tick(uint64_t now_ms)
             esplus_stats.depth_ms = (int32_t)(s_last_video_pts_ms - play);
             if (s_last_audio_pts_valid)
                 esplus_stats.audio_depth_ms = (int32_t)(s_last_audio_pts_ms - play);
+            if (s_last_audio_pts_valid) {
+                int64_t correction_ms = __atomic_load_n(&s_corr_us, __ATOMIC_RELAXED) / 1000;
+                int64_t aligned_depth = (int64_t)esplus_stats.audio_depth_ms - correction_ms;
+                if (aligned_depth > INT32_MAX) aligned_depth = INT32_MAX;
+                if (aligned_depth < INT32_MIN + 1LL) aligned_depth = INT32_MIN + 1LL;
+                esplus_stats.audio_depth_aligned_ms = (int32_t)aligned_depth;
+            }
             {
                 uint64_t age = s_last_video_t ? esplus_mono_ms() - s_last_video_t : UINT64_MAX;
                 int fresh = age <= NUDGE_FRESH_MS;
@@ -1496,8 +1504,8 @@ void esplus_sample_tick(uint64_t now_ms)
                     if (now_ms >= s_diag_nudge_log_ms &&
                         now_ms - s_diag_nudge_log_ms >= 1000) {
                         s_diag_nudge_log_ms = now_ms;
-                        MLT("nudge sample active=1 depth_ms=%d audio_depth_ms=%d lead_ms=%d corr_us=%lld cap_us=%lld saturated=%d sat_consecutive_samples=%u sat_duration_ms=%llu sat_total_ms=%llu sat_events=%llu sat_max_consecutive_samples=%u accepted_pts_ms=%llu playback_ms=%llu fresh=%d",
-                            esplus_stats.depth_ms, esplus_stats.audio_depth_ms, lead, (long long)correction_us,
+                        MLT("nudge sample active=1 video_depth_ms=%d audio_depth_ms=%d audio_depth_aligned_ms=%d lead_ms=%d corr_us=%lld cap_us=%lld saturated=%d sat_consecutive_samples=%u sat_duration_ms=%llu sat_total_ms=%llu sat_events=%llu sat_max_consecutive_samples=%u accepted_pts_ms=%llu playback_ms=%llu fresh=%d",
+                            esplus_stats.depth_ms, esplus_stats.audio_depth_ms, esplus_stats.audio_depth_aligned_ms, lead, (long long)correction_us,
                             (long long)cap_us, saturated, s_nudge_sat_consecutive_samples,
                             (unsigned long long)(saturated && now_ms >= s_nudge_sat_since_ms ? now_ms - s_nudge_sat_since_ms : 0),
                             (unsigned long long)s_nudge_sat_total_ms,
@@ -2011,6 +2019,7 @@ int esplus_create_open(void)
     /* Playback-clock metrics remain unavailable until the optional native query succeeds. */
     esplus_stats.depth_ms = INT32_MIN;
     esplus_stats.audio_depth_ms = INT32_MIN;
+    esplus_stats.audio_depth_aligned_ms = INT32_MIN;
     esplus_stats.playing_ms = UINT32_MAX;
     __atomic_store_n(&s_prepared, 0, __ATOMIC_RELEASE);
     s_prepare_ok = 0;
