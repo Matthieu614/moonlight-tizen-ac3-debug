@@ -349,7 +349,7 @@ static void load_cfg(void)
     esplus_cfg.latency_mode = (!m || !strcmp(m, "nudge")) ? ESPLUS_LAT_NUDGE :
         !strcmp(m, "arrival") ? ESPLUS_LAT_ARRIVAL : ESPLUS_LAT_OFF;
     esplus_cfg.target_depth_ms = mlc_env_int("MLENGINE_TARGET_DEPTH_MS", 100);
-    esplus_cfg.nudge_max_ms_per_s = mlc_env_int("MLENGINE_NUDGE_MAX_MS_PER_S", 10);
+    esplus_cfg.nudge_max_ms_per_s = mlc_env_int("MLENGINE_NUDGE_MAX_MS_PER_S", 20);
     /* Stage-1 asynchronous video transport never sheds dependent access units. */
     esplus_cfg.drop_after_ms = 0;
     esplus_cfg.depth_poll_ms = mlc_env_int("MLENGINE_DEPTH_POLL_MS", 150);
