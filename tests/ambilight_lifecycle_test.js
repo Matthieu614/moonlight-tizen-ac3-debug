@@ -199,7 +199,7 @@ function createEnvironment(platformVersion) {
   const unsupported = createEnvironment('5.5');
   assert.strictEqual(await unsupported.api.checkPlatformCompatibility(), false);
   assert.deepStrictEqual(unsupported.commands, [],
-    'platforms below Tizen 6.0 must not launch the optional service');
+    'platforms below Tizen 6.5 must not launch the optional service');
 
   const noService = createEnvironment('6.5');
   assert.strictEqual(await noService.api.checkPlatformCompatibility(), true);
