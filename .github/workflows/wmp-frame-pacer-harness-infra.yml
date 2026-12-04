@@ -51,6 +51,10 @@ jobs:
         run: |
           set -eu
           bash wmp/tests/wmp_frame_pacer_test.sh
+      - name: Run audio lifecycle barrier regression tests
+        run: |
+          set -eu
+          bash wmp/tests/audio_lifecycle_barrier_test.sh
 
       - name: Run real SPSC transport scenarios with sanitizers
         run: |
