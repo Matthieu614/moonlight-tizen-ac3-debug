@@ -13,30 +13,32 @@ const serviceSource = fs.readFileSync(path.join(__dirname, '../ambilight-service
 const samplerSource = fs.readFileSync(path.join(__dirname, '../ambilight-service/PpiSampler.cs'), 'utf8');
 const outputSource = fs.readFileSync(path.join(__dirname, '../ambilight-service/WledOutput.cs'), 'utf8');
 
-// Startup-order regression checks: both engines publish readiness into one
-// coordinator, and only that coordinator may launch the optional service.
+// Startup-order regression checks: both readiness events converge on one
+// guarded coordinator, which starts the optional service at most once.
 assert.strictEqual(platformSource.split('moonlightAmbilight.start(').length - 1, 1,
   'there must be exactly one automatic Ambilight service start call');
 assert(platformSource.includes('window._streamConnectionEstablished !== true') &&
-  platformSource.includes('window._ambilightNegotiatedProfileReady !== true'),
+  platformSource.includes('!profile'),
   'the coordinator must wait for both connection and negotiated-profile readiness');
-assert(platformSource.includes('if (ambilightStreamStartPromise) return ambilightStreamStartPromise;'),
-  'concurrent readiness notifications must share one in-flight startup');
-assert(platformSource.includes("preference.ambilightEnabled === true"),
-  'the coordinator must require the persisted Ambilight enabled preference');
+assert(platformSource.includes('window._ambilightStreamStartRequested === true'),
+  'repeated readiness notifications must not start the service more than once');
+assert(platformSource.includes('ambilightPreferences.ambilightEnabled !== true'),
+  'the coordinator must require the enabled Ambilight preference');
 assert(platformSource.includes('var profile = window._ambilightColorProfile;') &&
   !platformSource.includes('var profile = window._ambilightColorProfile ||'),
   'the service must receive the negotiated profile, never a guessed fallback');
-assert(platformSource.includes("readAmbilightStoredValue('ambilightCaptureBackend')") &&
-  platformSource.includes("backendData.ambilightCaptureBackend === 'ppi'") &&
-  platformSource.includes('profile, captureBackend'),
+assert(platformSource.includes("ambilightPreferences.ambilightCaptureBackend === 'ppi'") &&
+  platformSource.includes(" ? 'ppi' : 'video_plane'") &&
+  platformSource.includes('ip, 21324, 73, profile, captureBackend'),
   'the stream coordinator must honor only an explicit persisted PPI backend selection');
 assert(messagesSource.includes("msg.indexOf('AmbilightProfile: ') === 0") &&
   messagesSource.includes("msg === 'Connection Established'") &&
-  messagesSource.includes('window.notifyAmbilightStreamReadinessChanged(false);'),
-  'both engines must converge through the common readiness coordinator');
-assert(messagesSource.includes('resetAmbilightStreamStartupState()'),
-  'stream boundaries must reset the coordinator idempotency state');
+  messagesSource.includes('window.startAmbilightForStreamIfEnabled();'),
+  'profile and connection readiness events must both notify the common coordinator');
+assert(messagesSource.includes('window._ambilightStreamStartRequested = false;') &&
+  messagesSource.includes('window._streamConnectionEstablished = false;') &&
+  messagesSource.includes('window._ambilightColorProfile = null;'),
+  'a new stream must reset the coordinator state');
 
 // PPI remains an explicit diagnostic backend until hardware validation is complete.
 assert(ppiSource.includes('libvideoenhance.so') &&
