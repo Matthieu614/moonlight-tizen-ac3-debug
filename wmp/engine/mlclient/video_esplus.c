@@ -441,14 +441,13 @@ static void *video_transport_consumer(void *unused)
          * gap between reservation and entering esplus_frame_pace(). */
         if (esplus_frame_pacing_enabled() &&
             esplus_frame_pacing_get_generation(&pacing_generation) != 0) {
-            video_transport_release_slot();
-            video_transport_return_buffer_locked(entry.buffer_index);
-            pthread_cond_broadcast(&s_video_transport_cond);
-            pthread_mutex_unlock(&s_video_transport_mutex);
-            __atomic_store_n(&s_video_transport_fatal, 1, __ATOMIC_RELEASE);
-            __atomic_fetch_add(&esplus_stats.transport_errors, 1, __ATOMIC_RELAXED);
-            LiReportVideoRendererError();
-            continue;
+            /*
+             * Pacing is optional: if its synchronization cannot initialize,
+             * disable it and keep the native video transport alive.
+             */
+            MLT("frame pacing initialization failed; disabling pacing and continuing video without it");
+            esplus_set_frame_pacing_enabled(0);
+            pacing_generation = 0;
         }
         s_video_transport_submit_inflight = 1;
         trace.preroll_state = (uint32_t)s_video_preroll_state;
@@ -470,11 +469,12 @@ static void *video_transport_consumer(void *unused)
             if (pace_result == ESPLUS_FRAME_PACE_CANCELLED) {
                 transition_aborted = 1;
             } else if (pace_result == ESPLUS_FRAME_PACE_ERROR) {
-                pacing_error = 1;
-                fatal = 1;
-                __atomic_store_n(&s_video_transport_fatal, 1, __ATOMIC_RELEASE);
-                __atomic_fetch_add(&esplus_stats.transport_errors, 1, __ATOMIC_RELAXED);
-                MLT("fatal frame pacing failure; refusing native video submit");
+                /*
+                 * A scheduler failure must not discard this access unit or
+                 * poison the transport. Submit it now and leave pacing off.
+                 */
+                MLT("frame pacing failed; disabling pacing and submitting current video packet without pacing");
+                esplus_set_frame_pacing_enabled(0);
             }
         }
 
