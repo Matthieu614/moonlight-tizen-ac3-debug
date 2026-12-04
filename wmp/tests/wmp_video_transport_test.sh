@@ -48,6 +48,7 @@ build_and_run() {
   "$TMP/wmp-video-transport-test" pacing-init-fallback
   "$TMP/wmp-video-transport-test" pacing-runtime-fallback
   "$TMP/wmp-video-transport-test" pacing-cancel
+  "$TMP/wmp-video-transport-test" pacing-waits-for-playback-ready
   "$TMP/wmp-video-transport-test" seek-baseline
   "$TMP/wmp-video-transport-test" rebuild-stop-baseline
   "$TMP/wmp-video-transport-test" pacing-retry-once
