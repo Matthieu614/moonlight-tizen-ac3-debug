@@ -834,6 +834,7 @@ static int frame_pacing_posix_load(void)
 
 fail:
     error = dlerror();
+    (void)error; /* MLT may compile to a no-op in the test harness. */
     MLT("frame pacing: runtime POSIX symbol loading failed: %s",
         error ? error : "required library or symbol unavailable");
     if (s_frame_pacing_libc) dlclose(s_frame_pacing_libc);
