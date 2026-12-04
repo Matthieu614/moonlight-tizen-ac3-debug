@@ -210,6 +210,10 @@ assert.ok(messagesJs.includes("msg === 'toggleStatsRequest'") &&
   !statMessageHandler.includes('schedulePerformanceStatsFirstRevealTimeout') &&
   !statMessageHandler.includes('fadeInUiElement'),
   'menu and keyboard requests must share JavaScript, EMSS must start idle, and StatMsg must never request or reveal the overlay');
+assert.ok(hostProtocol.includes('audioDepthMs') &&
+  hostProtocol.includes('stats.AudioDepthMs == Int32.MinValue') &&
+  hostProtocol.includes('stats.AudioDepthMs.ToString(CultureInfo.InvariantCulture)'),
+  'WMP status must publish ESPlus audio queue depth and represent unavailable samples as null');
 assert.ok(hostProtocol.includes('_statsEnabled = false;') &&
   hostProtocol.includes('request.PerformanceStats != 0 ? "1" : "0"') &&
   hostProtocol.includes('_engine.SetPerformanceStatsEnabled(0);') &&

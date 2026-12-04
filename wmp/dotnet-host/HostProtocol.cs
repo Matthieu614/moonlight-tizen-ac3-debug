@@ -1500,6 +1500,8 @@ namespace MoonlightWmpHost
                 ",\"fpsSubmitted\":" + (statsResult == 0 ? stats.FpsSubmitted.ToString(CultureInfo.InvariantCulture) : "0") +
                 ",\"depthMs\":" + (statsResult != 0 || stats.DepthMs == Int32.MinValue
                     ? "null" : stats.DepthMs.ToString(CultureInfo.InvariantCulture)) +
+                ",\"audioDepthMs\":" + (statsResult != 0 || stats.AudioDepthMs == Int32.MinValue
+                    ? "null" : stats.AudioDepthMs.ToString(CultureInfo.InvariantCulture)) +
                 ",\"playingMs\":" + (statsResult != 0 || stats.PlayingMs == UInt32.MaxValue
                     ? "null" : stats.PlayingMs.ToString(CultureInfo.InvariantCulture)) +
                 ",\"playerErrors\":" + (statsResult == 0 ? stats.Errors.ToString(CultureInfo.InvariantCulture) : "0") +
