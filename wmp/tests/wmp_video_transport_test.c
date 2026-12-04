@@ -412,7 +412,7 @@ static int run_pacing_runtime_fallback(void)
     CHECK(video_mock_calls() == 1);
     video_mock_release();
     CHECK(wait_state(0, 0, 1) == 0);
-    CHECK(video_mock_calls() == 1);
+    CHECK(video_mock_calls() == 2);
     CHECK(video_mock_errors() == 0);
     video_transport_stop();
     esplus_set_frame_pacing_enabled(0);
