@@ -214,6 +214,8 @@
     "ESC": "ESC",
     "Enable Ambilight": "Activar Ambilight",
     "Enable Dolby Digital": "Activar Dolby Digital",
+    "Force software Opus decoding": "Forzar la decodificación de Opus por software",
+    "Decode Opus with libopus in software instead of first attempting direct hardware decoding by the TV.": "Decodifica Opus con libopus por software, sin intentar primero la decodificación directa por hardware del televisor.",
     "Enable frame pacing": "Activar sincronización de fotogramas",
     "Enable full color range": "Activar rango de color completo",
     "Enable high dynamic range": "Activar alto rango dinámico",
