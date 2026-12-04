@@ -1669,8 +1669,8 @@ const Views = {
         'selectResolution',
         'selectFramerate',
         'selectBitrate',
-        'framePacingBtn',
         'selectStreamingEngine',
+        'framePacingBtn',
         'ambilightBtn'
       ];
       if ($('#ambilightSwitch').prop('checked')) {
