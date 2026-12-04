@@ -247,13 +247,18 @@ assert.ok(settingsJs.includes("$('#audioSyncOption').show();") &&
 const audioSyncSubmitStart = audioOpus.indexOf('static void audio_submit_or_queue(');
 const audioSyncSubmitEnd = audioOpus.indexOf('static uint64_t opus_monotonic_ns(', audioSyncSubmitStart);
 const audioSyncSubmit = audioOpus.slice(audioSyncSubmitStart, audioSyncSubmitEnd);
-assert.ok(audioOpus.includes('AUDIO_SYNC_DIAGNOSTIC_MARGIN_NS 100000000ull') &&
+assert.ok(audioOpus.includes('AUDIO_SYNC_MARGIN_NS 100000000ull') &&
   audioOpus.includes('hypothetical_drops=%llu') &&
-  audioOpus.includes('policy=observe_only') &&
-  audioSyncSubmit.includes('audio_sync_diagnostic_update_locked(packet->duration_ns') &&
+  audioOpus.includes('policy_enabled=%d') &&
+  audioOpus.includes('getenv("MLENGINE_AUDIO_SYNC")') &&
+  audioOpus.includes('getenv("MLENGINE_AUDIO_SYNC_DIAGNOSTICS")') &&
+  audioOpus.includes('s_audio_sync_diag.policy_enabled') &&
+  audioOpus.includes('s_audio_sync_diag.diagnostics_enabled') &&
+  audioSyncSubmit.includes('audio_sync_update_locked(packet->duration_ns') &&
+  audioSyncSubmit.includes('if (sync_admit)') &&
   audioSyncSubmit.includes('esplus_submit(&candidate)') &&
   !audioSyncSubmit.includes('if (sync_report) return'),
-  'WMP must mirror the 100 ms EMSS estimate for diagnostics without dropping submitted audio packets');
+  'WMP must enforce the 100 ms virtual-input model, keep policy and diagnostics independently configurable, and preserve FIFO draining before optional admission of the new packet');
 assert.ok(hostProtocol.includes('_statsEnabled = false;') &&
   hostProtocol.includes('request.PerformanceStats != 0 ? "1" : "0"') &&
   hostProtocol.includes('_engine.SetPerformanceStatsEnabled(0);') &&
