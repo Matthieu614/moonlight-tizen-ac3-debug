@@ -272,6 +272,8 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
   // Initialize packet timestamp and per-session audio bitrate counters.
   s_pktPts = 0s;
   avprobe::Reset(avprobe::AudioTrack());
+  avprobe::Reset(avprobe::QueueTrack());
+  avprobe::AudioInits().fetch_add(1, std::memory_order_relaxed);
   g_Instance->m_AudioBytesReceived.store(0, std::memory_order_relaxed);
   g_Instance->m_AudioBytesOutput.store(0, std::memory_order_relaxed);
 
@@ -478,6 +480,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
     if (s_AudioSyncEnabled && ntp + kAudioBufferMargin < s_estimatedAudioEnd) {
       ClLogMessage("Dropping %s packet to avoid audio overflow: PTS=%.03f NTP=%.03f\n",
         codecName, packetPts.count(), ntp.count());
+      avprobe::CountDrop();
       return;
     }
 
@@ -518,6 +521,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       s_DolbyDecodeErrors = 0;
       s_pktPts = packetPts + decodedDuration;
       s_estimatedAudioEnd = std::max(s_estimatedAudioEnd, ntp) + decodedDuration;
+      avprobe::RecordQueue((s_estimatedAudioEnd - ntp).count());
       return;
     }
 
@@ -538,6 +542,8 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
     avprobe::RecordAudio(packetPts.count());
 
     s_estimatedAudioEnd = std::max(s_estimatedAudioEnd, ntp) + kDolbyFrameDuration;
+
+    avprobe::RecordQueue((s_estimatedAudioEnd - ntp).count());
     return;
   }
 
@@ -556,6 +562,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
     const auto now = std::chrono::steady_clock::now();
     const TimeStamp ntp = now - s_firstAppend;
     if (s_AudioSyncEnabled && ntp + kAudioBufferMargin < s_estimatedAudioEnd) {
+      avprobe::CountDrop();
       return;
     }
 
@@ -615,6 +622,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       }
       s_pktPts += encodedFrameDuration;
       s_estimatedAudioEnd = std::max(s_estimatedAudioEnd, ntp) + encodedFrameDuration;
+      avprobe::RecordQueue((s_estimatedAudioEnd - ntp).count());
       s_OpusDolbyTranscodeErrors = 0;
     }
     return;
@@ -649,6 +657,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
   // Check if audio synchronization is enabled and if packet dropping is necessary to avoid overflow
   if (s_AudioSyncEnabled && ntp + kAudioBufferMargin < s_estimatedAudioEnd) {
     ClLogMessage("Dropping audio packet to avoid overflow: PTS=%.03f NTP=%.03f\n", s_pktPts.count(), ntp.count());
+    avprobe::CountDrop();
     return;
   }
 
@@ -667,6 +676,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
 
   // Update the estimated audio end time to prevent future overflow
   s_estimatedAudioEnd = std::max(s_estimatedAudioEnd, ntp) + s_frameDuration;
+  avprobe::RecordQueue((s_estimatedAudioEnd - ntp).count());
 }
 
 // NOTE: The capabilities are updated before every connection in ConnectionThreadFunc, as the

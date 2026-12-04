@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <atomic>
 #include <mutex>
 #include <vector>
 
@@ -31,6 +32,9 @@ struct Track {
 };
 
 inline Track& AudioTrack() { static Track t; return t; }
+inline Track& QueueTrack() { static Track t; return t; }  // Moonlight's own estimate of audio queued ahead
+inline std::atomic<uint64_t>& Drops() { static std::atomic<uint64_t> v{0}; return v; }
+inline std::atomic<uint32_t>& AudioInits() { static std::atomic<uint32_t> v{0}; return v; }
 inline Track& VideoTrack() { static Track t; return t; }
 
 inline void Reset(Track& t) {
@@ -57,6 +61,10 @@ inline void Record(Track& t, double ptsSeconds, uint64_t receiveUs) {
 
 inline void RecordAudio(double ptsSeconds) { Record(AudioTrack(), ptsSeconds, LiGetMicroseconds()); }
 inline void RecordVideo(double ptsSeconds, uint64_t receiveUs) { Record(VideoTrack(), ptsSeconds, receiveUs); }
+
+// queueSeconds = estimated audio end - elapsed time since first append.
+inline void RecordQueue(double queueSeconds) { Record(QueueTrack(), queueSeconds, 0); }
+inline void CountDrop() { Drops().fetch_add(1, std::memory_order_relaxed); }
 
 struct Summary {
   bool valid = false;
@@ -96,6 +104,19 @@ inline void AppendOverlayLine(std::string& out) {
       (a.first - v.first) * 1000.0,
       static_cast<unsigned long long>(a.count), static_cast<unsigned long long>(v.count));
   }
+  out += line;
+
+  Track& q = QueueTrack();
+  double qMax = 0.0;
+  {
+    std::lock_guard<std::mutex> lock(q.mutex);
+    for (double v : q.ring) qMax = std::max(qMax, v);
+  }
+  const Summary qs = Summarize(q);
+  snprintf(line, sizeof(line), "\nAV queue: %.0f ms (max %.0f ms, drops %llu, audio inits %u)",
+    qs.valid ? qs.median * 1000.0 : 0.0, qMax * 1000.0,
+    static_cast<unsigned long long>(Drops().load(std::memory_order_relaxed)),
+    AudioInits().load(std::memory_order_relaxed));
   out += line;
 }
 
