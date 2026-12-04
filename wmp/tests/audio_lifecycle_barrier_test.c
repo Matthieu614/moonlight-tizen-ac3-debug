@@ -450,7 +450,7 @@ static void *producer_thread(void *unused)
     (void)unused;
     /* Match AudioStream.c::submitAudioSample(): the metadata callback follows
      * the legacy decode callback on the same producer thread. Exercise the
-     * actual callback table returned by AudEsplus_FillCallbacks(). */
+     * same two callbacks installed by AudEsplus_FillCallbacks(). */
     g_audio_test_callbacks.decodeAndPlaySample(data, sizeof(data));
     g_audio_test_callbacks.decodeAndPlaySampleWithMetadata(data, sizeof(data), NULL);
     return NULL;
