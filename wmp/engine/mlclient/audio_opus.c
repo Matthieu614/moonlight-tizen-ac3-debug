@@ -427,13 +427,14 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
 
     pthread_mutex_unlock(&s_audio_pending_lock);
     if (sync_report) {
+        int32_t video_depth = __atomic_load_n(&esplus_stats.depth_ms, __ATOMIC_RELAXED);
         int32_t audio_depth = __atomic_load_n(&esplus_stats.audio_depth_ms, __ATOMIC_RELAXED);
-        (void)audio_depth; /* MLT_DIAG compiles out in non-trace test builds. */
-        MLT_DIAG("audio_sync sample elapsed_ms=%llu estimated_end_ms=%llu ahead_ms=%llu audio_depth_ms=%d packets=%llu hypothetical_accepted=%llu hypothetical_drops=%llu max_ahead_ms=%llu margin_ms=100 policy=observe_only",
+        int32_t audio_depth_aligned = __atomic_load_n(&esplus_stats.audio_depth_aligned_ms, __ATOMIC_RELAXED);
+        MLT_DIAG("audio_sync sample elapsed_ms=%llu estimated_end_ms=%llu ahead_ms=%llu video_depth_ms=%d audio_depth_ms=%d audio_depth_aligned_ms=%d packets=%llu hypothetical_accepted=%llu hypothetical_drops=%llu max_ahead_ms=%llu margin_ms=100 policy=observe_only",
             (unsigned long long)sync_snapshot.elapsed_ms,
             (unsigned long long)sync_snapshot.estimated_end_ms,
             (unsigned long long)sync_snapshot.ahead_ms,
-            audio_depth,
+            video_depth, audio_depth, audio_depth_aligned,
             (unsigned long long)sync_snapshot.packets,
             (unsigned long long)sync_snapshot.accepted_packets,
             (unsigned long long)sync_snapshot.would_drop_packets,
