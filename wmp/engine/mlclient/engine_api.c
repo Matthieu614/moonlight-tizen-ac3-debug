@@ -26,6 +26,8 @@
 extern int  ml_cert_init(const char *dir);
 extern void VidEsplus_FillCallbacks(PDECODER_RENDERER_CALLBACKS cb);
 extern void AudEsplus_FillCallbacks(PAUDIO_RENDERER_CALLBACKS cb);  /* audio_opus.c */
+extern void AudEsplus_SetAudioMetadataObserver(
+    void (*observer)(char *, int, const AUDIO_SAMPLE_METADATA *));  /* audio_opus.c */
 extern void AudEsplus_SetDolbyPassthroughEnabled(int enabled);      /* audio_opus.c */
 extern int AudEsplus_GetActiveAudioCodec(void);
 extern uint32_t AudEsplus_TakeOpusSoftwareDecodeAverageUs(void);
@@ -282,9 +284,9 @@ static int start_connection(int game_mode) {
   PAUDIO_RENDERER_CALLBACKS arCallbacks = NULL;
   if (g_audio_enabled) {
     AudEsplus_FillCallbacks(&ar);
-    /* Install the metadata observer here, not in AudEsplus_FillCallbacks().
-     * It only logs metadata; the legacy callback remains the audio consumer. */
-    ar.decodeAndPlaySampleWithMetadata = log_audio_sample_metadata;
+    /* Compose diagnostics with the ESPlus callback instead of replacing it:
+     * ar_decodePlayWithMetadata() must consume the producer's pending token. */
+    AudEsplus_SetAudioMetadataObserver(log_audio_sample_metadata);
     MLT("Audio sample metadata observer active; AudioPacketDuration is milliseconds while RTP timestamps use 48 kHz ticks (existing FEC/PLC timestamp formula intentionally unchanged)");
     arCallbacks = &ar;
   }
