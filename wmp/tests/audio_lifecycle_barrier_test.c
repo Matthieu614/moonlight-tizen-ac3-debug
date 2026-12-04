@@ -233,6 +233,30 @@ void LiReportVideoRendererError(void) {}
 
 #include "../engine/mlclient/audio_opus.c"
 
+static AUDIO_RENDERER_CALLBACKS g_audio_test_callbacks;
+static uint32_t g_metadata_observer_calls;
+
+static void test_metadata_observer(char *data, int len,
+                                   const AUDIO_SAMPLE_METADATA *metadata)
+{
+    (void)data;
+    (void)len;
+    (void)metadata;
+    __atomic_fetch_add(&g_metadata_observer_calls, 1u, __ATOMIC_RELAXED);
+}
+
+static bool setup_metadata_callback_chain(void)
+{
+    AudEsplus_FillCallbacks(&g_audio_test_callbacks);
+    AudEsplus_SetAudioMetadataObserver(test_metadata_observer);
+    if (g_audio_test_callbacks.decodeAndPlaySampleWithMetadata !=
+        ar_decodePlayWithMetadata) {
+        fprintf(stderr, "ESPlus metadata callback was replaced during setup\n");
+        return false;
+    }
+    return true;
+}
+
 #define esplus_audio_preroll_record real_esplus_audio_preroll_record_unused
 void real_esplus_audio_preroll_record_unused(uint32_t bytes, uint32_t codec);
 #define esplus_opus_fallback_ready real_esplus_opus_fallback_ready_unused
@@ -420,9 +444,10 @@ static void *producer_thread(void *unused)
     static char data[8] = { 1,2,3,4,5,6,7,8 };
     (void)unused;
     /* Match AudioStream.c::submitAudioSample(): the metadata callback follows
-     * the legacy decode callback on the same producer thread. */
-    ar_decodePlay(data, sizeof(data));
-    ar_decodePlayWithMetadata(data, sizeof(data), NULL);
+     * the legacy decode callback on the same producer thread. Exercise the
+     * actual callback table returned by AudEsplus_FillCallbacks(). */
+    g_audio_test_callbacks.decodeAndPlaySample(data, sizeof(data));
+    g_audio_test_callbacks.decodeAndPlaySampleWithMetadata(data, sizeof(data), NULL);
     return NULL;
 }
 static void *begin_thread(void *result)
@@ -505,6 +530,7 @@ static bool test_begin_waits_for_all_producers(void)
 static bool test_cleanup_waits_and_wins(void)
 {
     pthread_t first, second, cleanup;
+    __atomic_store_n(&g_metadata_observer_calls, 0u, __ATOMIC_RELAXED);
     reset_lifecycle(); gate_reset(true);
     if (pthread_create(&first, NULL, producer_thread, NULL) != 0) return false;
     if (pthread_create(&second, NULL, producer_thread, NULL) != 0) {
@@ -524,6 +550,16 @@ static bool test_cleanup_waits_and_wins(void)
     bool drained = s_audio_closing && !s_audio_accepting &&
                    !s_audio_rebuilding && s_audio_active_producers == 0;
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
+    uint64_t metadata_pending =
+        __atomic_load_n(&s_audio_metadata_callbacks_pending, __ATOMIC_ACQUIRE);
+    uint32_t observer_calls =
+        __atomic_load_n(&g_metadata_observer_calls, __ATOMIC_RELAXED);
+    if (metadata_pending != 0 || observer_calls != 2u) {
+        fprintf(stderr,
+                "Concurrent cleanup left metadata pending=%llu observer_calls=%u\n",
+                (unsigned long long)metadata_pending, observer_calls);
+        return false;
+    }
     return both_active && drained;
 }
 static bool test_stop_rejects_new_producers(void)
@@ -760,6 +796,7 @@ static bool run_concurrency_suite(void)
 }
 int main(void)
 {
+    if (!setup_metadata_callback_chain()) return 1;
     if (!run_smoke_check()) return 1;
     if (!run_concurrency_suite()) return 1;
     printf("Audio lifecycle concurrency tests passed.\n");
