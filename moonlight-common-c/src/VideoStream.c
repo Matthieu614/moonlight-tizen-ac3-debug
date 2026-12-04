@@ -9,6 +9,13 @@
 #define WMP_VDIAG(format, ...) \
     Limelog("[wmp-video-diag] " format "\n", ##__VA_ARGS__)
 
+#if defined(LC_DEBUG)
+#define WMP_NET_DIAG(format, ...) \
+    Limelog("[wmp-net-diag] " format "\n", ##__VA_ARGS__)
+#else
+#define WMP_NET_DIAG(...) ((void)0)
+#endif
+
 #define FIRST_FRAME_MAX 1500
 #define FIRST_FRAME_TIMEOUT_SEC 10
 
@@ -79,6 +86,17 @@ static void VideoPingThreadProc(void* context) {
     // to sending a packet prior to the host PC binding to that port.
     int pingCount = 0;
     int firstSendLogged = 0;
+    unsigned int pingAttempts = 0;
+    unsigned int pingFailures = 0;
+    int lastSendError = 0;
+    uint64_t reportTimeMs = PltGetMillis();
+    char remoteIp[URLSAFESTRING_LEN];
+
+    addrToUrlSafeString(&RemoteAddr, remoteIp, sizeof(remoteIp));
+    WMP_NET_DIAG("video UDP ping target=%s:%u payload=%s",
+                 remoteIp, (unsigned int)VideoPortNumber,
+                 VideoPingPayload.payload[0] != 0 ? "Sunshine" : "legacy");
+
     while (!PltIsThreadInterrupted(&udpPingThread)) {
         SOCK_RET sent;
         if (VideoPingPayload.payload[0] != 0) {
@@ -91,13 +109,28 @@ static void VideoPingThreadProc(void* context) {
             sent = sendto(rtpSocket, legacyPingData, sizeof(legacyPingData), 0, (struct sockaddr*)&saddr, AddrLen);
         }
 
+        pingAttempts++;
+        lastSendError = sent < 0 ? LastSocketError() : 0;
+        if (sent < 0) {
+            pingFailures++;
+        }
+
         if (!firstSendLogged) {
-            int sendError = sent < 0 ? LastSocketError() : 0;
             WMP_VDIAG("FIRST video UDP ping send result=%lld expected_bytes=%u error=%d",
                       (long long)sent,
                       VideoPingPayload.payload[0] != 0 ? (unsigned)sizeof(VideoPingPayload) : (unsigned)sizeof(legacyPingData),
-                      sendError);
+                      lastSendError);
             firstSendLogged = 1;
+        }
+
+        {
+            uint64_t nowMs = PltGetMillis();
+            if (nowMs - reportTimeMs >= 5000) {
+                WMP_NET_DIAG("video UDP ping stats target=%s:%u attempts=%u failures=%u last_error=%d",
+                             remoteIp, (unsigned int)VideoPortNumber,
+                             pingAttempts, pingFailures, lastSendError);
+                reportTimeMs = nowMs;
+            }
         }
 
         PltSleepMsInterruptible(&udpPingThread, 500);
@@ -114,6 +147,14 @@ static void VideoReceiveThreadProc(void* context) {
     bool useSelect;
     int waitingForVideoMs;
     bool encrypted;
+    struct sockaddr_storage senderAddr;
+    SOCKADDR_LEN senderAddrLen;
+    char senderIp[URLSAFESTRING_LEN] = "none";
+    unsigned int senderPort = 0;
+    uint64_t receivedPackets = 0;
+    uint64_t receivedBytes = 0;
+    uint64_t lastPacketMs = PltGetMillis();
+    uint64_t reportTimeMs = lastPacketMs;
 
     WMP_VDIAG("VideoReceiveThreadProc ENTER encrypted=%d socket_valid=%d", !!(EncryptionFeaturesEnabled & SS_ENC_VIDEO), rtpSocket != INVALID_SOCKET);
     encrypted = !!(EncryptionFeaturesEnabled & SS_ENC_VIDEO);
@@ -158,18 +199,30 @@ static void VideoReceiveThreadProc(void* context) {
             }
         }
 
+        memset(&senderAddr, 0, sizeof(senderAddr));
+        senderAddrLen = sizeof(senderAddr);
         err = recvUdpSocket(rtpSocket,
                             encrypted ? encryptedBuffer : buffer,
                             receiveSize,
                             useSelect,
-                            NULL,
-                            NULL);
+                            &senderAddr,
+                            &senderAddrLen);
         if (err < 0) {
             Limelog("Video Receive: recvUdpSocket() failed: %d\n", (int)LastSocketError());
             ListenerCallbacks.connectionTerminated(LastSocketFail());
             break;
         }
         else if  (err == 0) {
+            uint64_t nowMs = PltGetMillis();
+            if (nowMs - reportTimeMs >= 5000) {
+                WMP_NET_DIAG("video UDP receive stats packets=%llu bytes=%llu last_source=%s:%u last_packet_age_ms=%llu waiting_first_packet=%d",
+                             (unsigned long long)receivedPackets,
+                             (unsigned long long)receivedBytes,
+                             senderIp, senderPort,
+                             (unsigned long long)(nowMs - lastPacketMs),
+                             !atomic_load_explicit(&receivedDataFromPeer, memory_order_relaxed));
+                reportTimeMs = nowMs;
+            }
             if (!atomic_load_explicit(&receivedDataFromPeer, memory_order_relaxed)) {
                 // If we wait many seconds without ever receiving a video packet,
                 // assume something is broken and terminate the connection.
@@ -187,8 +240,31 @@ static void VideoReceiveThreadProc(void* context) {
             continue;
         }
 
-        if (!__atomic_exchange_n(&s_diag_first_udp_packet, 1, __ATOMIC_ACQ_REL))
+        receivedPackets++;
+        receivedBytes += (uint64_t)err;
+        lastPacketMs = PltGetMillis();
+        addrToUrlSafeString(&senderAddr, senderIp, sizeof(senderIp));
+        if (senderAddr.ss_family == AF_INET) {
+            senderPort = (unsigned int)ntohs(((struct sockaddr_in*)&senderAddr)->sin_port);
+        }
+#ifdef AF_INET6
+        else if (senderAddr.ss_family == AF_INET6) {
+            senderPort = (unsigned int)ntohs(((struct sockaddr_in6*)&senderAddr)->sin6_port);
+        }
+#endif
+
+        if (!__atomic_exchange_n(&s_diag_first_udp_packet, 1, __ATOMIC_ACQ_REL)) {
             WMP_VDIAG("FIRST UDP video datagram received bytes=%d after_wait_ms=%d", err, waitingForVideoMs);
+            WMP_NET_DIAG("FIRST video UDP datagram source=%s:%u bytes=%d",
+                         senderIp, senderPort, err);
+        }
+        if (lastPacketMs - reportTimeMs >= 5000) {
+            WMP_NET_DIAG("video UDP receive stats packets=%llu bytes=%llu last_source=%s:%u last_packet_age_ms=0 waiting_first_packet=0",
+                         (unsigned long long)receivedPackets,
+                         (unsigned long long)receivedBytes,
+                         senderIp, senderPort);
+            reportTimeMs = lastPacketMs;
+        }
         if (!atomic_exchange_explicit(&receivedDataFromPeer, true, memory_order_relaxed)) {
             Limelog("Received first video packet after %d ms\n", waitingForVideoMs);
 
@@ -387,8 +463,14 @@ int startVideoStream(void* rendererContext, int drFlags) {
                 localPort = (unsigned int)ntohs(((struct sockaddr_in6*)&boundAddr)->sin6_port);
             }
 #endif
-            WMP_VDIAG("video UDP socket bound local_family=%d local_port=%u",
-                      (int)boundAddr.ss_family, localPort);
+            {
+                char localIp[URLSAFESTRING_LEN];
+                addrToUrlSafeString(&boundAddr, localIp, sizeof(localIp));
+                WMP_VDIAG("video UDP socket bound local_family=%d local_port=%u",
+                          (int)boundAddr.ss_family, localPort);
+                WMP_NET_DIAG("video UDP receive socket local=%s:%u family=%d",
+                             localIp, localPort, (int)boundAddr.ss_family);
+            }
         }
         else {
             WMP_VDIAG("video UDP socket getsockname FAILED error=%d", LastSocketError());
