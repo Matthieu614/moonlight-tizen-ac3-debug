@@ -92,8 +92,8 @@ static void submit_audio_sample(PAUDIO_RENDERER_CALLBACKS callbacks,
                                 char *data, int length)
 {
     callbacks->decodeAndPlaySample(data, length);
-    if (callbacks->decodeAndPlaySampleWithMetadata)
-        callbacks->decodeAndPlaySampleWithMetadata(data, length, NULL);
+    assert(callbacks->decodeAndPlaySampleWithMetadata != NULL);
+    callbacks->decodeAndPlaySampleWithMetadata(data, length, NULL);
 }
 
 bool LiIsAc3AudioNegotiated(void) { return g_ac3 != 0; }
