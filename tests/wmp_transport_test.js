@@ -921,6 +921,7 @@ vm.runInNewContext(source, {
   // Stream startup parameters must come from the persisted snapshot, never
   // from the live HTML controls.
   const indexSource = require('fs').readFileSync('wasm/platform/index.js', 'utf8');
+  const navigationSource = require('fs').readFileSync('wasm/platform/navigation.js', 'utf8');
   const messagesSource = require('fs').readFileSync('wasm/platform/messages.js', 'utf8');
   assert.ok(indexSource.includes('framePacing: boolValue(values.framePacing, true) ? 1 : 0'),
     'the stream snapshot must normalize the persisted frame-pacing preference');
@@ -948,6 +949,13 @@ vm.runInNewContext(source, {
     'the native WMP request must forward the persisted frame-pacing argument');
   assert.ok(!indexSource.includes('function updateFramePacingAvailability()'),
     'frame pacing must not be disabled or re-enabled according to the selected streaming engine');
+  const basicSettingsStart = navigationSource.indexOf('  BasicSettings: {');
+  const basicSettingsEnd = navigationSource.indexOf('  SelectStreamingEngineMenu:', basicSettingsStart);
+  const basicSettingsNavigation = navigationSource.slice(basicSettingsStart, basicSettingsEnd);
+  assert.ok(basicSettingsStart >= 0 && basicSettingsEnd > basicSettingsStart &&
+    basicSettingsNavigation.includes("'framePacingBtn'") &&
+    !basicSettingsNavigation.includes("data('value') === 'EMSS'"),
+    'frame-pacing switch must remain in Basic Settings arrow navigation with every streaming engine');
   const saveStreamingEngineStart = indexSource.indexOf('function saveStreamingEngine()');
   const saveStreamingEngineEnd = indexSource.indexOf('\n}', saveStreamingEngineStart);
   const saveStreamingEngineBody = indexSource.slice(saveStreamingEngineStart, saveStreamingEngineEnd);
