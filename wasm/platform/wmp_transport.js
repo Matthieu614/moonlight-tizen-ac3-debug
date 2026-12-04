@@ -515,16 +515,6 @@
       if (message.event === 'Connection Established') {
         nativeGamepadMask = 0;
       }
-      if (message.event && /^wmpInputCapabilities: \d+$/.test(String(message.event))) {
-        nativeInputCapabilities = Number(String(message.event).slice('wmpInputCapabilities: '.length)) | 0;
-        debugLog('native evdev input capabilities received', {
-          capabilities: nativeInputCapabilities,
-          keyboard: !!(nativeInputCapabilities & 1),
-          mouse: !!(nativeInputCapabilities & 2),
-          gamepad: !!(nativeInputCapabilities & 4)
-        });
-        return;
-      }
       if (message.event === 'wmpDiagnosticReady') {
         return;
       }
@@ -1291,7 +1281,6 @@
     lastSentGamepadTriggers = Object.create(null);
     lastSentGamepadFlags = Object.create(null);
     nativeGamepadMask = 0;
-    nativeInputCapabilities = 0;
     var pendingCount = Object.keys(pending).length;
     debugLog('closing ESPlusPlayer transport', {
       localPortAvailable: !!localPort,
@@ -1326,7 +1315,6 @@
   }
 
   var nativeGamepadMask = 0;
-  var nativeInputCapabilities = 0;
   // The browser gamepad API is polled every 5 ms. Forwarding every tiny axis
   // fluctuation through Tizen MessagePort can build a queue in the ServiceApp.
   // Keep button transitions immediate, but coalesce analog state to 60 Hz.
@@ -1629,15 +1617,15 @@
   }
 
   function browserKeyboardInputActive() {
-    return nativeInputActive() && !(nativeInputCapabilities & 1);
+    return nativeInputActive();
   }
 
   function browserMouseInputActive() {
-    return nativeInputActive() && !(nativeInputCapabilities & 2);
+    return nativeInputActive();
   }
 
   function browserGamepadInputActive() {
-    return nativeInputActive() && !(nativeInputCapabilities & 4);
+    return nativeInputActive();
   }
 
   function controllerType(id) {
@@ -1931,12 +1919,7 @@
     if (!nativeInputActive() || inputUiBlocked()) return;
     if (event.button < 0 || event.button > 2) return;
     if (event.type === 'mousedown') {
-      /*
-       * ESPlusPlayer receives physical mouse input through the native evdev
-       * service, so the browser fallback may be disabled. Pointer Lock is
-       * still required to hide Tizen's local cursor; it does not replace the
-       * native input path that forwards movement to the host.
-       */
+      // Pointer Lock hides Tizen's local cursor and enables relative mouse movement.
       acquireStreamPointerLock();
     }
     if (browserMouseInputActive())
