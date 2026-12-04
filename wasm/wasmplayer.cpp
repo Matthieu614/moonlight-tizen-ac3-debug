@@ -866,14 +866,21 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       // Probe native Opus hardware support once per streaming session. The asynchronous
       // AddTrack overload reports hardware-decoder unavailability; the legacy synchronous
       // overload cannot report that failure.
+      const bool forceSoftwareOpus = g_Instance->m_ForceSoftwareOpus;
       const bool firstProbe = !g_Instance->m_OpusProbeAttempted.exchange(true);
-      const auto emssVersion = samsung::wasm::EmssVersionInfo::Create();
-      // Legacy EMSS lacks the AddTrack overload that reports unavailable hardware decoders.
-      // On that API generation, retain the known-good libopus 1.6.1 software path.
-      const bool supportsHardwareOpusProbe = !emssVersion.has_legacy_emss;
-      const bool shouldConfigureOpus = supportsHardwareOpusProbe &&
+      bool supportsHardwareOpusProbe = false;
+      if (!forceSoftwareOpus) {
+        const auto emssVersion = samsung::wasm::EmssVersionInfo::Create();
+        // Legacy EMSS lacks the AddTrack overload that reports unavailable hardware decoders.
+        // On that API generation, retain the known-good libopus 1.6.1 software path.
+        supportsHardwareOpusProbe = !emssVersion.has_legacy_emss;
+      }
+      const bool shouldConfigureOpus = !forceSoftwareOpus && supportsHardwareOpusProbe &&
         (firstProbe || g_Instance->m_OpusPassthrough.load());
       bool useOpusPassthrough = false;
+      if (forceSoftwareOpus) {
+        ClLogMessage("Software Opus decoding forced by user preference; skipping native Opus track probe\\n");
+      }
 
       if (shouldConfigureOpus) {
         g_Instance->m_OpusTrackAddCompleted.store(false);
