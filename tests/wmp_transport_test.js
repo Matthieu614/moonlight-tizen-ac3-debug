@@ -225,9 +225,12 @@ assert.ok(messagesJs.includes("audioSyncEnabled: args[21] === true") &&
   wmpTransport.includes("audioSyncEnabled: payload.audioSyncEnabled === true") &&
   hostProtocol.includes('internal int AudioSyncEnabled;') &&
   hostProtocol.includes('Arg(bundle, "audioSyncEnabled")') &&
-  hostProtocol.includes('MLENGINE_AUDIO_SYNC_DIAGNOSTICS') &&
-  hostProtocol.includes('request.AudioSyncEnabled != 0'),
-  'the saved audio-sync preference must reach the native WMP audio renderer');
+  hostProtocol.includes('nativeConfig.AudioSyncEnabled = request.AudioSyncEnabled;') &&
+  hostProtocol.includes('_engine.StartConfiguredSession(ref nativeConfig)') &&
+  engineApi.includes('ml_engine_start_session_config(const ml_engine_session_config *config)') &&
+  engineApi.includes('config->debug_mode && config->audio_enabled && config->audio_sync_enabled') &&
+  engineApi.includes('setenv("MLENGINE_AUDIO_SYNC_DIAGNOSTICS"'),
+  'the saved audio-sync preference must reach native audio diagnostics through the unified session config');
 
 assert.ok(settingsJs.includes("$('#audioSyncOption').show();") &&
   settingsJs.includes("$('#audioSyncNativeNote').show();") &&

@@ -7,6 +7,26 @@ namespace MoonlightWmpHost
     // All delegates must remain rooted for the lifetime of the loaded engine.
     internal sealed class EngineApi
     {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+        internal struct SessionConfig
+        {
+            public int StructSize;
+            [MarshalAs(UnmanagedType.LPStr)] public string Host;
+            public int Width, Height, Fps, BitrateKbps;
+            [MarshalAs(UnmanagedType.LPStr)] public string RikeyHex;
+            public int RikeyId;
+            [MarshalAs(UnmanagedType.LPStr)] public string AppVersion;
+            [MarshalAs(UnmanagedType.LPStr)] public string GfeVersion;
+            [MarshalAs(UnmanagedType.LPStr)] public string RtspUrl;
+            public int ServerCodecModeSupport;
+            [MarshalAs(UnmanagedType.LPStr)] public string VideoCodec;
+            public int Hdr;
+            [MarshalAs(UnmanagedType.LPStr)] public string AudioConfig;
+            public int FullRange, AudioEnabled, GameMode, DebugMode, AudioSyncEnabled;
+            public int FramePacingEnabled, DolbyPassthroughEnabled;
+            public int PerformanceStatsEnabled, ConnectionWarningsEnabled;
+        }
+
         [StructLayout(LayoutKind.Sequential)]
         internal struct Stats
         {
@@ -122,9 +142,6 @@ namespace MoonlightWmpHost
         internal delegate void SetConnectionStatusCallbackFn(ConnectionStatusCallbackFn callback);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        internal delegate void SetConnectionWarningsEnabledFn(int enabled);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate void LogCallbackFn(IntPtr line);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -163,12 +180,6 @@ namespace MoonlightWmpHost
             int leftTrigger, int rightTrigger, int lsX, int lsY, int rsX, int rsY);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        internal delegate void SetDolbyPassthroughFn(int enabled);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        internal delegate void SetFramePacingEnabledFn(int enabled);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate int ActiveAudioCodecFn();
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -195,12 +206,8 @@ namespace MoonlightWmpHost
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate int LastErrorFn([Out] byte[] buffer, int capacity);
 
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        internal delegate int StartSessionV2Fn(
-            string host, int width, int height, int fps, int bitrateKbps,
-            string rikeyHex, int rikeyId, string appVersion, string gfeVersion,
-            string rtspUrl, int codecMode, string videoCodec, int hdr,
-            string audioConfig, int fullRange, int audioEnabled, int gameMode);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        internal delegate int StartSessionConfigFn(ref SessionConfig config);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate int MakeCertFn(out IntPtr certPem, out IntPtr keyPem);
@@ -256,8 +263,6 @@ namespace MoonlightWmpHost
         internal readonly SendMouseScrollFn SendMouseScroll;
         internal readonly GamepadArrivalFn GamepadArrival;
         internal readonly GamepadStateFn GamepadState;
-        internal readonly SetDolbyPassthroughFn SetDolbyPassthrough;
-        internal readonly SetFramePacingEnabledFn SetFramePacingEnabled;
         internal readonly ActiveAudioCodecFn GetActiveAudioCodec;
         internal readonly AudioQualityFn GetRequestedAudioQuality;
         internal readonly AudioQualityFn GetHostReportedAudioQuality;
@@ -268,9 +273,8 @@ namespace MoonlightWmpHost
         internal readonly GetCaptureTimingInfoFn GetCaptureTimingInfo;
         internal readonly GetEncryptionStatusFn GetEncryptionStatus;
         internal readonly SetPerformanceStatsEnabledFn SetPerformanceStatsEnabled;
-        internal readonly SetConnectionWarningsEnabledFn SetConnectionWarningsEnabled;
         internal readonly LastErrorFn LastError;
-        internal readonly StartSessionV2Fn StartSessionV2;
+        internal readonly StartSessionConfigFn StartSessionConfig;
         internal readonly MakeCertFn MakeCert;
         internal readonly HttpInitFn HttpInit;
         internal readonly OpenUrlFn OpenUrl;
@@ -316,10 +320,6 @@ namespace MoonlightWmpHost
             SendMouseScroll = Bind<SendMouseScrollFn>(resolve, "ml_engine_send_mouse_scroll");
             GamepadArrival = Bind<GamepadArrivalFn>(resolve, "ml_engine_gamepad_arrival");
             GamepadState = Bind<GamepadStateFn>(resolve, "ml_engine_gamepad_state");
-            SetDolbyPassthrough = Bind<SetDolbyPassthroughFn>(
-                resolve, "ml_engine_set_dolby_passthrough_enabled");
-            SetFramePacingEnabled = Bind<SetFramePacingEnabledFn>(
-                resolve, "ml_engine_set_frame_pacing_enabled");
             GetActiveAudioCodec = Bind<ActiveAudioCodecFn>(
                 resolve, "ml_engine_get_active_audio_codec");
             GetRequestedAudioQuality = Bind<AudioQualityFn>(
@@ -336,11 +336,8 @@ namespace MoonlightWmpHost
                 resolve, "ml_engine_get_encryption_status");
             SetPerformanceStatsEnabled = Bind<SetPerformanceStatsEnabledFn>(
                 resolve, "ml_engine_set_performance_stats_enabled");
-            SetConnectionWarningsEnabled = Bind<SetConnectionWarningsEnabledFn>(
-                resolve, "ml_engine_set_connection_warnings_enabled");
-            LastError = Bind<LastErrorFn>(resolve, "ml_engine_last_error");
-            StartSessionV2 = Bind<StartSessionV2Fn>(
-                resolve, "ml_engine_start_session_v2");
+            StartSessionConfig = Bind<StartSessionConfigFn>(
+                resolve, "ml_engine_start_session_config");
             MakeCert = Bind<MakeCertFn>(resolve, "ml_engine_make_cert");
             HttpInit = Bind<HttpInitFn>(resolve, "ml_engine_http_init");
             OpenUrl = Bind<OpenUrlFn>(resolve, "ml_engine_open_url");
@@ -385,6 +382,12 @@ namespace MoonlightWmpHost
             family = _esplusFamily;
             report = _esplusReport;
             return PtrString(_esplusProbeResultName(_esplusProbeResult));
+        }
+
+        internal int StartConfiguredSession(ref SessionConfig config)
+        {
+            config.StructSize = Marshal.SizeOf(typeof(SessionConfig));
+            return StartSessionConfig(ref config);
         }
 
         internal int ReadLastError(out string diagnostic)
