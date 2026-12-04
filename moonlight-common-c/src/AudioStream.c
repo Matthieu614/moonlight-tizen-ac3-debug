@@ -51,7 +51,7 @@ static void recordAudioTimingReceive(PRTP_PACKET rtp) {
 
     sample = __atomic_add_fetch(&audioTimingRxLogCount, 1, __ATOMIC_RELAXED);
     if (sample <= 4 || (rtp->sequenceNumber & 31u) == 0) {
-        Limelog("Audio timing RX seq=%u rtp_ts=%u mono_us=%llu\\n",
+        Limelog("Audio timing RX seq=%u rtp_ts=%u mono_us=%llu\n",
                 rtp->sequenceNumber, rtp->timestamp, (unsigned long long)monoUs);
     }
 }
@@ -72,7 +72,7 @@ static void logAudioTimingSubmit(PRTP_PACKET rtp) {
     if (sample <= 4 || (rtp->sequenceNumber & 31u) == 0) {
         recovered = atomic_load_explicit(&rtpAudioQueue.stats.packetCountFecRecovered,
                                          memory_order_relaxed);
-        Limelog("Audio timing SUBMIT seq=%u rtp_ts=%u rx_mono_us=%llu submit_mono_us=%llu rx_to_submit_us=%llu fec_recovered_total=%u\\n",
+        Limelog("Audio timing SUBMIT seq=%u rtp_ts=%u rx_mono_us=%llu submit_mono_us=%llu rx_to_submit_us=%llu fec_recovered_total=%u\n",
                 rtp->sequenceNumber, rtp->timestamp,
                 (unsigned long long)receiveMonoUs, (unsigned long long)monoUs,
                 (unsigned long long)(receiveMonoUs != 0 && monoUs >= receiveMonoUs
