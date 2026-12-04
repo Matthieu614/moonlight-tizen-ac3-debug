@@ -478,7 +478,7 @@ static bool test_metadata_callback_pairs_balance(void)
             __atomic_load_n(&g_metadata_observer_calls, __ATOMIC_RELAXED);
         if (pending != 0 || observed != i + 1u) {
             fprintf(stderr,
-                    "Metadata callback pair %u unbalanced: pending=%llu observed=%u\\n",
+                    "Metadata callback pair %u unbalanced: pending=%llu observed=%u\n",
                     i, (unsigned long long)pending, observed);
             return false;
         }
