@@ -23,7 +23,7 @@ typedef struct {
   volatile int      recovery_state; /* retained ABI field; 2 records native resource conflict */
   volatile int32_t  depth_ms;       /* video: last pts - playing_time; INT32_MIN when unavailable */
   volatile int32_t  audio_depth_ms;  /* raw audio PTS - playback clock */
-   volatile int32_t  audio_depth_aligned_ms; /* audio depth minus current video NUDGE correction; diagnostic only */
+  volatile int32_t  audio_depth_aligned_ms; /* audio depth minus current video NUDGE correction; diagnostic only */
   volatile uint32_t playing_ms;     /* UINT32_MAX when playback clock unavailable */
   volatile uint32_t fps_submitted;  /* accepted video packets/sec, independent of player clock */
   volatile uint32_t video_format, video_width, video_height, video_fps, h264_level_idc;
