@@ -899,6 +899,7 @@ static bool test_audio_sync_rejection_preserves_pending_fifo(void)
     unsigned saved_count;
     size_t saved_bytes;
     uint64_t saved_rebase_pts;
+    uint64_t now_ns = opus_monotonic_ns();
 
     memset(&pending, 0, sizeof(pending));
     pending.payload = queued_payload;
@@ -915,7 +916,7 @@ static bool test_audio_sync_rejection_preserves_pending_fifo(void)
     current.duration_ns = 20000000ull;
     current.pts_ns = 1000000000ull;
 
-    audio_sync_test_configure(1, 0, 5000000000ull);
+    audio_sync_test_configure(1, 0, now_ns);
     s_audio_sync_diag.estimated_end_ns = 120000000ull;
     audio_diag_reset_session();
 
