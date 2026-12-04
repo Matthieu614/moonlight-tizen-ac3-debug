@@ -42,15 +42,70 @@ var pendingPreviewPublication = null;
 
 var SERVICE_DEBUG_MODE = false;
 var serviceLogPath = '/home/owner/apps_rw/MoonLightS/data/preview-service.log';
+var serviceLogFallbackPath = 'documents/preview-service.log';
+var activeServiceLogPath = null;
+var serviceLogError = '';
+
+function writeServiceLog(path, mode, line) {
+  var file = tizen.filesystem.openFile(path, mode, true);
+  try {
+    if (line) file.writeString(line + '\n');
+  } finally {
+    file.close();
+  }
+}
+
+function initializeServiceLog() {
+  if (!SERVICE_DEBUG_MODE) return;
+  try {
+    writeServiceLog(serviceLogPath, 'w', '');
+    activeServiceLogPath = serviceLogPath;
+  } catch (primaryError) {
+    serviceLogError = 'Primary log path unavailable (' + serviceLogPath + '): ' + primaryError.message;
+    try {
+      writeServiceLog(serviceLogFallbackPath, 'w', '');
+      activeServiceLogPath = serviceLogFallbackPath;
+      writeServiceLog(activeServiceLogPath, 'a', serviceLogError);
+    } catch (fallbackError) {
+      serviceLogError += '; fallback log path unavailable (' + serviceLogFallbackPath + '): ' + fallbackError.message;
+    }
+  }
+}
 
 function log(message) {
   var line = new Date().toISOString() + ' [SmartHub Service] ' + message;
   console.log(line);
-  if (SERVICE_DEBUG_MODE && fs) {
+  if (!SERVICE_DEBUG_MODE) return;
+
+  if (!activeServiceLogPath) {
     try {
-      fs.appendFileSync(serviceLogPath, line + '\n');
-    } catch (e) {
-      console.error('[SmartHub Service] Could not write ' + serviceLogPath + ': ' + e.message);
+      writeServiceLog(serviceLogPath, 'a', line);
+      activeServiceLogPath = serviceLogPath;
+      return;
+    } catch (primaryError) {
+      serviceLogError = 'Primary log path unavailable (' + serviceLogPath + '): ' + primaryError.message;
+      try {
+        writeServiceLog(serviceLogFallbackPath, 'a', serviceLogError + '\n' + line);
+        activeServiceLogPath = serviceLogFallbackPath;
+        return;
+      } catch (fallbackError) {
+        serviceLogError += '; fallback log path unavailable (' + serviceLogFallbackPath + '): ' + fallbackError.message;
+        return;
+      }
+    }
+  }
+
+  try {
+    writeServiceLog(activeServiceLogPath, 'a', line);
+  } catch (writeError) {
+    var failedPath = activeServiceLogPath;
+    activeServiceLogPath = null;
+    serviceLogError = 'Could not append to ' + failedPath + ': ' + writeError.message;
+    try {
+      writeServiceLog(serviceLogFallbackPath, 'a', serviceLogError + '\n' + line);
+      activeServiceLogPath = serviceLogFallbackPath;
+    } catch (fallbackError) {
+      serviceLogError += '; fallback log path unavailable (' + serviceLogFallbackPath + '): ' + fallbackError.message;
     }
   }
 }
@@ -304,13 +359,7 @@ function handleDataInRequest() {
 }
 
 module.exports.onStart = function() {
-  if (SERVICE_DEBUG_MODE && fs) {
-    try {
-      fs.writeFileSync(serviceLogPath, '');
-    } catch (e) {
-      console.error('[SmartHub Service] Could not reset ' + serviceLogPath + ': ' + e.message);
-    }
-  }
+  initializeServiceLog();
   log('Service started.');
 };
 
