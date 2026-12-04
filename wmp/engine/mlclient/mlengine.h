@@ -145,6 +145,33 @@ uint32_t ml_engine_take_opus_software_decode_average_us(void);
 /* Returns the Common C negotiated media-encryption bitmask, or -1 while unknown. */
 int ml_engine_get_encryption_status(void);
 
+/* Complete, versioned startup configuration. Keep fields in lockstep with
+ * EngineApi.SessionConfig in the managed WMP host. */
+typedef struct ml_engine_session_config {
+  int32_t struct_size;
+  const char *host;
+  int32_t width, height, fps, bitrate_kbps;
+  const char *rikey_hex;
+  int32_t rikeyid;
+  const char *app_version;
+  const char *gfe_version;
+  const char *rtsp_url;
+  int32_t server_codec_mode_support;
+  const char *video_codec;
+  int32_t hdr;
+  const char *audio_config;
+  int32_t full_range;
+  int32_t audio_enabled;
+  int32_t game_mode;
+  int32_t debug_mode;
+  int32_t audio_sync_enabled;
+  int32_t frame_pacing_enabled;
+  int32_t dolby_passthrough_enabled;
+  int32_t performance_stats_enabled;
+  int32_t connection_warnings_enabled;
+} ml_engine_session_config;
+int ml_engine_start_session_config(const ml_engine_session_config *config);
+
 /* Same as ml_engine_start_session(), plus the encoder color configuration:
  * full_range != 0 selects the full color range, 0 the limited range.
  * The colorspace is derived from the stream: Rec.2020 for HDR (HEVC only),
