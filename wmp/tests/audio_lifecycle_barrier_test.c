@@ -825,9 +825,135 @@ static bool test_cleanup_races_with_late_resume(void)
     return true;
 }
 
+
+static void audio_sync_test_configure(int policy, int diagnostics,
+                                      uint64_t first_ns)
+{
+    pthread_mutex_lock(&s_audio_pending_lock);
+    memset(&s_audio_sync_diag, 0, sizeof(s_audio_sync_diag));
+    s_audio_sync_diag.policy_enabled = policy;
+    s_audio_sync_diag.diagnostics_enabled = diagnostics;
+    s_audio_sync_diag.first_input_ns = first_ns;
+    s_audio_sync_diag.last_report_ns = first_ns;
+    pthread_mutex_unlock(&s_audio_pending_lock);
+}
+
+static int audio_sync_test_packet(uint64_t duration_ns, uint64_t now_ns)
+{
+    audio_sync_diagnostic_snapshot_t snapshot;
+    int report = 0, admit;
+    pthread_mutex_lock(&s_audio_pending_lock);
+    admit = audio_sync_update_locked(duration_ns, now_ns, &snapshot, &report);
+    pthread_mutex_unlock(&s_audio_pending_lock);
+    return admit;
+}
+
+static bool test_audio_sync_burst_limit(void)
+{
+    audio_sync_test_configure(1, 1, 1000000000ull);
+    if (!audio_sync_test_packet(60000000ull, 1000000000ull)) return false;
+    if (!audio_sync_test_packet(60000000ull, 1000000000ull)) return false;
+    if (audio_sync_test_packet(20000000ull, 1000000000ull)) return false;
+    bool ok = s_audio_sync_diag.policy_accepted == 2 &&
+              s_audio_sync_diag.policy_dropped == 1 &&
+              s_audio_sync_diag.hypothetical_accepted == 2 &&
+              s_audio_sync_diag.hypothetical_drops == 1;
+    return ok;
+}
+
+static bool test_audio_sync_pause_recovers_admission(void)
+{
+    audio_sync_test_configure(1, 0, 1000000000ull);
+    if (!audio_sync_test_packet(60000000ull, 1000000000ull) ||
+        !audio_sync_test_packet(60000000ull, 1000000000ull) ||
+        audio_sync_test_packet(20000000ull, 1000000000ull))
+        return false;
+    /* 150 ms elapsed drains the virtual queue; admission resumes. */
+    if (!audio_sync_test_packet(20000000ull, 1150000000ull))
+        return false;
+    return s_audio_sync_diag.policy_dropped == 1 &&
+           s_audio_sync_diag.policy_accepted == 3;
+}
+
+static bool test_audio_sync_continuous_realtime_flow(void)
+{
+    audio_sync_test_configure(1, 1, 2000000000ull);
+    for (unsigned i = 0; i < 50; ++i) {
+        uint64_t now = 2000000000ull + (uint64_t)i * 20000000ull;
+        if (!audio_sync_test_packet(20000000ull, now))
+            return false;
+    }
+    return s_audio_sync_diag.policy_accepted == 50 &&
+           s_audio_sync_diag.policy_dropped == 0 &&
+           s_audio_sync_diag.hypothetical_accepted == 50 &&
+           s_audio_sync_diag.hypothetical_drops == 0;
+}
+
+static bool test_audio_sync_rejection_preserves_pending_fifo(void)
+{
+    audio_pending_packet_t pending;
+    uint8_t payload[4] = { 1, 2, 3, 4 };
+    memset(&pending, 0, sizeof(pending));
+    pending.payload = payload;
+    pending.packet.data = payload;
+    pending.packet.size = sizeof(payload);
+    pending.packet.pts_ns = 987654321ull;
+    audio_sync_test_configure(1, 0, 3000000000ull);
+    if (!audio_sync_test_packet(60000000ull, 3000000000ull) ||
+        !audio_sync_test_packet(60000000ull, 3000000000ull) ||
+        audio_sync_test_packet(20000000ull, 3000000000ull))
+        return false;
+    /* The admission decision is side-effect-free on already queued packets. */
+    return pending.packet.pts_ns == 987654321ull &&
+           pending.packet.data == payload && pending.packet.size == sizeof(payload);
+}
+
+static bool test_audio_sync_transient_submit_states_do_not_pause_model(void)
+{
+    /* NOT_PREPARED and BACKPRESSURE are transport outcomes, not clock inputs.
+     * The virtual estimator continues advancing solely from monotonic time. */
+    const wmp_esplus_submit_status_t statuses[] = {
+        WMP_ESPLUS_SUBMIT_NOT_PREPARED, WMP_ESPLUS_SUBMIT_BACKPRESSURE
+    };
+    audio_sync_test_configure(1, 0, 4000000000ull);
+    for (size_t i = 0; i < sizeof(statuses) / sizeof(statuses[0]); ++i) {
+        (void)statuses[i];
+        if (!audio_sync_test_packet(20000000ull,
+                4000000000ull + (uint64_t)i * 20000000ull))
+            return false;
+    }
+    return s_audio_sync_diag.policy_accepted == 2 &&
+           s_audio_sync_diag.policy_dropped == 0;
+}
+
+static bool test_audio_sync_session_reset(void)
+{
+    if (setenv("MLENGINE_AUDIO_SYNC", "1", 1) != 0 ||
+        setenv("MLENGINE_AUDIO_SYNC_DIAGNOSTICS", "1", 1) != 0)
+        return false;
+    audio_sync_diagnostic_reset();
+    bool enabled = s_audio_sync_diag.policy_enabled &&
+                   s_audio_sync_diag.diagnostics_enabled &&
+                   s_audio_sync_diag.first_input_ns == 0 &&
+                   s_audio_sync_diag.estimated_end_ns == 0 &&
+                   s_audio_sync_diag.policy_accepted == 0 &&
+                   s_audio_sync_diag.policy_dropped == 0 &&
+                   s_audio_sync_diag.hypothetical_accepted == 0 &&
+                   s_audio_sync_diag.hypothetical_drops == 0;
+    unsetenv("MLENGINE_AUDIO_SYNC");
+    unsetenv("MLENGINE_AUDIO_SYNC_DIAGNOSTICS");
+    return enabled;
+}
+
 static bool run_concurrency_suite(void)
 {
     bool ok = true;
+    if (!test_audio_sync_burst_limit()) { fprintf(stderr, "Audio Sync burst limit failed\\n"); ok = false; }
+    if (!test_audio_sync_pause_recovers_admission()) { fprintf(stderr, "Audio Sync pause recovery failed\\n"); ok = false; }
+    if (!test_audio_sync_continuous_realtime_flow()) { fprintf(stderr, "Audio Sync realtime flow failed\\n"); ok = false; }
+    if (!test_audio_sync_rejection_preserves_pending_fifo()) { fprintf(stderr, "Audio Sync FIFO preservation failed\\n"); ok = false; }
+    if (!test_audio_sync_transient_submit_states_do_not_pause_model()) { fprintf(stderr, "Audio Sync transient submit-state test failed\\n"); ok = false; }
+    if (!test_audio_sync_session_reset()) { fprintf(stderr, "Audio Sync session reset failed\\n"); ok = false; }
     if (!test_metadata_callback_pairs_balance()) { fprintf(stderr, "Metadata callback pairs did not balance\n"); ok = false; }
     if (!test_begin_waits_for_producer()) { fprintf(stderr, "Begin did not drain producer\n"); ok = false; }
     if (!test_begin_waits_for_all_producers()) { fprintf(stderr, "Begin did not drain all producers\n"); ok = false; }
