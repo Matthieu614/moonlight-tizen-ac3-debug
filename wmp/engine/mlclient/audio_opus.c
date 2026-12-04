@@ -48,6 +48,9 @@ static int s_audio_rebuilding;
 static int s_audio_closing;
 static unsigned s_audio_active_producers;
 static unsigned s_audio_rebuild_target_generation;
+/* Bridges ar_decodePlay() to the immediately following metadata callback. */
+static __thread int s_audio_metadata_callback_pending;
+static volatile uint64_t s_audio_metadata_callbacks_pending;
 
 
 /*
@@ -127,6 +130,15 @@ static volatile uint64_t s_audio_sample_metadata_trace_dropped;
 static volatile int s_audio_sample_metadata_trace_stop_requested;
 static volatile int s_audio_sample_metadata_trace_active;
 static pthread_t s_audio_sample_metadata_trace_thread;
+typedef struct {
+    volatile uint64_t attempted_total;
+    volatile uint64_t enqueued_total;
+    volatile uint64_t written_total;
+    volatile uint64_t dropped_total;
+    volatile uint64_t enqueued_by_origin[3];
+    volatile uint64_t written_by_origin[3];
+} audio_sample_metadata_trace_counters_t;
+static audio_sample_metadata_trace_counters_t s_audio_sample_metadata_trace_counters;
 #endif
 
 /* EMSS-compatible audio queue estimate, deliberately diagnostic-only in WMP.
@@ -303,6 +315,11 @@ static void *audio_sample_metadata_trace_worker(void *unused)
                 origin, (unsigned)entry.sequence_number, (unsigned)entry.rtp_timestamp,
                 (unsigned long long)entry.receive_time_us,
                 (unsigned long long)entry.recovery_time_us, entry.sample_length);
+            __atomic_fetch_add(&s_audio_sample_metadata_trace_counters.written_total,
+                               1ull, __ATOMIC_RELAXED);
+            if (entry.origin < 3u)
+                __atomic_fetch_add(&s_audio_sample_metadata_trace_counters.written_by_origin[entry.origin],
+                                   1ull, __ATOMIC_RELAXED);
             continue;
         }
 
@@ -323,6 +340,8 @@ static void audio_sample_metadata_trace_start(void)
     __atomic_store_n(&s_audio_sample_metadata_trace_head, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&s_audio_sample_metadata_trace_tail, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&s_audio_sample_metadata_trace_dropped, 0, __ATOMIC_RELAXED);
+    memset(&s_audio_sample_metadata_trace_counters, 0, sizeof(s_audio_sample_metadata_trace_counters));
+    __atomic_store_n(&s_audio_metadata_callbacks_pending, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&s_audio_sample_metadata_trace_stop_requested, 0, __ATOMIC_RELAXED);
     result = pthread_create(&s_audio_sample_metadata_trace_thread, NULL,
                             audio_sample_metadata_trace_worker, NULL);
@@ -342,6 +361,17 @@ static void audio_sample_metadata_trace_stop(void)
     __atomic_store_n(&s_audio_sample_metadata_trace_stop_requested, 1, __ATOMIC_RELEASE);
     pthread_join(s_audio_sample_metadata_trace_thread, NULL);
     __atomic_store_n(&s_audio_sample_metadata_trace_active, 0, __ATOMIC_RELEASE);
+    MLT_DIAG("audio_metadata_trace_summary attempted_total=%llu enqueued_total=%llu written_total=%llu dropped_total=%llu received_enqueued=%llu received_written=%llu fec_enqueued=%llu fec_written=%llu plc_enqueued=%llu plc_written=%llu",
+        (unsigned long long)__atomic_load_n(&s_audio_sample_metadata_trace_counters.attempted_total, __ATOMIC_RELAXED),
+        (unsigned long long)__atomic_load_n(&s_audio_sample_metadata_trace_counters.enqueued_total, __ATOMIC_RELAXED),
+        (unsigned long long)__atomic_load_n(&s_audio_sample_metadata_trace_counters.written_total, __ATOMIC_RELAXED),
+        (unsigned long long)__atomic_load_n(&s_audio_sample_metadata_trace_counters.dropped_total, __ATOMIC_RELAXED),
+        (unsigned long long)__atomic_load_n(&s_audio_sample_metadata_trace_counters.enqueued_by_origin[0], __ATOMIC_RELAXED),
+        (unsigned long long)__atomic_load_n(&s_audio_sample_metadata_trace_counters.written_by_origin[0], __ATOMIC_RELAXED),
+        (unsigned long long)__atomic_load_n(&s_audio_sample_metadata_trace_counters.enqueued_by_origin[1], __ATOMIC_RELAXED),
+        (unsigned long long)__atomic_load_n(&s_audio_sample_metadata_trace_counters.written_by_origin[1], __ATOMIC_RELAXED),
+        (unsigned long long)__atomic_load_n(&s_audio_sample_metadata_trace_counters.enqueued_by_origin[2], __ATOMIC_RELAXED),
+        (unsigned long long)__atomic_load_n(&s_audio_sample_metadata_trace_counters.written_by_origin[2], __ATOMIC_RELAXED));
 }
 
 static void audio_sample_metadata_trace_enqueue(const AUDIO_SAMPLE_METADATA *metadata,
@@ -353,10 +383,14 @@ static void audio_sample_metadata_trace_enqueue(const AUDIO_SAMPLE_METADATA *met
     if (!__atomic_load_n(&s_audio_sample_metadata_trace_active, __ATOMIC_ACQUIRE))
         return;
 
+    __atomic_fetch_add(&s_audio_sample_metadata_trace_counters.attempted_total,
+                       1ull, __ATOMIC_RELAXED);
     head = __atomic_load_n(&s_audio_sample_metadata_trace_head, __ATOMIC_RELAXED);
     tail = __atomic_load_n(&s_audio_sample_metadata_trace_tail, __ATOMIC_ACQUIRE);
     if (head - tail >= AUDIO_SAMPLE_METADATA_TRACE_QUEUE_SIZE) {
         __atomic_fetch_add(&s_audio_sample_metadata_trace_dropped, 1ull, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&s_audio_sample_metadata_trace_counters.dropped_total,
+                           1ull, __ATOMIC_RELAXED);
         return;
     }
 
@@ -367,6 +401,11 @@ static void audio_sample_metadata_trace_enqueue(const AUDIO_SAMPLE_METADATA *met
     entry->recovery_time_us = metadata->recoveryTimeUs;
     entry->sample_length = sample_length;
     entry->origin = (unsigned)metadata->origin;
+    __atomic_fetch_add(&s_audio_sample_metadata_trace_counters.enqueued_total,
+                       1ull, __ATOMIC_RELAXED);
+    if (entry->origin < 3u)
+        __atomic_fetch_add(&s_audio_sample_metadata_trace_counters.enqueued_by_origin[entry->origin],
+                           1ull, __ATOMIC_RELAXED);
     __atomic_store_n(&s_audio_sample_metadata_trace_head, head + 1u, __ATOMIC_RELEASE);
 }
 #endif
@@ -1032,6 +1071,7 @@ static void ar_stop(void)
 
 static void ar_cleanup(void)
 {
+    const struct timespec metadata_drain_delay = { 0, 1000000L };
     pthread_mutex_lock(&s_audio_lifecycle_lock);
     s_audio_accepting = 0;
     s_audio_rebuilding = 0;
@@ -1041,8 +1081,12 @@ static void ar_cleanup(void)
     while (s_audio_active_producers != 0)
         pthread_cond_wait(&s_audio_lifecycle_cond, &s_audio_lifecycle_lock);
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
+    /* The legacy callback hands off a pending token to the immediately
+     * following metadata callback. Wait without making that callback lock. */
+    while (__atomic_load_n(&s_audio_metadata_callbacks_pending, __ATOMIC_ACQUIRE) != 0)
+        nanosleep(&metadata_drain_delay, NULL);
 #ifdef MLT_TRACE
-    /* All producers have exited; drain queued metadata before renderer teardown. */
+    /* All metadata callbacks have exited; drain queued records before teardown. */
     audio_sample_metadata_trace_stop();
 #endif
     audio_diag_report(1);
@@ -1074,6 +1118,7 @@ static void ar_decodePlay(char *data, int len)
     wmp_esplus_packet_t packet;
     uint64_t duration_ns;
 
+    s_audio_metadata_callback_pending = 0;
     if (!data || len <= 0) return;
 
     pthread_mutex_lock(&s_audio_lifecycle_lock);
@@ -1082,6 +1127,7 @@ static void ar_decodePlay(char *data, int len)
         return;
     }
     ++s_audio_active_producers;
+    s_audio_metadata_callback_pending = 1;
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
 
     audio_diag_record_input((uint32_t)len);
@@ -1208,6 +1254,8 @@ static void ar_decodePlay(char *data, int len)
         (uint32_t)__atomic_load_n(&s_audio_codec_candidate, __ATOMIC_ACQUIRE));
 producer_done:
     audio_diag_report(0);
+    if (s_audio_metadata_callback_pending)
+        __atomic_fetch_add(&s_audio_metadata_callbacks_pending, 1ull, __ATOMIC_RELEASE);
     pthread_mutex_lock(&s_audio_lifecycle_lock);
     --s_audio_active_producers;
     if (s_audio_active_producers == 0)
@@ -1222,13 +1270,17 @@ static void ar_decodePlayWithMetadata(char *data, int len,
                                       const AUDIO_SAMPLE_METADATA *metadata)
 {
     (void)data;
-    if (!metadata)
-        return;
+    if (s_audio_metadata_callback_pending) {
 #ifdef MLT_TRACE
-    audio_sample_metadata_trace_enqueue(metadata, len);
+        if (metadata)
+            audio_sample_metadata_trace_enqueue(metadata, len);
 #else
-    (void)len;
+        (void)len;
+        (void)metadata;
 #endif
+        s_audio_metadata_callback_pending = 0;
+        __atomic_fetch_sub(&s_audio_metadata_callbacks_pending, 1ull, __ATOMIC_RELEASE);
+    }
 }
 
 void AudEsplus_FillCallbacks(PAUDIO_RENDERER_CALLBACKS callbacks)
