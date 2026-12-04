@@ -427,6 +427,7 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
     pthread_mutex_unlock(&s_audio_pending_lock);
     if (sync_report) {
         int32_t audio_depth = __atomic_load_n(&esplus_stats.audio_depth_ms, __ATOMIC_RELAXED);
+        (void)audio_depth; /* MLT_DIAG compiles out in non-trace test builds. */
         MLT_DIAG("audio_sync sample elapsed_ms=%llu estimated_end_ms=%llu ahead_ms=%llu audio_depth_ms=%d packets=%llu hypothetical_accepted=%llu hypothetical_drops=%llu max_ahead_ms=%llu margin_ms=100 policy=observe_only",
             (unsigned long long)sync_snapshot.elapsed_ms,
             (unsigned long long)sync_snapshot.estimated_end_ms,
