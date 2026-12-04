@@ -5835,6 +5835,9 @@ function showAppsMode(keepInteractionLocked, afterShown, deferPostTransitionActi
 
 // Complete the non-visual Apps-mode work only after the stream transition has disappeared.
 function finishAppsModeAfterStreamTransition(skipNavigationAudioRestore) {
+  // Stream termination is final even when startup never reached video-ready.
+  // Clear both lifecycle guards before another Smart Hub deeplink is evaluated.
+  normalStreamStartupInProgress = false;
   isInGame = false;
   if (typeof syncScreensaverTimer === 'function') syncScreensaverTimer();
   if (!skipNavigationAudioRestore && typeof setNavigationSoundEnabled === 'function') {
@@ -7657,6 +7660,9 @@ function hideStreamTransitionBackground(afterHidden) {
       var hiddenTransitionLayer = document.getElementById('stream-transition-layer');
       if (hiddenTransitionLayer) hiddenTransitionLayer.classList.remove('stream-transition-compositing');
       streamTransitionVisible = false;
+      // The transition is now fully hidden; a later Smart Hub deeplink must
+      // not mistake the completed fade-out for an active stream lifecycle.
+      streamTransitionHiding = false;
       stopStreamTransitionFrameMetrics();
       if (streamTransitionAnimationFrame !== null) {
         window.cancelAnimationFrame(streamTransitionAnimationFrame);
