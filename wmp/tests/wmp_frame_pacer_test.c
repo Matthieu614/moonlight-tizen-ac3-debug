@@ -398,6 +398,22 @@ static void test_invalidate_wins_regression_reanchor_commit_race(void)
     wmp_frame_pacer_test_clock_disable();
 }
 
+static void test_audio_preroll_timeout_is_nonterminal(void)
+{
+    assert(esplus_prepare_watchdog_test_fire(
+        ESPLUS_TEST_WATCHDOG_AUDIO_PREROLL, 0, 0, 0) == 0);
+    assert(!esplus_prepare_watchdog_test_is_armed());
+
+    /* A stale transport must re-arm the bounded wait, not fail the player. */
+    assert(esplus_prepare_watchdog_test_fire(
+        ESPLUS_TEST_WATCHDOG_AUDIO_PREROLL, 0, 0, 1) == 0);
+    assert(esplus_prepare_watchdog_test_is_armed());
+
+    assert(esplus_prepare_watchdog_test_fire(
+        ESPLUS_TEST_WATCHDOG_AUDIO_PREROLL, 0, 0, 0) == 0);
+    assert(!esplus_prepare_watchdog_test_is_armed());
+}
+
 static void test_frame_pacer_helper_contract(void)
 {
     assert(wmp_frame_pacer_wait_ns(0, 100000000ull, 0) == 0);
@@ -409,6 +425,7 @@ static void test_frame_pacer_helper_contract(void)
 
 int main(void)
 {
+    test_audio_preroll_timeout_is_nonterminal();
     test_frame_pacer_helper_contract();
     test_nominal_cadences_keep_epoch();
     test_large_positive_gap_keeps_epoch();
