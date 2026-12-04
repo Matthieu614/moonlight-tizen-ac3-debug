@@ -360,6 +360,38 @@ fail:
     return -1;
 }
 
+static int run_pacing_init_fallback(void)
+{
+    test_state_t state;
+
+    esplus_frame_pacing_test_force_init_failure(1);
+    esplus_set_frame_pacing_enabled(1);
+    CHECK(video_transport_start() == 0);
+    CHECK(enqueue_idr() == 0);
+    {
+        struct timespec deadline = deadline_after_ms(TEST_TIMEOUT_MS);
+        CHECK(video_mock_wait_bp(&deadline) == 0);
+    }
+    CHECK(!esplus_frame_pacing_enabled());
+    get_state(&state);
+    CHECK(!state.stopping && !state.transitioning);
+    CHECK(__atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE) == 0);
+    CHECK(__atomic_load_n(&esplus_stats.transport_errors, __ATOMIC_ACQUIRE) == 0);
+    CHECK(video_mock_calls() == 1);
+    video_mock_release();
+    CHECK(wait_state(0, 0, 1) == 0);
+    CHECK(video_mock_calls() == 1);
+    CHECK(video_mock_errors() == 0);
+    video_transport_stop();
+    esplus_set_frame_pacing_enabled(0);
+    return 0;
+fail:
+    video_mock_release();
+    video_transport_stop();
+    esplus_set_frame_pacing_enabled(0);
+    return -1;
+}
+
 static int run_pacing_retry_once(void)
 {
     uint64_t calls_before, calls_after;
@@ -787,7 +819,7 @@ int main(int argc, char **argv)
 {
     int rc;
     if (argc != 2) {
-        fprintf(stderr, "usage: %s seek-accepted|seek-rejected|stop|stale-idr|preroll-gate|preroll-timeout|audio-registration-timeout|prepare-timeout|prepare-callbacks-complete|prepare-missing-video-ready|prepare-missing-done|watchdog-stale-player|watchdog-stale-transport|watchdog-close-submit|watchdog-prepare-inflight|pacing-cancel|seek-baseline|rebuild-stop-baseline|pacing-retry-once\n", argv[0]);
+        fprintf(stderr, "usage: %s seek-accepted|seek-rejected|stop|stale-idr|preroll-gate|preroll-timeout|audio-registration-timeout|prepare-timeout|prepare-callbacks-complete|prepare-missing-video-ready|prepare-missing-done|watchdog-stale-player|watchdog-stale-transport|watchdog-close-submit|watchdog-prepare-inflight|pacing-init-fallback|pacing-cancel|seek-baseline|rebuild-stop-baseline|pacing-retry-once\n", argv[0]);
         return 2;
     }
     if (video_mock_init() != 0) return 2;
@@ -806,6 +838,7 @@ int main(int argc, char **argv)
     else if (strcmp(argv[1], "watchdog-stale-transport") == 0) rc = run_watchdog_case(argv[1], ESPLUS_TEST_WATCHDOG_PREPARE, 0, 0, 1, 0, 1);
     else if (strcmp(argv[1], "watchdog-close-submit") == 0) rc = run_watchdog_close_submit_race();
     else if (strcmp(argv[1], "watchdog-prepare-inflight") == 0) rc = run_watchdog_prepare_inflight();
+    else if (strcmp(argv[1], "pacing-init-fallback") == 0) rc = run_pacing_init_fallback();
     else if (strcmp(argv[1], "pacing-cancel") == 0) rc = run_pacing_cancel();
     else if (strcmp(argv[1], "seek-baseline") == 0) rc = run_seek_baseline();
     else if (strcmp(argv[1], "rebuild-stop-baseline") == 0) rc = run_rebuild_stop_baseline();
