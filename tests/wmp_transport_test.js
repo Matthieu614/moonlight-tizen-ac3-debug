@@ -11,6 +11,7 @@ const infoEntries = [];
 const errorEntries = [];
 const manifest = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/tizen-manifest.xml'), 'utf8');
 const hostProtocol = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/HostProtocol.cs'), 'utf8');
+const engineApiCs = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/EngineApi.cs'), 'utf8');
 const engineAvoc = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/engine_avoc.c'), 'utf8');
 const engineApi = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/engine_api.c'), 'utf8');
 const esplusPlayer = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/esplus_player.c'), 'utf8');
@@ -220,6 +221,11 @@ assert.ok(hostProtocol.includes('audioDepthMs') &&
   hostProtocol.includes('stats.AudioDepthMs == Int32.MinValue') &&
   hostProtocol.includes('stats.AudioDepthMs.ToString(CultureInfo.InvariantCulture)'),
   'WMP status must publish ESPlus audio queue depth and represent unavailable samples as null');
+
+assert.ok(engineApiCs.includes('internal delegate int LastErrorFn([Out] byte[] buffer, int capacity);') &&
+  /LastError = Bind<LastErrorFn>\(resolve, "ml_engine_last_error"\)/.test(engineApiCs) &&
+  engineApiCs.includes('int code = LastError(bytes, bytes.Length);'),
+  'EngineApi must bind the native last-error delegate before ReadLastError can invoke it');
 
 assert.ok(messagesJs.includes("audioSyncEnabled: args[21] === true") &&
   wmpTransport.includes("audioSyncEnabled: payload.audioSyncEnabled === true") &&
