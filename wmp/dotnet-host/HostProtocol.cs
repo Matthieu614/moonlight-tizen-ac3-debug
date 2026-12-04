@@ -1907,20 +1907,12 @@ namespace MoonlightWmpHost
                     "; bitrateKbps=" + request.Bitrate.ToString(CultureInfo.InvariantCulture) +
                     "; audio=" + (request.AudioEnabled != 0 ? "enabled" : "disabled") +
                     "; gameMode=" + (request.GameMode != 0 ? "on" : "off"));
-                // Common C startup markers are emitted only for explicit Debug Mode sessions.
-                Environment.SetEnvironmentVariable("MLENGINE_DIAGNOSTICS",
-                    request.DebugMode != 0 ? "1" : "0");
                 bool audioSyncDiagnosticsEnabled = request.DebugMode != 0 &&
                     request.AudioEnabled != 0 && request.AudioSyncEnabled != 0;
-                Environment.SetEnvironmentVariable("MLENGINE_AUDIO_SYNC_DIAGNOSTICS",
-                    audioSyncDiagnosticsEnabled ? "1" : "0");
                 RecordDiagnostic("audio sync diagnostics: " +
                     (audioSyncDiagnosticsEnabled ? "enabled (observe-only)" : "disabled"));
-                _engine.SetFramePacingEnabled(request.FramePacing);
-                RecordDiagnostic("frame pacing: " + (request.FramePacing != 0 ? "enabled" : "disabled"));
-                _engine.SetDolbyPassthrough(request.AudioEnabled != 0 && request.OpticalOutputEnabled != 0 ? 1 : 0);
-                _engine.SetPerformanceStatsEnabled(0);
-                _engine.SetConnectionWarningsEnabled(request.DisableWarnings == 0 ? 1 : 0);
+                RecordDiagnostic("frame pacing: " +
+                    (request.FramePacing != 0 ? "enabled" : "disabled"));
                 startupDeadline = DateTime.UtcNow.AddSeconds(StartupTimeoutSeconds);
                 if (!NotifySupervisorStartupWatchdog(StartupTimeoutSeconds))
                 {
@@ -1933,15 +1925,33 @@ namespace MoonlightWmpHost
                 }
                 Log.Info("WMP_LIFECYCLE native_start_call_begin timeout_seconds=" +
                     StartupTimeoutSeconds.ToString(CultureInfo.InvariantCulture));
-                result = _engine.StartSessionV2(
-                    request.Host, request.Width, request.Height, request.Fps,
-                    request.Bitrate, request.Rikey, request.RikeyId,
-                    request.AppVersion, request.GfeVersion, request.RtspUrl,
-                    request.CodecMode, request.VideoCodec, request.Hdr,
-                    request.AudioConfig, request.FullRange, request.AudioEnabled,
-                    request.GameMode);
+                var nativeConfig = new EngineApi.SessionConfig();
+                nativeConfig.Host = request.Host;
+                nativeConfig.Width = request.Width;
+                nativeConfig.Height = request.Height;
+                nativeConfig.Fps = request.Fps;
+                nativeConfig.BitrateKbps = request.Bitrate;
+                nativeConfig.RikeyHex = request.Rikey;
+                nativeConfig.RikeyId = request.RikeyId;
+                nativeConfig.AppVersion = request.AppVersion;
+                nativeConfig.GfeVersion = request.GfeVersion;
+                nativeConfig.RtspUrl = request.RtspUrl;
+                nativeConfig.ServerCodecModeSupport = request.CodecMode;
+                nativeConfig.VideoCodec = request.VideoCodec;
+                nativeConfig.Hdr = request.Hdr;
+                nativeConfig.AudioConfig = request.AudioConfig;
+                nativeConfig.FullRange = request.FullRange;
+                nativeConfig.AudioEnabled = request.AudioEnabled;
+                nativeConfig.GameMode = request.GameMode;
+                nativeConfig.DebugMode = request.DebugMode;
+                nativeConfig.AudioSyncEnabled = request.AudioSyncEnabled;
+                nativeConfig.FramePacingEnabled = request.FramePacing;
+                nativeConfig.DolbyPassthroughEnabled = request.OpticalOutputEnabled;
+                nativeConfig.PerformanceStatsEnabled = 0;
+                nativeConfig.ConnectionWarningsEnabled = request.DisableWarnings == 0 ? 1 : 0;
+                result = _engine.StartConfiguredSession(ref nativeConfig);
 
-                RecordDiagnostic("host StartSessionV2 returned " + result.ToString(CultureInfo.InvariantCulture));
+                RecordDiagnostic("host StartSessionConfig returned " + result.ToString(CultureInfo.InvariantCulture));
                 // Flush startup callbacks immediately after the blocking native
                 // startup call returns; do not wait for the periodic fallback.
                 SendNewNativeDiagnosticLogs(appId, remotePort);
