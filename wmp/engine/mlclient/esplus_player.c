@@ -768,6 +768,7 @@ int esplus_frame_pacing_enabled(void)
  */
 static void *s_frame_pacing_pthread_lib;
 static void *s_frame_pacing_libc;
+static volatile int s_frame_pacing_loader_state;
 static int (*p_frame_pacing_pthread_once)(pthread_once_t *, void (*)(void));
 static int (*p_frame_pacing_mutex_lock)(pthread_mutex_t *);
 static int (*p_frame_pacing_mutex_unlock)(pthread_mutex_t *);
@@ -787,9 +788,18 @@ static int (*p_frame_pacing_clock_gettime)(clockid_t, struct timespec *);
 static int frame_pacing_posix_load(void)
 {
     const char *error;
+    int expected = 0;
+    int state = __atomic_load_n(&s_frame_pacing_loader_state, __ATOMIC_ACQUIRE);
 
-    if (s_frame_pacing_pthread_lib && s_frame_pacing_libc)
-        return 1;
+    if (state == 2) return 1;
+    if (state == -1) return 0;
+    if (!__atomic_compare_exchange_n(&s_frame_pacing_loader_state, &expected, 1,
+                                     0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        do {
+            state = __atomic_load_n(&s_frame_pacing_loader_state, __ATOMIC_ACQUIRE);
+        } while (state == 1);
+        return state == 2;
+    }
 
     s_frame_pacing_pthread_lib = dlopen("libpthread.so.0", RTLD_NOW | RTLD_LOCAL);
     if (!s_frame_pacing_pthread_lib)
@@ -813,6 +823,7 @@ static int frame_pacing_posix_load(void)
     LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_cond_broadcast, "pthread_cond_broadcast");
     LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_cond_timedwait, "pthread_cond_timedwait");
     LOAD_PACING_SYMBOL(s_frame_pacing_libc, p_frame_pacing_clock_gettime, "clock_gettime");
+    __atomic_store_n(&s_frame_pacing_loader_state, 2, __ATOMIC_RELEASE);
     MLT("frame pacing: POSIX symbols loaded dynamically");
     return 1;
 
@@ -833,6 +844,7 @@ fail:
     p_frame_pacing_cond_broadcast = NULL;
     p_frame_pacing_cond_timedwait = NULL;
     p_frame_pacing_clock_gettime = NULL;
+    __atomic_store_n(&s_frame_pacing_loader_state, -1, __ATOMIC_RELEASE);
     return 0;
 }
 
