@@ -137,7 +137,7 @@ const SyncFunctions = {
   framePacing, optimizeGames, rumbleFeedback, mouseEmulation, flipABfaceButtons, flipXYfaceButtons, audioBackend,
   audioConfig, opticalOutputEnabled, audioSync, audioJitter, playHostAudio, decryptHostAudio, videoCodec, hdrMode,
   fullRange, gameMode, disableWarnings, performanceStats, dolbyChannelLayout, dolbyDecodingMode, h264Level,
-  selectHoldStreamMenu, mouseEmulationStick, persistedStreamingEngine */
+  selectHoldStreamMenu, mouseEmulationStick, persistedStreamingEngine, forceSoftwareOpus */
   'startRequest': (...args) => {
     // Reset overlay state for every new session, including sessions started after
     // a previous stream set performanceStatsStreamTerminated.
@@ -176,10 +176,11 @@ const SyncFunctions = {
       : String(rawH264Level).replace(/\./g, '_');
     const selectHoldStreamMenu = !!args[34];
     const mouseEmulationStick = args[35] === 'left' ? 'left' : 'right';
+    const forceSoftwareOpus = args[37] === true || args[37] === 1 || args[37] === 'true';
     if (typeof Module.setDolbyAudioOptions === 'function') {
       Module.setDolbyAudioOptions(dolbyChannelLayout, dolbyDecodingMode);
     }
-    return Module.startStream(...args.slice(0, 31), h264Level, selectHoldStreamMenu, mouseEmulationStick);
+    return Module.startStream(...args.slice(0, 31), h264Level, selectHoldStreamMenu, mouseEmulationStick, forceSoftwareOpus);
   },
   // no parameters
   'stopRequest': (...args) => {
