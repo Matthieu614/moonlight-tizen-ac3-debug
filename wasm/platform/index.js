@@ -12651,6 +12651,17 @@ function loadUserDataCb() {
     completeAudioBackendPolicyLoad();
   });
 
+  console.log('%c[index.js, loadUserDataCb]', 'color: green;', 'Load stored forceSoftwareOpus preferences.');
+  getData('forceSoftwareOpus', function(previousValue) {
+    const storedValue = previousValue && previousValue.forceSoftwareOpus;
+    const enabled = storedValue === true || storedValue === 'true' || storedValue === 1;
+    const control = document.querySelector('#forceSoftwareOpusBtn');
+    if (control && control.MaterialSwitch) {
+      if (enabled) control.MaterialSwitch.on();
+      else control.MaterialSwitch.off();
+    }
+  });
+
   console.log('%c[index.js, loadUserDataCb]', 'color: green;', 'Load stored audioSync preferences.');
   getData('audioSync', function(previousValue) {
     if (previousValue.audioSync == null) {
