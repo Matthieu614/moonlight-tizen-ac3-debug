@@ -879,7 +879,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         (firstProbe || g_Instance->m_OpusPassthrough.load());
       bool useOpusPassthrough = false;
       if (forceSoftwareOpus) {
-        ClLogMessage("Software Opus decoding forced by user preference; skipping native Opus track probe\\n");
+        ClLogMessage("Software Opus decoding forced by user preference; skipping native Opus track probe\n");
       }
 
       if (shouldConfigureOpus) {
