@@ -37,9 +37,6 @@ static volatile int g_video_ready_latched; /* 1 once ESPlus readiness is confirm
 static volatile int g_started;   /* 1 once LiStartConnection succeeded (needs LiStop) */
 
 /* The .NET host does not drive ml_engine_wait() as a blocking session loop. */
-extern int  input_init(void);                                      /* input_evdev.c */
-extern void input_shutdown(void);
-extern unsigned input_get_capabilities(void);
 extern int  gs_orchestrate(const char *host, unsigned short httpPort, unsigned short httpsPort,
                            int appId, const char *pin, STREAM_CONFIGURATION *sc,
                            SERVER_INFORMATION *si, const char *datadir);
@@ -284,9 +281,6 @@ static int start_connection(int game_mode) {
   }
   MLT("LiStartConnection -> 0");
   g_started = 1;
-  int in = input_init();
-  MLT("input_init -> %d", in);
-  if (in != 0) fprintf(stderr, "[ml] evdev input unavailable; browser input bridge remains active\n");
   fprintf(stderr, "[ml] streaming\n");
   return 0;
 }
@@ -387,10 +381,6 @@ int ml_engine_video_ready(void) {
 
 int ml_engine_get_encryption_status(void) {
   return LiGetEncryptionStatus();
-}
-
-int ml_engine_input_capabilities(void) {
-  return (int)input_get_capabilities();
 }
 
 int ml_engine_get_stats(ml_engine_stats *out) {
@@ -677,7 +667,6 @@ void ml_engine_stop(void) {
     g_started = 0;
     MLT("ml_engine_stop phase=connection_stop_begin");
     fprintf(stderr, "[ml] stopping, releasing overlay\n");
-    input_shutdown();
     LiStopConnection();   /* tears down stages -> video sink cleanup -> esplus_close */
     MLT("ml_engine_stop phase=connection_stop_complete");
   } else {
