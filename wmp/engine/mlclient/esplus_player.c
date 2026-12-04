@@ -786,7 +786,9 @@ static int (*p_frame_pacing_clock_gettime)(clockid_t, struct timespec *);
 
 static int frame_pacing_posix_load(void)
 {
+#ifndef WMP_ESPLUS_PACING_HARNESS
     const char *error;
+#endif
     int expected = 0;
     int state = __atomic_load_n(&s_frame_pacing_loader_state, __ATOMIC_ACQUIRE);
 
@@ -837,6 +839,7 @@ static int frame_pacing_posix_load(void)
     MLT("frame pacing: synchronization symbols resolved through active ESPlus player library handle");
     return 1;
 
+#ifndef WMP_ESPLUS_PACING_HARNESS
 fail:
     error = dlerror();
     (void)error; /* MLT may compile to a no-op in the test harness. */
@@ -855,6 +858,8 @@ fail:
     __atomic_store_n(&s_frame_pacing_loader_state, -1, __ATOMIC_RELEASE);
     return 0;
 }
+#endif
+
 #undef LOAD_PACING_SYMBOL
 
 static void frame_pacing_symbols_reset(void)
