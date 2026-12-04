@@ -892,6 +892,9 @@ static bool test_audio_sync_continuous_realtime_flow(void)
 static bool test_audio_sync_rejection_preserves_pending_fifo(void)
 {
     audio_pending_packet_t pending;
+    audio_pending_packet_t *saved_head, *saved_tail;
+    unsigned saved_count;
+    size_t saved_bytes;
     uint8_t payload[4] = { 1, 2, 3, 4 };
     memset(&pending, 0, sizeof(pending));
     pending.payload = payload;
@@ -899,29 +902,44 @@ static bool test_audio_sync_rejection_preserves_pending_fifo(void)
     pending.packet.size = sizeof(payload);
     pending.packet.pts_ns = 987654321ull;
     audio_sync_test_configure(1, 0, 3000000000ull);
-    if (!audio_sync_test_packet(60000000ull, 3000000000ull) ||
-        !audio_sync_test_packet(60000000ull, 3000000000ull) ||
-        audio_sync_test_packet(20000000ull, 3000000000ull))
-        return false;
-    /* The admission decision is side-effect-free on already queued packets. */
-    return pending.packet.pts_ns == 987654321ull &&
-           pending.packet.data == payload && pending.packet.size == sizeof(payload);
+
+    pthread_mutex_lock(&s_audio_pending_lock);
+    saved_head = s_audio_pending_head;
+    saved_tail = s_audio_pending_tail;
+    saved_count = s_audio_pending_count;
+    saved_bytes = s_audio_pending_bytes;
+    s_audio_pending_head = s_audio_pending_tail = &pending;
+    s_audio_pending_count = 1;
+    s_audio_pending_bytes = sizeof(payload);
+    pthread_mutex_unlock(&s_audio_pending_lock);
+
+    bool accepted = audio_sync_test_packet(60000000ull, 3000000000ull) &&
+                    audio_sync_test_packet(60000000ull, 3000000000ull);
+    bool rejected = !audio_sync_test_packet(20000000ull, 3000000000ull);
+
+    pthread_mutex_lock(&s_audio_pending_lock);
+    bool unchanged = s_audio_pending_head == &pending &&
+                     s_audio_pending_tail == &pending &&
+                     s_audio_pending_count == 1 &&
+                     s_audio_pending_bytes == sizeof(payload) &&
+                     pending.packet.pts_ns == 987654321ull &&
+                     pending.packet.data == payload;
+    s_audio_pending_head = saved_head;
+    s_audio_pending_tail = saved_tail;
+    s_audio_pending_count = saved_count;
+    s_audio_pending_bytes = saved_bytes;
+    pthread_mutex_unlock(&s_audio_pending_lock);
+    return accepted && rejected && unchanged;
 }
 
-static bool test_audio_sync_transient_submit_states_do_not_pause_model(void)
+static bool test_audio_sync_model_ignores_transport_status(void)
 {
-    /* NOT_PREPARED and BACKPRESSURE are transport outcomes, not clock inputs.
-     * The virtual estimator continues advancing solely from monotonic time. */
-    const wmp_esplus_submit_status_e statuses[] = {
-        WMP_ESPLUS_SUBMIT_NOT_PREPARED, WMP_ESPLUS_SUBMIT_BACKPRESSURE
-    };
+    /* The admission estimator deliberately has no ESPlus status input.
+     * Its virtual clock continues to advance during either transient state. */
     audio_sync_test_configure(1, 0, 4000000000ull);
-    for (size_t i = 0; i < sizeof(statuses) / sizeof(statuses[0]); ++i) {
-        (void)statuses[i];
-        if (!audio_sync_test_packet(20000000ull,
-                4000000000ull + (uint64_t)i * 20000000ull))
-            return false;
-    }
+    if (!audio_sync_test_packet(20000000ull, 4000000000ull) ||
+        !audio_sync_test_packet(20000000ull, 4020000000ull))
+        return false;
     return s_audio_sync_diag.policy_accepted == 2 &&
            s_audio_sync_diag.policy_dropped == 0;
 }
@@ -952,7 +970,7 @@ static bool run_concurrency_suite(void)
     if (!test_audio_sync_pause_recovers_admission()) { fprintf(stderr, "Audio Sync pause recovery failed\\n"); ok = false; }
     if (!test_audio_sync_continuous_realtime_flow()) { fprintf(stderr, "Audio Sync realtime flow failed\\n"); ok = false; }
     if (!test_audio_sync_rejection_preserves_pending_fifo()) { fprintf(stderr, "Audio Sync FIFO preservation failed\\n"); ok = false; }
-    if (!test_audio_sync_transient_submit_states_do_not_pause_model()) { fprintf(stderr, "Audio Sync transient submit-state test failed\\n"); ok = false; }
+    if (!test_audio_sync_model_ignores_transport_status()) { fprintf(stderr, "Audio Sync transient submit-state test failed\\n"); ok = false; }
     if (!test_audio_sync_session_reset()) { fprintf(stderr, "Audio Sync session reset failed\\n"); ok = false; }
     if (!test_metadata_callback_pairs_balance()) { fprintf(stderr, "Metadata callback pairs did not balance\n"); ok = false; }
     if (!test_begin_waits_for_producer()) { fprintf(stderr, "Begin did not drain producer\n"); ok = false; }
