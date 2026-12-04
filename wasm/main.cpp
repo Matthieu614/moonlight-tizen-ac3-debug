@@ -501,7 +501,7 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   m_OpticalOutputEnabled = opticalOutputEnabled;
   m_ForceSoftwareOpus = forceSoftwareOpus && audioBackend == "EMSS";
   if (m_ForceSoftwareOpus) {
-    ClLogMessage("Software Opus decoding forced by user preference; native Opus passthrough will be skipped\\n");
+    ClLogMessage("Software Opus decoding forced by user preference; native Opus passthrough will be skipped\n");
   }
   PostToJs("Setting the Audio synchronization to: " + std::to_string(audioSync));
   PostToJs("Setting the Audio jitter buffer to: " + std::to_string(audioJitterMs) + " ms");
