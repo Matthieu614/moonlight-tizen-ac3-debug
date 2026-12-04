@@ -25,6 +25,7 @@ void AudEsplus_EndAudioRebuild(unsigned generation);
 #define ESPLUS_TEST_WATCHDOG_PREROLL 1
 #define ESPLUS_TEST_WATCHDOG_AUDIO_REGISTRATION 2
 #define ESPLUS_TEST_WATCHDOG_PREPARE 3
+#define ESPLUS_TEST_WATCHDOG_AUDIO_PREROLL 4
 int esplus_prepare_watchdog_test_fire(int stage, unsigned callback_mask,
                                       int stale_player, int stale_transport);
 int esplus_prepare_watchdog_test_is_armed(void);
