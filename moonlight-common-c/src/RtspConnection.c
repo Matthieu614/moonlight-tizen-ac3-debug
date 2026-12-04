@@ -9,6 +9,13 @@
 #define RTSP_RETRY_DELAY_MS 500
 #define MAX_RTSP_RESPONSE_SIZE (1024 * 1024)
 
+#if defined(LC_DEBUG)
+#define WMP_NET_DIAG(format, ...) \
+    Limelog("[wmp-net-diag] " format "\n", ##__VA_ARGS__)
+#else
+#define WMP_NET_DIAG(...) ((void)0)
+#endif
+
 static int currentSeqNumber;
 static char rtspTargetUrl[256];
 static char* sessionIdString;
@@ -1408,6 +1415,12 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
         RTSP_MESSAGE response;
         int error = -1;
         char* pingPayload;
+        char* transportHeader;
+        bool videoPortParsed;
+        size_t pingPayloadLen;
+        size_t pingPayloadIndex;
+        char pingPayloadHex[sizeof(VideoPingPayload.payload) * 2 + 1];
+        char remoteIp[URLSAFESTRING_LEN];
 
         if (!setupStream(&response,
                          AppVersionQuad[0] >= 5 ? "streamid=video/0/0" : "streamid=video",
@@ -1433,7 +1446,8 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
 
         // Parse the video port out of the RTSP SETUP response
         LC_ASSERT(VideoPortNumber == 0);
-        if (!parseServerPortFromTransport(&response, &VideoPortNumber)) {
+        videoPortParsed = parseServerPortFromTransport(&response, &VideoPortNumber);
+        if (!videoPortParsed) {
             // Use the well known port if parsing fails
             VideoPortNumber = 47998;
 
@@ -1442,6 +1456,22 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
         else {
             Limelog("Video port: %u\n", VideoPortNumber);
         }
+
+        transportHeader = getOptionContent(response.options, "Transport");
+        pingPayloadLen = pingPayload != NULL ? strlen(pingPayload) : 0;
+        for (pingPayloadIndex = 0; pingPayloadIndex < sizeof(VideoPingPayload.payload); pingPayloadIndex++) {
+            snprintf(&pingPayloadHex[pingPayloadIndex * 2], 3, "%02x",
+                     (unsigned char)VideoPingPayload.payload[pingPayloadIndex]);
+        }
+        pingPayloadHex[sizeof(VideoPingPayload.payload) * 2] = '\0';
+        addrToUrlSafeString(&RemoteAddr, remoteIp, sizeof(remoteIp));
+        WMP_NET_DIAG("RTSP video SETUP accepted status=%d remote=%s rtsp_port=%u transport=%s server_port_parsed=%d video_port=%u ping_payload_present=%d ping_payload_len=%u ping_payload_hex=%s",
+                     response.message.response.statusCode,
+                     remoteIp, (unsigned int)RtspPortNumber,
+                     transportHeader != NULL ? transportHeader : "(missing)",
+                     videoPortParsed, (unsigned int)VideoPortNumber,
+                     pingPayload != NULL, (unsigned int)pingPayloadLen,
+                     pingPayloadHex);
 
         // With no audio SETUP, the video SETUP provides the RTSP session token.
         if (!AudioTransportEnabled) {
@@ -1532,6 +1562,9 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
             goto Exit;
         }
 
+        WMP_NET_DIAG("RTSP ANNOUNCE accepted status=%d",
+                     response.message.response.statusCode);
+
         // The codec is active only when the server explicitly confirms the exact selection.
         // A missing or mismatched header leaves the existing Opus path unchanged.
         // Try both SDP attributes and RTSP response headers. The current Dolby
@@ -1602,6 +1635,9 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
             goto Exit;
         }
 
+        WMP_NET_DIAG("RTSP PLAY accepted status=%d target=/ video_port=%u",
+                     response.message.response.statusCode,
+                     (unsigned int)VideoPortNumber);
         freeMessage(&response);
     }
     else {

@@ -15,23 +15,24 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v7
 
-      - name: Check JavaScript syntax and gamepad regression tests
+      - name: Check JavaScript syntax and regression tests
         shell: bash
         run: |
           set -euo pipefail
           node --check wasm/platform/index.js
           node --check wasm/platform/ambient_ground_vanta.js
           node --check wasm/platform/ambient_cells_vanta.js
-          node --check wasm/platform/ambient_pipelines_webgl.js
+          node --check wasm/platform/ambient_bands_webgl.js
+          node --check wasm/platform/ambient_bubbles_webgl.js
+          node --check wasm/platform/ambient_symbols_webgl.js
+          node --check wasm/platform/ambient_waves_webgl.js
           node --check wasm/platform/messages.js
           node --check wasm/static/js/i18n-sync.js
           node wasm/static/js/i18n-sync.js --check
           node tests/gamepad_mask_test.js
-          node tests/ambient_ground_test.js
-          node tests/ambient_cells_test.js
-          node tests/ambient_pipelines_test.js
-          node tests/ambient_webgl_preview_test.js
-          node tests/ambient_startup_test.js
+          node tests/ambilight_lifecycle_test.js
+          node tests/navigation_menu_focus_test.js
+          node tests/navigation_restore_focus_test.js
           node tests/wmp_transport_test.js
 
       - name: Check WMP video PTS precision
