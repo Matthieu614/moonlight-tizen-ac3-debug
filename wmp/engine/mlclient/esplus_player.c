@@ -1496,8 +1496,8 @@ void esplus_sample_tick(uint64_t now_ms)
                     if (now_ms >= s_diag_nudge_log_ms &&
                         now_ms - s_diag_nudge_log_ms >= 1000) {
                         s_diag_nudge_log_ms = now_ms;
-                        MLT("nudge sample active=1 depth_ms=%d lead_ms=%d corr_us=%lld cap_us=%lld saturated=%d sat_consecutive_samples=%u sat_duration_ms=%llu sat_total_ms=%llu sat_events=%llu sat_max_consecutive_samples=%u accepted_pts_ms=%llu playback_ms=%llu fresh=%d",
-                            esplus_stats.depth_ms, lead, (long long)correction_us,
+                        MLT("nudge sample active=1 depth_ms=%d audio_depth_ms=%d lead_ms=%d corr_us=%lld cap_us=%lld saturated=%d sat_consecutive_samples=%u sat_duration_ms=%llu sat_total_ms=%llu sat_events=%llu sat_max_consecutive_samples=%u accepted_pts_ms=%llu playback_ms=%llu fresh=%d",
+                            esplus_stats.depth_ms, esplus_stats.audio_depth_ms, lead, (long long)correction_us,
                             (long long)cap_us, saturated, s_nudge_sat_consecutive_samples,
                             (unsigned long long)(saturated && now_ms >= s_nudge_sat_since_ms ? now_ms - s_nudge_sat_since_ms : 0),
                             (unsigned long long)s_nudge_sat_total_ms,
