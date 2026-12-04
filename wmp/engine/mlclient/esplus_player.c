@@ -822,7 +822,12 @@ static int frame_pacing_posix_load(void)
     LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_cond_init, "pthread_cond_init");
     LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_cond_broadcast, "pthread_cond_broadcast");
     LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_cond_timedwait, "pthread_cond_timedwait");
+#ifdef WMP_ESPLUS_PACING_HARNESS
+    /* Preserve --wrap=clock_gettime in deterministic host-side pacing tests. */
+    p_frame_pacing_clock_gettime = clock_gettime;
+#else
     LOAD_PACING_SYMBOL(s_frame_pacing_libc, p_frame_pacing_clock_gettime, "clock_gettime");
+#endif
     __atomic_store_n(&s_frame_pacing_loader_state, 2, __ATOMIC_RELEASE);
     MLT("frame pacing: POSIX symbols loaded dynamically");
     return 1;
