@@ -1302,9 +1302,9 @@ producer_done:
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
 }
 
-/* Passive observer only. The legacy callback above remains the sole owner
- * of audio submission/decoding. This callback only enqueues a fixed-size record;
- * the trace worker performs logging away from the audio receive thread. */
+/* The metadata callback completes the legacy callback's per-thread token
+ * handoff and forwards metadata to an optional diagnostic observer. Trace
+ * records remain fixed-size and are logged by the trace worker. */
 static void ar_decodePlayWithMetadata(char *data, int len,
                                       const AUDIO_SAMPLE_METADATA *metadata)
 {
