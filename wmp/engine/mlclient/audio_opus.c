@@ -48,9 +48,40 @@ static int s_audio_rebuilding;
 static int s_audio_closing;
 static unsigned s_audio_active_producers;
 static unsigned s_audio_rebuild_target_generation;
-/* Bridges ar_decodePlay() to the immediately following metadata callback. */
-static __thread int s_audio_metadata_callback_pending;
+/* Bridges ar_decodePlay() to the immediately following metadata callback.
+ * Use a POSIX thread-specific key rather than ELF thread-local storage:
+ * libmlengine.so is loaded by ManualLoader, which does not support ELF TLS. */
+static pthread_key_t s_audio_metadata_callback_key;
+static pthread_once_t s_audio_metadata_callback_key_once = PTHREAD_ONCE_INIT;
+static int s_audio_metadata_callback_key_status = -1;
 static volatile uint64_t s_audio_metadata_callbacks_pending;
+
+static void audio_metadata_callback_key_create(void)
+{
+    s_audio_metadata_callback_key_status =
+        pthread_key_create(&s_audio_metadata_callback_key, NULL);
+}
+
+static int audio_metadata_callback_pending_set(int pending)
+{
+    if (pthread_once(&s_audio_metadata_callback_key_once,
+                     audio_metadata_callback_key_create) != 0 ||
+        s_audio_metadata_callback_key_status != 0)
+        return 0;
+
+    return pthread_setspecific(s_audio_metadata_callback_key,
+                               pending ? (void *)1 : NULL) == 0;
+}
+
+static int audio_metadata_callback_pending_get(void)
+{
+    if (pthread_once(&s_audio_metadata_callback_key_once,
+                     audio_metadata_callback_key_create) != 0 ||
+        s_audio_metadata_callback_key_status != 0)
+        return 0;
+
+    return pthread_getspecific(s_audio_metadata_callback_key) != NULL;
+}
 
 
 /*
@@ -1118,7 +1149,7 @@ static void ar_decodePlay(char *data, int len)
     wmp_esplus_packet_t packet;
     uint64_t duration_ns;
 
-    s_audio_metadata_callback_pending = 0;
+    audio_metadata_callback_pending_set(0);
     if (!data || len <= 0) return;
 
     pthread_mutex_lock(&s_audio_lifecycle_lock);
@@ -1127,7 +1158,7 @@ static void ar_decodePlay(char *data, int len)
         return;
     }
     ++s_audio_active_producers;
-    s_audio_metadata_callback_pending = 1;
+    audio_metadata_callback_pending_set(1);
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
 
     audio_diag_record_input((uint32_t)len);
@@ -1254,8 +1285,10 @@ static void ar_decodePlay(char *data, int len)
         (uint32_t)__atomic_load_n(&s_audio_codec_candidate, __ATOMIC_ACQUIRE));
 producer_done:
     audio_diag_report(0);
-    if (s_audio_metadata_callback_pending)
+    if (audio_metadata_callback_pending_get()) {
         __atomic_fetch_add(&s_audio_metadata_callbacks_pending, 1ull, __ATOMIC_RELEASE);
+        audio_metadata_callback_pending_set(0);
+    }
     pthread_mutex_lock(&s_audio_lifecycle_lock);
     --s_audio_active_producers;
     if (s_audio_active_producers == 0)
@@ -1270,7 +1303,7 @@ static void ar_decodePlayWithMetadata(char *data, int len,
                                       const AUDIO_SAMPLE_METADATA *metadata)
 {
     (void)data;
-    if (s_audio_metadata_callback_pending) {
+    if (audio_metadata_callback_pending_get()) {
 #ifdef MLT_TRACE
         if (metadata)
             audio_sample_metadata_trace_enqueue(metadata, len);
@@ -1278,7 +1311,7 @@ static void ar_decodePlayWithMetadata(char *data, int len,
         (void)len;
         (void)metadata;
 #endif
-        s_audio_metadata_callback_pending = 0;
+        audio_metadata_callback_pending_set(0);
         __atomic_fetch_sub(&s_audio_metadata_callbacks_pending, 1ull, __ATOMIC_RELEASE);
     }
 }
