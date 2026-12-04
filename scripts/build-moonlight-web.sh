@@ -47,12 +47,20 @@ command -v emcc >/dev/null
 command -v cmake >/dev/null
 command -v ninja >/dev/null
 index_js="$ROOT/wasm/platform/index.js"
+service_js="$ROOT/res/service/service.js"
 index_backup="$(mktemp)"
+service_backup="$(mktemp)"
 cp "$index_js" "$index_backup"
-restore_index() { cp "$index_backup" "$index_js"; rm -f "$index_backup"; }
-trap restore_index EXIT
+cp "$service_js" "$service_backup"
+restore_sources() {
+  cp "$index_backup" "$index_js"
+  cp "$service_backup" "$service_js"
+  rm -f "$index_backup" "$service_backup"
+}
+trap restore_sources EXIT
 sed -i "s/__BUILD_TYPE__/$BUILD_TYPE/g" "$index_js"
 sed -i "s/var DEBUG_MODE = false;/var DEBUG_MODE = $DEBUG_MODE;/" "$index_js"
+sed -i "s/var SERVICE_DEBUG_MODE = false;/var SERVICE_DEBUG_MODE = $DEBUG_MODE;/" "$service_js"
 sed -i "s/var LOG_SHOW_PRIVATE_DATA = false;/var LOG_SHOW_PRIVATE_DATA = (DEBUG_MODE \\&\\& $LOG_SHOW_PRIVATE_DATA);/" "$index_js"
 sed -i "s/__OFFICIAL_RELEASE__/$OFFICIAL_RELEASE/g" "$index_js"
 if [[ -n "$REPO_OWNER" ]]; then sed -i "s/__REPO_OWNER__/$REPO_OWNER/g" "$index_js"; fi
