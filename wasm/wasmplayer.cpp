@@ -1,4 +1,5 @@
 #include "moonlight_wasm.hpp"
+#include "avsync_probe.hpp"
 
 #include <cmath>
 
@@ -1083,6 +1084,7 @@ int MoonlightInstance::VidDecSetup(int videoFormat, int width, int height, int r
 
   // Initialize packet timestamp to zero
   s_pktPts = 0s;
+  avprobe::Reset(avprobe::VideoTrack());
 
   // Flag indicating whether this is the first frame of video to be decoded
   s_hasFirstFrame = false;
@@ -1488,6 +1490,8 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
   }
 
   if (g_Instance->m_VideoTrack.AppendPacket(pkt)) {
+    avprobe::RecordVideo(s_pktPts.count(),
+      decodeUnit->receiveTimeUs != 0 ? decodeUnit->receiveTimeUs : LiGetMicroseconds());
     // Increment packet timestamp for next frame.
     s_pktPts += s_frameDuration;
     if (collectPerformanceStats && g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
@@ -1851,7 +1855,9 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
     std::fill(s_StatString.begin(), s_StatString.end(), '\0');
     FormatVideoStats(stats, s_StatString.data(), static_cast<int>(s_StatString.size()));
     if (!snapshotIsCurrent()) continue;
-    if (!postIfCurrent(std::string("StatMsg: ") + s_StatString.data())) continue;
+    std::string statMessage = std::string("StatMsg: ") + s_StatString.data();
+    avprobe::AppendOverlayLine(statMessage);
+    if (!postIfCurrent(statMessage)) continue;
 
     if (stats.framesWithHostProcessingLatency > 0) {
       char hostLatencyMessage[128];
