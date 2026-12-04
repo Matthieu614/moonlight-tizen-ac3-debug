@@ -13402,7 +13402,9 @@ var pendingSmartHubPreviewSignature = null;
 var pendingSmartHubPreviewRequestId = null;
 var lastSmartHubPreviewAttemptAt = 0;
 var SMART_HUB_PREVIEW_RETRY_DELAY = 60000;
-var SMART_HUB_PREVIEW_MIN_INTERVAL = 10 * 60 * 1000;
+// Samsung's minimum is ten minutes; add a ten-second safety margin.
+// The main app checks this before launchAppControl(), so skipped updates do not wake the service.
+var SMART_HUB_PREVIEW_MIN_INTERVAL = (10 * 60 * 1000) + (10 * 1000);
 var smartHubPreviewIntervalCheckPending = false;
 var lastSuccessfulSmartHubPreviewAt = 0;
 
@@ -13432,7 +13434,7 @@ function updatePreviewData(force) {
     var elapsed = lastSuccessfulSmartHubPreviewAt > 0 ? now - lastSuccessfulSmartHubPreviewAt : SMART_HUB_PREVIEW_MIN_INTERVAL;
     if (elapsed < SMART_HUB_PREVIEW_MIN_INTERVAL) {
       var remainingSeconds = Math.ceil((SMART_HUB_PREVIEW_MIN_INTERVAL - elapsed) / 1000);
-      console.log('%c[index.js, updatePreviewData]', 'color: gray;', 'Samsung Preview update deferred for ' + remainingSeconds + ' seconds to respect the ten-minute minimum interval.');
+      console.log('%c[index.js, updatePreviewData]', 'color: gray;', 'Samsung Preview update deferred for ' + remainingSeconds + ' seconds to respect the ten-minute minimum interval plus the ten-second safety margin.');
       return;
     }
 
