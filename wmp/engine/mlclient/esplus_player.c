@@ -527,7 +527,7 @@ static void esplus_prepare_watchdog_expire(unsigned player_generation,
                 !(__atomic_load_n(&s_prepared, __ATOMIC_ACQUIRE) && s_prepare_ok &&
                   __atomic_load_n(&s_video_ready, __ATOMIC_ACQUIRE) &&
                   (!s_audio_enabled || __atomic_load_n(&s_audio_ready, __ATOMIC_ACQUIRE)));
-        if (valid) {
+        if (valid && stage != ESPLUS_WATCHDOG_STAGE_AUDIO_PREROLL) {
             s_prepare_terminal = 1;
             __atomic_store_n(&s_player_closing, 1, __ATOMIC_RELEASE);
             esplus_prepare_watchdog_disarm_locked();
@@ -647,8 +647,10 @@ int esplus_prepare_watchdog_test_fire(int stage, unsigned callback_mask,
     s_prepare_requested = 1;
     s_prepare_failed = 0;
     s_audio_preroll_timed_out = 0;
+    __atomic_store_n(&s_audio_preroll_packets, 0, __ATOMIC_RELEASE);
     s_video_preroll_ready = stage != ESPLUS_WATCHDOG_STAGE_PREROLL;
-    s_audio_enabled = stage == ESPLUS_WATCHDOG_STAGE_AUDIO_REGISTRATION;
+    s_audio_enabled = stage == ESPLUS_WATCHDOG_STAGE_AUDIO_REGISTRATION ||
+                      stage == ESPLUS_WATCHDOG_STAGE_AUDIO_PREROLL;
     s_audio_registration_done = stage != ESPLUS_WATCHDOG_STAGE_AUDIO_REGISTRATION;
     __atomic_store_n(&s_prepare_started, stage == ESPLUS_WATCHDOG_STAGE_PREPARE, __ATOMIC_RELEASE);
     __atomic_store_n(&s_video_ready, (callback_mask & 1u) != 0, __ATOMIC_RELEASE);
