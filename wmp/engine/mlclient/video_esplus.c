@@ -37,6 +37,52 @@ static volatile int s_video_player_rebuilding;
 static uint32_t s_last_frame_number;
 static int s_have_frame_number;
 
+/* Session-scoped frame-pacing telemetry. Counts are updated by the sole
+ * transport consumer and emitted after it has joined. */
+typedef struct {
+    volatile uint64_t disabled_frames;
+    volatile uint64_t not_ready_frames;
+    volatile uint64_t eligible_frames;
+    volatile uint64_t calls;
+    volatile uint64_t completed;
+    volatile uint64_t cancelled;
+    volatile uint64_t errors;
+    volatile uint64_t effective_waits;
+    volatile uint64_t total_wait_ns;
+    volatile uint64_t max_wait_ns;
+} video_pacing_stats_t;
+
+static video_pacing_stats_t s_video_pacing_stats;
+
+static uint64_t video_pacing_now_ns(void)
+{
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return 0;
+    return (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
+}
+
+static void video_pacing_stats_reset(void)
+{
+    memset(&s_video_pacing_stats, 0, sizeof(s_video_pacing_stats));
+}
+
+static void video_pacing_stats_log(void)
+{
+    uint64_t calls = __atomic_load_n(&s_video_pacing_stats.calls, __ATOMIC_RELAXED);
+    uint64_t total_wait_ns = __atomic_load_n(&s_video_pacing_stats.total_wait_ns, __ATOMIC_RELAXED);
+    MLT("frame_pacing_summary disabled_frames=%llu not_ready_frames=%llu eligible_frames=%llu calls=%llu completed=%llu cancelled=%llu errors=%llu effective_waits=%llu total_wait_ms=%llu max_wait_ms=%llu",
+        (unsigned long long)__atomic_load_n(&s_video_pacing_stats.disabled_frames, __ATOMIC_RELAXED),
+        (unsigned long long)__atomic_load_n(&s_video_pacing_stats.not_ready_frames, __ATOMIC_RELAXED),
+        (unsigned long long)__atomic_load_n(&s_video_pacing_stats.eligible_frames, __ATOMIC_RELAXED),
+        (unsigned long long)calls,
+        (unsigned long long)__atomic_load_n(&s_video_pacing_stats.completed, __ATOMIC_RELAXED),
+        (unsigned long long)__atomic_load_n(&s_video_pacing_stats.cancelled, __ATOMIC_RELAXED),
+        (unsigned long long)__atomic_load_n(&s_video_pacing_stats.errors, __ATOMIC_RELAXED),
+        (unsigned long long)__atomic_load_n(&s_video_pacing_stats.effective_waits, __ATOMIC_RELAXED),
+        (unsigned long long)(total_wait_ns / 1000000ull),
+        (unsigned long long)(__atomic_load_n(&s_video_pacing_stats.max_wait_ns, __ATOMIC_RELAXED) / 1000000ull));
+}
+
 static int s_hevc_mdcv_available;
 static int s_hevc_cll_available;
 static int s_hevc_sei_inspection_failed;
@@ -442,7 +488,12 @@ static void *video_transport_consumer(void *unused)
         /* Do not pace startup/preroll traffic. The first native playback-clock
          * advance is the readiness boundary; the pacer anchors on the first AU
          * after that point, so startup PTS gaps cannot stall the payload pool. */
-        if (esplus_frame_pacing_enabled() && esplus_video_ready()) {
+        if (!esplus_frame_pacing_enabled()) {
+            __atomic_fetch_add(&s_video_pacing_stats.disabled_frames, 1, __ATOMIC_RELAXED);
+        } else if (!esplus_video_ready()) {
+            __atomic_fetch_add(&s_video_pacing_stats.not_ready_frames, 1, __ATOMIC_RELAXED);
+        } else {
+            __atomic_fetch_add(&s_video_pacing_stats.eligible_frames, 1, __ATOMIC_RELAXED);
             if (esplus_frame_pacing_get_generation(&pacing_generation) != 0) {
                 /*
                  * Pacing is optional: if its synchronization cannot initialize,
@@ -469,11 +520,31 @@ static void *video_transport_consumer(void *unused)
          * native submit. The pacer anchors itself on the first valid packet
          * after an invalidation; disabled pacing remains a no-op. */
         if (pacing_active) {
+            uint64_t pace_start_ns = video_pacing_now_ns();
+            uint64_t pace_elapsed_ns;
             esplus_frame_pace_result_t pace_result =
                 esplus_frame_pace(entry.packet.pts_ns, pacing_generation);
-            if (pace_result == ESPLUS_FRAME_PACE_CANCELLED) {
+            uint64_t pace_end_ns = video_pacing_now_ns();
+            pace_elapsed_ns = pace_end_ns >= pace_start_ns
+                ? pace_end_ns - pace_start_ns : 0;
+            __atomic_fetch_add(&s_video_pacing_stats.calls, 1, __ATOMIC_RELAXED);
+            if (pace_elapsed_ns >= 1000000ull) {
+                __atomic_fetch_add(&s_video_pacing_stats.effective_waits, 1, __ATOMIC_RELAXED);
+                __atomic_fetch_add(&s_video_pacing_stats.total_wait_ns, pace_elapsed_ns, __ATOMIC_RELAXED);
+                {
+                    uint64_t previous = __atomic_load_n(&s_video_pacing_stats.max_wait_ns, __ATOMIC_RELAXED);
+                    while (pace_elapsed_ns > previous &&
+                           !__atomic_compare_exchange_n(&s_video_pacing_stats.max_wait_ns,
+                               &previous, pace_elapsed_ns, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
+                }
+            }
+            if (pace_result == ESPLUS_FRAME_PACE_COMPLETED) {
+                __atomic_fetch_add(&s_video_pacing_stats.completed, 1, __ATOMIC_RELAXED);
+            } else if (pace_result == ESPLUS_FRAME_PACE_CANCELLED) {
+                __atomic_fetch_add(&s_video_pacing_stats.cancelled, 1, __ATOMIC_RELAXED);
                 transition_aborted = 1;
             } else if (pace_result == ESPLUS_FRAME_PACE_ERROR) {
+                __atomic_fetch_add(&s_video_pacing_stats.errors, 1, __ATOMIC_RELAXED);
                 /*
                  * A scheduler failure must not discard this access unit or
                  * poison the transport. Submit it now and leave pacing off.
@@ -691,6 +762,7 @@ static int video_transport_start(void)
         s_video_free_stack[s_video_free_count++] = i;
     }
     s_video_transport_stopping = 0;
+    video_pacing_stats_reset();
     s_video_au_trace_count = 0;
     s_video_au_trace_dropped = 0;
     __atomic_store_n(&s_video_au_trace_first_ms, 0, __ATOMIC_RELEASE);
@@ -1029,8 +1101,10 @@ static void video_transport_stop(void)
     }
     pthread_mutex_unlock(&s_video_transport_mutex);
     MLT("video transport stop phase=complete joined=%d", join);
-    if (join)
+    if (join) {
+        video_pacing_stats_log();
         MLT("video transport stopped; consumer joined before ESPlus close");
+    }
 }
 
 void VidEsplus_NotifyVideoReady(void)
