@@ -857,8 +857,8 @@ fail:
     p_frame_pacing_clock_gettime = NULL;
     __atomic_store_n(&s_frame_pacing_loader_state, -1, __ATOMIC_RELEASE);
     return 0;
-}
 #endif
+}
 
 #undef LOAD_PACING_SYMBOL
 
