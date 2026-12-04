@@ -10652,19 +10652,25 @@ function updateAudioBackendSettings() {
 
   if (backend === 'WebAudio') {
     $('#audioSyncOption').hide();
+    $('#audioSyncNativeNote').hide();
     $('#audioJitterOption').show();
   } else if (backend === 'ESPLUSPLAYER') {
-    $('#audioSyncOption').hide();
+    // WMP uses the same saved switch for an observe-only EMSS-style estimate.
+    // It must not be hidden or disabled: native audio packets are never dropped.
+    $('#audioSyncOption').show();
+    $('#audioSyncNativeNote').show();
     $('#audioJitterOption').hide();
   } else {
     $('#audioJitterOption').hide();
     $('#audioSyncOption').show();
+    $('#audioSyncNativeNote').hide();
   }
 
   // Audio on the host is independent of the TV audio route and stays usable.
   setAudioButtonEnabled('#selectAudio', audioEnabled);
   setAudioSwitchEnabled('#ac3AudioModeBtn', '#ac3AudioModeSwitch', audioEnabled);
-  setAudioSwitchEnabled('#audioSyncBtn', '#audioSyncSwitch', audioEnabled && backend === 'EMSS');
+  setAudioSwitchEnabled('#audioSyncBtn', '#audioSyncSwitch',
+    audioEnabled && (backend === 'EMSS' || backend === 'ESPLUSPLAYER'));
   setAudioSliderEnabled('#jitterSlider', audioEnabled && backend === 'WebAudio');
   setAudioButtonEnabled('#selectAudioJitter', audioEnabled && backend === 'WebAudio');
   setAudioSwitchEnabled('#decryptHostAudioBtn', '#decryptHostAudioSwitch', audioEnabled);
