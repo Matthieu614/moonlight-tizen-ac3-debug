@@ -960,7 +960,9 @@ static bool test_audio_sync_session_reset(void)
                    s_audio_sync_diag.hypothetical_drops == 0;
     unsetenv("MLENGINE_AUDIO_SYNC");
     unsetenv("MLENGINE_AUDIO_SYNC_DIAGNOSTICS");
-    return enabled;
+    audio_sync_diagnostic_reset();
+    return enabled && !s_audio_sync_diag.policy_enabled &&
+           !s_audio_sync_diag.diagnostics_enabled;
 }
 
 static bool run_concurrency_suite(void)
