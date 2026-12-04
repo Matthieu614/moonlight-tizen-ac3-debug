@@ -2019,6 +2019,7 @@ int esplus_create_open(void)
     /* Playback-clock metrics remain unavailable until the optional native query succeeds. */
     esplus_stats.depth_ms = INT32_MIN;
     esplus_stats.audio_depth_ms = INT32_MIN;
+    esplus_stats.audio_depth_aligned_ms = INT32_MIN;
     esplus_stats.playing_ms = UINT32_MAX;
     __atomic_store_n(&s_prepared, 0, __ATOMIC_RELEASE);
     s_prepare_ok = 0;
