@@ -762,12 +762,11 @@ int esplus_frame_pacing_enabled(void)
 }
 
 /*
- * Resolve the frame-pacing primitives at runtime. Some Tizen runtimes expose
- * pthread symbols through libpthread, while clock_gettime is provided by libc.
- * Missing symbols disable pacing; they must never prevent video transport.
+ * Resolve the frame-pacing primitives through the handle of the ESPlus
+ * library that owns the active player instance. Do not open separate libc or
+ * libpthread handles: the player library's ELF dependency scope is the only
+ * runtime lookup scope used here.
  */
-static void *s_frame_pacing_pthread_lib;
-static void *s_frame_pacing_libc;
 static volatile int s_frame_pacing_loader_state;
 static int (*p_frame_pacing_pthread_once)(pthread_once_t *, void (*)(void));
 static int (*p_frame_pacing_mutex_lock)(pthread_mutex_t *);
@@ -790,9 +789,14 @@ static int frame_pacing_posix_load(void)
     const char *error;
     int expected = 0;
     int state = __atomic_load_n(&s_frame_pacing_loader_state, __ATOMIC_ACQUIRE);
+    void *player_library = s_api.library;
 
     if (state == 2) return 1;
     if (state == -1) return 0;
+    if (!player_library) {
+        MLT("frame pacing: ESPlus player library handle is unavailable");
+        return 0;
+    }
     if (!__atomic_compare_exchange_n(&s_frame_pacing_loader_state, &expected, 1,
                                      0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
         do {
@@ -801,45 +805,30 @@ static int frame_pacing_posix_load(void)
         return state == 2;
     }
 
-    s_frame_pacing_pthread_lib = dlopen("libpthread.so.0", RTLD_NOW | RTLD_LOCAL);
-    if (!s_frame_pacing_pthread_lib)
-        s_frame_pacing_pthread_lib = dlopen("libc.so.6", RTLD_NOW | RTLD_LOCAL);
-    if (!s_frame_pacing_pthread_lib)
-        goto fail;
-
-    s_frame_pacing_libc = dlopen("libc.so.6", RTLD_NOW | RTLD_LOCAL);
-    if (!s_frame_pacing_libc)
-        s_frame_pacing_libc = dlopen("libc.so", RTLD_NOW | RTLD_LOCAL);
-    if (!s_frame_pacing_libc)
-        goto fail;
-
-    LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_pthread_once, "pthread_once");
-    LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_mutex_lock, "pthread_mutex_lock");
-    LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_mutex_unlock, "pthread_mutex_unlock");
-    LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_condattr_init, "pthread_condattr_init");
-    LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_condattr_setclock, "pthread_condattr_setclock");
-    LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_condattr_destroy, "pthread_condattr_destroy");
-    LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_cond_init, "pthread_cond_init");
-    LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_cond_broadcast, "pthread_cond_broadcast");
-    LOAD_PACING_SYMBOL(s_frame_pacing_pthread_lib, p_frame_pacing_cond_timedwait, "pthread_cond_timedwait");
+    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_pthread_once, "pthread_once");
+    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_mutex_lock, "pthread_mutex_lock");
+    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_mutex_unlock, "pthread_mutex_unlock");
+    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_condattr_init, "pthread_condattr_init");
+    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_condattr_setclock, "pthread_condattr_setclock");
+    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_condattr_destroy, "pthread_condattr_destroy");
+    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_cond_init, "pthread_cond_init");
+    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_cond_broadcast, "pthread_cond_broadcast");
+    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_cond_timedwait, "pthread_cond_timedwait");
 #ifdef WMP_ESPLUS_PACING_HARNESS
     /* Preserve --wrap=clock_gettime in deterministic host-side pacing tests. */
     p_frame_pacing_clock_gettime = clock_gettime;
 #else
-    LOAD_PACING_SYMBOL(s_frame_pacing_libc, p_frame_pacing_clock_gettime, "clock_gettime");
+    LOAD_PACING_SYMBOL(player_library, p_frame_pacing_clock_gettime, "clock_gettime");
 #endif
     __atomic_store_n(&s_frame_pacing_loader_state, 2, __ATOMIC_RELEASE);
-    MLT("frame pacing: POSIX symbols loaded dynamically");
+    MLT("frame pacing: synchronization symbols resolved through active ESPlus player library handle");
     return 1;
 
 fail:
     error = dlerror();
     (void)error; /* MLT may compile to a no-op in the test harness. */
-    MLT("frame pacing: runtime POSIX symbol loading failed: %s",
-        error ? error : "required library or symbol unavailable");
-    if (s_frame_pacing_libc) dlclose(s_frame_pacing_libc);
-    if (s_frame_pacing_pthread_lib) dlclose(s_frame_pacing_pthread_lib);
-    s_frame_pacing_libc = s_frame_pacing_pthread_lib = NULL;
+    MLT("frame pacing: ESPlus player dependency scope lacks a required synchronization symbol: %s",
+        error ? error : "symbol unavailable");
     p_frame_pacing_pthread_once = NULL;
     p_frame_pacing_mutex_lock = NULL;
     p_frame_pacing_mutex_unlock = NULL;
