@@ -336,6 +336,7 @@ namespace MoonlightWmpHost
                 resolve, "ml_engine_get_encryption_status");
             SetPerformanceStatsEnabled = Bind<SetPerformanceStatsEnabledFn>(
                 resolve, "ml_engine_set_performance_stats_enabled");
+            LastError = Bind<LastErrorFn>(resolve, "ml_engine_last_error");
             StartSessionConfig = Bind<StartSessionConfigFn>(
                 resolve, "ml_engine_start_session_config");
             MakeCert = Bind<MakeCertFn>(resolve, "ml_engine_make_cert");
