@@ -68,18 +68,16 @@ static void video_pacing_stats_reset(void)
 
 static void video_pacing_stats_log(void)
 {
-    uint64_t calls = __atomic_load_n(&s_video_pacing_stats.calls, __ATOMIC_RELAXED);
-    uint64_t total_wait_ns = __atomic_load_n(&s_video_pacing_stats.total_wait_ns, __ATOMIC_RELAXED);
     MLT("frame_pacing_summary disabled_frames=%llu not_ready_frames=%llu eligible_frames=%llu calls=%llu completed=%llu cancelled=%llu errors=%llu effective_waits=%llu total_wait_ms=%llu max_wait_ms=%llu",
         (unsigned long long)__atomic_load_n(&s_video_pacing_stats.disabled_frames, __ATOMIC_RELAXED),
         (unsigned long long)__atomic_load_n(&s_video_pacing_stats.not_ready_frames, __ATOMIC_RELAXED),
         (unsigned long long)__atomic_load_n(&s_video_pacing_stats.eligible_frames, __ATOMIC_RELAXED),
-        (unsigned long long)calls,
+        (unsigned long long)__atomic_load_n(&s_video_pacing_stats.calls, __ATOMIC_RELAXED),
         (unsigned long long)__atomic_load_n(&s_video_pacing_stats.completed, __ATOMIC_RELAXED),
         (unsigned long long)__atomic_load_n(&s_video_pacing_stats.cancelled, __ATOMIC_RELAXED),
         (unsigned long long)__atomic_load_n(&s_video_pacing_stats.errors, __ATOMIC_RELAXED),
         (unsigned long long)__atomic_load_n(&s_video_pacing_stats.effective_waits, __ATOMIC_RELAXED),
-        (unsigned long long)(total_wait_ns / 1000000ull),
+        (unsigned long long)(__atomic_load_n(&s_video_pacing_stats.total_wait_ns, __ATOMIC_RELAXED) / 1000000ull),
         (unsigned long long)(__atomic_load_n(&s_video_pacing_stats.max_wait_ns, __ATOMIC_RELAXED) / 1000000ull));
 }
 
