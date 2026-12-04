@@ -113,7 +113,7 @@ jobs:
 
       - name: Pull Tizen build image from GHCR
         shell: bash
-        run: docker pull "ghcr.io/${GITHUB_REPOSITORY_OWNER}/moonlight-tizen-build-env:6.1-v5"
+        run: docker pull "ghcr.io/matthieu614/moonlight-tizen-build-env:6.1-v5"
 
       - name: Restore native ARM32 FFmpeg build cache
         id: restore-ffmpeg-arm-cache
@@ -126,7 +126,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/moonlight-tizen-build-env:6.1-v5"
+          image="ghcr.io/matthieu614/moonlight-tizen-build-env:6.1-v5"
           docker run --rm --user root \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -v "$RUNNER_TEMP:/runner-temp" \
@@ -211,7 +211,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/moonlight-home"
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/moonlight-tizen-build-env:6.1-v5"
+          image="ghcr.io/matthieu614/moonlight-tizen-build-env:6.1-v5"
           docker run --rm --user "$(id -u):$(id -g)" \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -v "$RUNNER_TEMP:/runner-temp" \
@@ -286,7 +286,7 @@ jobs:
           DOTNET_BUILD_CONFIGURATION: ${{ matrix.dotnet_configuration }}
         run: |
           set -euo pipefail
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/moonlight-tizen-build-env:6.1-v5"
+          image="ghcr.io/matthieu614/moonlight-tizen-build-env:6.1-v5"
           docker run --rm -i --user root \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -v "$RUNNER_TEMP:/runner-temp" \
