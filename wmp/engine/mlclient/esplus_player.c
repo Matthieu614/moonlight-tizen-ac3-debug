@@ -263,6 +263,11 @@ void esplus_frame_pacing_test_force_init_failure(int enabled)
 {
     s_frame_pacing_test_force_init_failure = enabled != 0;
 }
+static int s_frame_pacing_test_force_pace_error;
+void esplus_frame_pacing_test_force_pace_error(int enabled)
+{
+    s_frame_pacing_test_force_pace_error = enabled != 0;
+}
 #endif
 static uint64_t s_frame_pacing_generation;
 static uint64_t s_frame_pacing_pts_origin_ns;
@@ -917,6 +922,8 @@ esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_
         return ESPLUS_FRAME_PACE_COMPLETED;
 #ifdef WMP_ESPLUS_PACING_HARNESS
     __atomic_fetch_add(&s_frame_pacing_test_calls, 1, __ATOMIC_RELAXED);
+    if (s_frame_pacing_test_force_pace_error)
+        return ESPLUS_FRAME_PACE_ERROR;
 #endif
 
     rc = pthread_once(&s_frame_pacing_once, frame_pacing_sync_init);
