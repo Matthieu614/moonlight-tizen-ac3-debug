@@ -2398,9 +2398,12 @@ static int esplus_start_prepare_if_ready(void)
         started || failed || !have_player || s_prepare_terminal ||
         __atomic_load_n(&s_player_closing, __ATOMIC_ACQUIRE)) {
         pthread_mutex_unlock(&s_lock);
-        MLT_DIAG("prepare_async NOT CALLED requested=%d preroll_ready=%d audio_enabled=%d audio_registered=%d audio_ready=%d already_started=%d failed=%d player=%d",
-                 requested, preroll_ready, audio_enabled, audio_registered,
-                 __atomic_load_n(&s_audio_ready, __ATOMIC_ACQUIRE), started, failed, have_player);
+        /*
+         * This readiness check is called from recurring video/audio paths.
+         * Logging every ineligible call floods the diagnostic log (especially
+         * once prepare_async has already started). State transitions and the
+         * actual prepare/preroll decisions are logged at their call sites.
+         */
         return 0;
     }
     if (audio_enabled && !__atomic_load_n(&s_audio_preroll_packets, __ATOMIC_ACQUIRE) &&
