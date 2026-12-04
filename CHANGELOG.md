@@ -14,6 +14,7 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 
 ### Fixed
 - **Samsung Smart Hub Preview publication interval:** Persist the timestamp of the last successful Preview publication in the app's existing IndexedDB store and check it before launching the Preview service. Moonlight now enforces Samsung's minimum 10-minute interval with an additional 10-second safety margin, preventing premature publication requests and unnecessary service launches.
+- **Repeated Smart Hub quick launches:** Fixed stream-lifecycle flags that could remain set after a stream launched from a Smart Hub app card had ended while Moonlight was already open. The completed transition now clears its hiding state, and stream termination clears the normal-startup guard, allowing subsequent Smart Hub deeplinks to start another stream normally.
 - **Ambilight empty video-plane frames:** Ignore captures whose NV12 chroma buffer is still uninitialized, preventing invalid colour output while the TV video plane is waking up.
 - **Ambilight intermittent 0×0 capture dimensions:** Reuse the last validated video-plane dimensions when a successful capture omits them, avoiding incorrect request-size geometry and frame distortion.
 - **Better native stream engine:** Added some enhancements and preroll buffers to make audio/video registration more reliable and robust. Also the nudge and catchup mechanisms have been enabled.
