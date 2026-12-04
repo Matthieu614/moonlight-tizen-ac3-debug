@@ -450,6 +450,32 @@ static void *producer_thread(void *unused)
     g_audio_test_callbacks.decodeAndPlaySampleWithMetadata(data, sizeof(data), NULL);
     return NULL;
 }
+
+static bool test_metadata_callback_pairs_balance(void)
+{
+    __atomic_store_n(&g_metadata_observer_calls, 0u, __ATOMIC_RELAXED);
+    reset_lifecycle();
+    gate_reset(false);
+
+    for (unsigned i = 0; i < 16; ++i) {
+        pthread_t producer;
+        if (pthread_create(&producer, NULL, producer_thread, NULL) != 0)
+            return false;
+        pthread_join(producer, NULL);
+
+        uint64_t pending =
+            __atomic_load_n(&s_audio_metadata_callbacks_pending, __ATOMIC_ACQUIRE);
+        uint32_t observed =
+            __atomic_load_n(&g_metadata_observer_calls, __ATOMIC_RELAXED);
+        if (pending != 0 || observed != i + 1u) {
+            fprintf(stderr,
+                    "Metadata callback pair %u unbalanced: pending=%llu observed=%u\\n",
+                    i, (unsigned long long)pending, observed);
+            return false;
+        }
+    }
+    return true;
+}
 static void *begin_thread(void *result)
 {
     *(int *)result = AudEsplus_BeginAudioRebuild(); return NULL;
@@ -780,6 +806,7 @@ static bool test_cleanup_races_with_late_resume(void)
 static bool run_concurrency_suite(void)
 {
     bool ok = true;
+    if (!test_metadata_callback_pairs_balance()) { fprintf(stderr, "Metadata callback pairs did not balance\n"); ok = false; }
     if (!test_begin_waits_for_producer()) { fprintf(stderr, "Begin did not drain producer\n"); ok = false; }
     if (!test_begin_waits_for_all_producers()) { fprintf(stderr, "Begin did not drain all producers\n"); ok = false; }
     if (!test_cleanup_waits_and_wins()) { fprintf(stderr, "Cleanup did not drain producer\n"); ok = false; }
