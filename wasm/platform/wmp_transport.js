@@ -2067,7 +2067,6 @@
         mouseEmulationTimer = null;
       }
       mouseEmulationLastState = null;
-      nativeInputCapabilities = 0;
       nativeGamepadMask = 0;
       mouseEmulationEnabled = parameters && parameters.mouseEmulation === true;
       mouseEmulationStick = parameters && parameters.mouseEmulationStick === 'left' ? 'left' : 'right';
