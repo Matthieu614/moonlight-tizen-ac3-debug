@@ -912,7 +912,7 @@ static bool test_audio_sync_transient_submit_states_do_not_pause_model(void)
 {
     /* NOT_PREPARED and BACKPRESSURE are transport outcomes, not clock inputs.
      * The virtual estimator continues advancing solely from monotonic time. */
-    const wmp_esplus_submit_status_t statuses[] = {
+    const wmp_esplus_submit_status_e statuses[] = {
         WMP_ESPLUS_SUBMIT_NOT_PREPARED, WMP_ESPLUS_SUBMIT_BACKPRESSURE
     };
     audio_sync_test_configure(1, 0, 4000000000ull);
