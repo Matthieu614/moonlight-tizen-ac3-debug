@@ -63,6 +63,8 @@
   window.avProbeUpdate = function(statsText) {
     var match = String(statsText || '').match(
       /AV probe: ([+-]?\d+(?:\.\d+)?) ms \(start ([+-]?\d+(?:\.\d+)?) ms, n=(\d+)\/(\d+)\)/);
+    var queue = String(statsText || '').match(
+      /AV queue: (\d+) ms \(max (\d+) ms, drops (\d+), audio inits (\d+)\)/);
     var now = Date.now();
     if (!firstUpdateMs) firstUpdateMs = now;
     var payload = 'MLAV1|t=' + ((now - firstUpdateMs) / 1000).toFixed(1) +
@@ -70,6 +72,10 @@
       '|s0=' + (match ? match[2] : '') +
       '|na=' + (match ? match[3] : '') +
       '|nv=' + (match ? match[4] : '') +
+      '|q=' + (queue ? queue[1] : '') +
+      '|qmax=' + (queue ? queue[2] : '') +
+      '|dr=' + (queue ? queue[3] : '') +
+      '|ai=' + (queue ? queue[4] : '') +
       '|eng=' + (window._activeStreamingEngine || '') +
       '|pills=' + activePills() +
       '|' + settingsPart();
