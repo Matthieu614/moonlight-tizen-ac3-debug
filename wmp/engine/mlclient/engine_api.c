@@ -801,3 +801,27 @@ int ml_engine_start_session_v2(const char *host, int width, int height, int fps,
                             gfe_version, rtsp_url, server_codec_mode_support, video_codec, hdr,
                             audio_config, full_range, audio_enabled, game_mode);
 }
+
+int ml_engine_start_session_config(const ml_engine_session_config *config) {
+  if (!config || config->struct_size < (int32_t)sizeof(*config))
+    return GS_INVALID;
+
+  /* Apply startup preferences in the native process before renderer callbacks.
+   * This also makes the AudioSync flag visible to libc getenv() in audio_opus.c. */
+  setenv("MLENGINE_DIAGNOSTICS", config->debug_mode ? "1" : "0", 1);
+  setenv("MLENGINE_AUDIO_SYNC_DIAGNOSTICS",
+         config->debug_mode && config->audio_enabled && config->audio_sync_enabled
+           ? "1" : "0", 1);
+  ml_engine_set_frame_pacing_enabled(config->frame_pacing_enabled);
+  ml_engine_set_dolby_passthrough_enabled(
+      config->audio_enabled && config->dolby_passthrough_enabled);
+  ml_engine_set_performance_stats_enabled(config->performance_stats_enabled);
+  ml_engine_set_connection_warnings_enabled(config->connection_warnings_enabled);
+
+  return ml_engine_start_session_v2(
+      config->host, config->width, config->height, config->fps, config->bitrate_kbps,
+      config->rikey_hex, config->rikeyid, config->app_version, config->gfe_version,
+      config->rtsp_url, config->server_codec_mode_support, config->video_codec,
+      config->hdr, config->audio_config, config->full_range, config->audio_enabled,
+      config->game_mode);
+}
