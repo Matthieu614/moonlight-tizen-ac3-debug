@@ -892,44 +892,90 @@ static bool test_audio_sync_continuous_realtime_flow(void)
 static bool test_audio_sync_rejection_preserves_pending_fifo(void)
 {
     audio_pending_packet_t pending;
+    uint8_t queued_payload[4] = { 1, 2, 3, 4 };
+    uint8_t current_payload[4] = { 5, 6, 7, 8 };
+    wmp_esplus_packet_t current;
     audio_pending_packet_t *saved_head, *saved_tail;
     unsigned saved_count;
     size_t saved_bytes;
-    uint8_t payload[4] = { 1, 2, 3, 4 };
+    uint64_t saved_rebase_pts;
+
     memset(&pending, 0, sizeof(pending));
-    pending.payload = payload;
-    pending.packet.data = payload;
-    pending.packet.size = sizeof(payload);
+    pending.payload = queued_payload;
+    pending.packet.type = WMP_ESPLUS_STREAM_AUDIO;
+    pending.packet.data = queued_payload;
+    pending.packet.size = sizeof(queued_payload);
+    pending.packet.duration_ns = 20000000ull;
     pending.packet.pts_ns = 987654321ull;
-    audio_sync_test_configure(1, 0, 3000000000ull);
+    pending.codec = 1;
+    memset(&current, 0, sizeof(current));
+    current.type = WMP_ESPLUS_STREAM_AUDIO;
+    current.data = current_payload;
+    current.size = sizeof(current_payload);
+    current.duration_ns = 20000000ull;
+    current.pts_ns = 1000000000ull;
+
+    audio_sync_test_configure(1, 0, 5000000000ull);
+    s_audio_sync_diag.estimated_end_ns = 120000000ull;
+    audio_diag_reset_session();
+
+    pthread_mutex_lock(&s_lock);
+    s_audio_enabled = true;
+    __atomic_store_n(&s_audio_ready, true, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_video_ready, true, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_player_closing, false, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_player_error, 0, __ATOMIC_RELEASE);
+    s_prepare_terminal = false;
+    s_prepare_failed = false;
+    s_start_failed = false;
+    esplus_stream_clock_start();
+    pthread_mutex_unlock(&s_lock);
 
     pthread_mutex_lock(&s_audio_pending_lock);
     saved_head = s_audio_pending_head;
     saved_tail = s_audio_pending_tail;
     saved_count = s_audio_pending_count;
     saved_bytes = s_audio_pending_bytes;
+    saved_rebase_pts = s_audio_pending_rebase_pts_ns;
     s_audio_pending_head = s_audio_pending_tail = &pending;
     s_audio_pending_count = 1;
-    s_audio_pending_bytes = sizeof(payload);
+    s_audio_pending_bytes = sizeof(queued_payload);
+    s_audio_pending_rebase_pts_ns = 0;
     pthread_mutex_unlock(&s_audio_pending_lock);
 
-    bool accepted = audio_sync_test_packet(60000000ull, 3000000000ull) &&
-                    audio_sync_test_packet(60000000ull, 3000000000ull);
-    bool rejected = !audio_sync_test_packet(20000000ull, 3000000000ull);
+    /* The adapter stub returns NOT_PREPARED. The old FIFO entry must still be
+     * retried, but the new packet must be rejected before submit/enqueue. */
+    audio_submit_or_queue(&current, 1);
 
     pthread_mutex_lock(&s_audio_pending_lock);
     bool unchanged = s_audio_pending_head == &pending &&
                      s_audio_pending_tail == &pending &&
                      s_audio_pending_count == 1 &&
-                     s_audio_pending_bytes == sizeof(payload) &&
+                     s_audio_pending_bytes == sizeof(queued_payload) &&
                      pending.packet.pts_ns == 987654321ull &&
-                     pending.packet.data == payload;
+                     pending.packet.data == queued_payload &&
+                     s_audio_fifo_diag.submit_attempts == 1 &&
+                     s_audio_fifo_diag.retry_attempts == 1 &&
+                     s_audio_fifo_diag.submit_not_prepared == 1 &&
+                     s_audio_fifo_diag.queue_enqueued == 0 &&
+                     s_audio_fifo_diag.queue_dropped == 0 &&
+                     s_audio_fifo_diag.audio_sync_policy_rejected == 1 &&
+                     s_audio_sync_diag.policy_dropped == 1;
     s_audio_pending_head = saved_head;
     s_audio_pending_tail = saved_tail;
     s_audio_pending_count = saved_count;
     s_audio_pending_bytes = saved_bytes;
+    s_audio_pending_rebase_pts_ns = saved_rebase_pts;
     pthread_mutex_unlock(&s_audio_pending_lock);
-    return accepted && rejected && unchanged;
+
+    pthread_mutex_lock(&s_lock);
+    s_audio_enabled = false;
+    __atomic_store_n(&s_audio_ready, false, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_video_ready, false, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_player_closing, false, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_player_error, 0, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&s_lock);
+    return unchanged;
 }
 
 static bool test_audio_sync_model_ignores_transport_status(void)
