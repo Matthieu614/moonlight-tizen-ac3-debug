@@ -65,6 +65,7 @@
     "Advanced Settings": "Advanced Settings",
     "All hosts have been deleted successfully.": "All hosts have been deleted successfully.",
     "All saved host entries will be removed from Moonlight. To use these hosts again, you may need to add and pair them again. The host PCs and their files will not be affected.": "All saved host entries will be removed from Moonlight. To use these hosts again, you may need to add and pair them again. The host PCs and their files will not be affected.",
+    "With native WMP, this switch only records diagnostic estimates in Debug Mode; it does not change audio packet handling.": "With native WMP, this switch only records diagnostic estimates in Debug Mode; it does not change audio packet handling.",
     "Allow audio synchronization support for optimal sound output": "Allow audio synchronization support for optimal sound output",
     "Allow decrypting AES-CBC audio from Wolf and Punktfunk-style hosts": "Allow decrypting AES-CBC audio from Wolf and Punktfunk-style hosts",
     "Allow frame pacing to balance video latency and smoothness": "Allow frame pacing to balance video latency and smoothness",

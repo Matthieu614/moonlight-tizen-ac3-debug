@@ -105,6 +105,35 @@ typedef struct {
 
 static audio_fifo_diagnostics_t s_audio_fifo_diag;
 
+/* EMSS-compatible audio queue estimate, deliberately diagnostic-only in WMP.
+ * A hypothetical drop advances neither this estimate nor the real audio path. */
+#define AUDIO_SYNC_DIAGNOSTIC_MARGIN_NS 100000000ull
+typedef struct {
+    int enabled;
+    uint64_t first_input_ns;
+    uint64_t last_report_ns;
+    uint64_t estimated_end_ns;
+    uint64_t packets;
+    uint64_t accepted_packets;
+    uint64_t would_drop_packets;
+    uint64_t max_ahead_ns;
+} audio_sync_diagnostics_t;
+
+typedef struct {
+    uint64_t elapsed_ms;
+    uint64_t estimated_end_ms;
+    uint64_t ahead_ms;
+    uint64_t packets;
+    uint64_t accepted_packets;
+    uint64_t would_drop_packets;
+    uint64_t max_ahead_ms;
+} audio_sync_diagnostic_snapshot_t;
+
+static audio_sync_diagnostics_t s_audio_sync_diag;
+static int audio_sync_diagnostic_update_locked(
+    uint64_t duration_ns, uint64_t now_ns,
+    audio_sync_diagnostic_snapshot_t *snapshot);
+
 static volatile int s_audio_codec_candidate;
 static volatile int s_audio_codec_active;
 
@@ -337,7 +366,12 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
     wmp_esplus_packet_t candidate;
 
     if (!packet || !packet->data || packet->size == 0) return;
+    audio_sync_diagnostic_snapshot_t sync_snapshot;
+    int sync_report = 0;
     pthread_mutex_lock(&s_audio_pending_lock);
+    if (s_audio_sync_diag.enabled)
+        sync_report = audio_sync_diagnostic_update_locked(packet->duration_ns,
+            opus_monotonic_ns(), &sync_snapshot);
 
     while (s_audio_pending_head && attempts < AUDIO_PENDING_RETRY_BUDGET) {
         audio_pending_packet_t *head = s_audio_pending_head;
@@ -392,6 +426,19 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet,
     }
 
     pthread_mutex_unlock(&s_audio_pending_lock);
+    if (sync_report) {
+        int32_t audio_depth = __atomic_load_n(&esplus_stats.audio_depth_ms, __ATOMIC_RELAXED);
+        (void)audio_depth; /* MLT_DIAG compiles out in non-trace test builds. */
+        MLT_DIAG("audio_sync sample elapsed_ms=%llu estimated_end_ms=%llu ahead_ms=%llu audio_depth_ms=%d packets=%llu hypothetical_accepted=%llu hypothetical_drops=%llu max_ahead_ms=%llu margin_ms=100 policy=observe_only",
+            (unsigned long long)sync_snapshot.elapsed_ms,
+            (unsigned long long)sync_snapshot.estimated_end_ms,
+            (unsigned long long)sync_snapshot.ahead_ms,
+            audio_depth,
+            (unsigned long long)sync_snapshot.packets,
+            (unsigned long long)sync_snapshot.accepted_packets,
+            (unsigned long long)sync_snapshot.would_drop_packets,
+            (unsigned long long)sync_snapshot.max_ahead_ms);
+    }
     if (current_available)
         esplus_audio_preroll_record(packet->size, codec);
 }
@@ -401,6 +448,101 @@ static uint64_t opus_monotonic_ns(void)
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
     return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+static void audio_sync_diagnostic_reset(void)
+{
+    const char *setting = getenv("MLENGINE_AUDIO_SYNC_DIAGNOSTICS");
+    pthread_mutex_lock(&s_audio_pending_lock);
+    memset(&s_audio_sync_diag, 0, sizeof(s_audio_sync_diag));
+    s_audio_sync_diag.enabled = setting && setting[0] == '1' && setting[1] == '\0';
+    pthread_mutex_unlock(&s_audio_pending_lock);
+    MLT_DIAG("audio_sync diagnostic enabled=%d margin_ms=100 policy=observe_only",
+             s_audio_sync_diag.enabled);
+}
+
+static void audio_sync_diagnostic_begin(void)
+{
+    uint64_t now_ns;
+    if (!s_audio_sync_diag.enabled) return;
+    now_ns = opus_monotonic_ns();
+    pthread_mutex_lock(&s_audio_pending_lock);
+    if (s_audio_sync_diag.enabled && s_audio_sync_diag.first_input_ns == 0) {
+        s_audio_sync_diag.first_input_ns = now_ns;
+        s_audio_sync_diag.last_report_ns = now_ns;
+    }
+    pthread_mutex_unlock(&s_audio_pending_lock);
+}
+
+/* Called with s_audio_pending_lock held. Mirrors EMSS's 100 ms estimator but
+ * only counts packets that the EMSS policy would retain; it never rejects WMP
+ * packets. Returns 1 when a one-second diagnostic snapshot is ready. */
+static int audio_sync_diagnostic_update_locked(
+    uint64_t duration_ns, uint64_t now_ns,
+    audio_sync_diagnostic_snapshot_t *snapshot)
+{
+    uint64_t elapsed_ns, ahead_ns, base_ns;
+    int would_drop;
+
+    if (!s_audio_sync_diag.enabled || s_audio_sync_diag.first_input_ns == 0 ||
+        duration_ns == 0 || !snapshot)
+        return 0;
+
+    elapsed_ns = now_ns >= s_audio_sync_diag.first_input_ns
+        ? now_ns - s_audio_sync_diag.first_input_ns : 0;
+    ahead_ns = s_audio_sync_diag.estimated_end_ns > elapsed_ns
+        ? s_audio_sync_diag.estimated_end_ns - elapsed_ns : 0;
+    would_drop = ahead_ns > AUDIO_SYNC_DIAGNOSTIC_MARGIN_NS;
+    ++s_audio_sync_diag.packets;
+
+    if (would_drop) {
+        ++s_audio_sync_diag.would_drop_packets;
+    } else {
+        base_ns = s_audio_sync_diag.estimated_end_ns > elapsed_ns
+            ? s_audio_sync_diag.estimated_end_ns : elapsed_ns;
+        s_audio_sync_diag.estimated_end_ns =
+            UINT64_MAX - base_ns < duration_ns ? UINT64_MAX : base_ns + duration_ns;
+        ++s_audio_sync_diag.accepted_packets;
+        ahead_ns = s_audio_sync_diag.estimated_end_ns > elapsed_ns
+            ? s_audio_sync_diag.estimated_end_ns - elapsed_ns : 0;
+    }
+
+    if (ahead_ns > s_audio_sync_diag.max_ahead_ns)
+        s_audio_sync_diag.max_ahead_ns = ahead_ns;
+
+    if (s_audio_sync_diag.last_report_ns != 0 &&
+        now_ns - s_audio_sync_diag.last_report_ns < 1000000000ull)
+        return 0;
+
+    s_audio_sync_diag.last_report_ns = now_ns;
+    snapshot->elapsed_ms = elapsed_ns / 1000000ull;
+    snapshot->estimated_end_ms = s_audio_sync_diag.estimated_end_ns / 1000000ull;
+    snapshot->ahead_ms = ahead_ns / 1000000ull;
+    snapshot->packets = s_audio_sync_diag.packets;
+    snapshot->accepted_packets = s_audio_sync_diag.accepted_packets;
+    snapshot->would_drop_packets = s_audio_sync_diag.would_drop_packets;
+    snapshot->max_ahead_ms = s_audio_sync_diag.max_ahead_ns / 1000000ull;
+    return 1;
+}
+
+static void audio_sync_diagnostic_report_final(void)
+{
+    audio_sync_diagnostic_snapshot_t snapshot;
+    int enabled;
+    pthread_mutex_lock(&s_audio_pending_lock);
+    enabled = s_audio_sync_diag.enabled;
+    memset(&snapshot, 0, sizeof(snapshot));
+    snapshot.packets = s_audio_sync_diag.packets;
+    snapshot.accepted_packets = s_audio_sync_diag.accepted_packets;
+    snapshot.would_drop_packets = s_audio_sync_diag.would_drop_packets;
+    snapshot.max_ahead_ms = s_audio_sync_diag.max_ahead_ns / 1000000ull;
+    pthread_mutex_unlock(&s_audio_pending_lock);
+    if (enabled)
+        MLT_DIAG("audio_sync final packets=%llu hypothetical_accepted=%llu hypothetical_drops=%llu max_ahead_ms=%llu policy=observe_only",
+            (unsigned long long)snapshot.packets,
+            (unsigned long long)snapshot.accepted_packets,
+            (unsigned long long)snapshot.would_drop_packets,
+            (unsigned long long)snapshot.max_ahead_ms);
 }
 
 static void opus_software_decoder_destroy(void)
@@ -596,6 +738,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
     }
     audio_pending_clear("renderer_init");
     audio_diag_reset_session();
+    audio_sync_diagnostic_reset();
     s_audio_accepting = 1;
     s_audio_rebuilding = 0;
     s_audio_closing = 0;
@@ -777,6 +920,7 @@ static void ar_cleanup(void)
         pthread_cond_wait(&s_audio_lifecycle_cond, &s_audio_lifecycle_lock);
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
     audio_diag_report(1);
+    audio_sync_diagnostic_report_final();
     audio_pending_clear("renderer_cleanup");
 
     s_dolby = 0;
@@ -815,6 +959,7 @@ static void ar_decodePlay(char *data, int len)
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
 
     audio_diag_record_input((uint32_t)len);
+    audio_sync_diagnostic_begin();
     if (s_opus_fallback_failed) goto producer_done;
 
     if (__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))

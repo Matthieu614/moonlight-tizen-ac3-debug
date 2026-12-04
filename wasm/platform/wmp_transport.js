@@ -79,6 +79,7 @@
       audioEnabled: payload.audioEnabled === true,
       audioConfig: payload.audioConfig,
       opticalOutputEnabled: !!payload.opticalOutputEnabled,
+      audioSyncEnabled: payload.audioSyncEnabled === true,
       videoCodec: payload.videoCodec,
       hdr: !!payload.hdr,
       fullRange: !!payload.fullRange,

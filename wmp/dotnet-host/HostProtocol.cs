@@ -177,6 +177,7 @@ namespace MoonlightWmpHost
             internal string VideoCodec;
             internal string AudioConfig;
             internal int AudioEnabled;
+            internal int AudioSyncEnabled;
             internal int Width;
             internal int Height;
             internal int Fps;
@@ -516,6 +517,10 @@ namespace MoonlightWmpHost
                      value.VideoCodec != "AV1") invalidField = "videoCodec";
             else if (value.AudioConfig != "Stereo" && value.AudioConfig != "51Surround" &&
                      value.AudioConfig != "71Surround") invalidField = "audioConfig";
+
+            // Optional for clients predating native audio-sync diagnostics.
+            if (!TryBool(Arg(bundle, "audioSyncEnabled"), out value.AudioSyncEnabled))
+                value.AudioSyncEnabled = 0;
 
             // Optional for older Web clients; default off when no saved preference is supplied.
             if (!TryBool(Arg(bundle, "framePacing"), out value.FramePacing))
@@ -1905,6 +1910,12 @@ namespace MoonlightWmpHost
                 // Common C startup markers are emitted only for explicit Debug Mode sessions.
                 Environment.SetEnvironmentVariable("MLENGINE_DIAGNOSTICS",
                     request.DebugMode != 0 ? "1" : "0");
+                bool audioSyncDiagnosticsEnabled = request.DebugMode != 0 &&
+                    request.AudioEnabled != 0 && request.AudioSyncEnabled != 0;
+                Environment.SetEnvironmentVariable("MLENGINE_AUDIO_SYNC_DIAGNOSTICS",
+                    audioSyncDiagnosticsEnabled ? "1" : "0");
+                RecordDiagnostic("audio sync diagnostics: " +
+                    (audioSyncDiagnosticsEnabled ? "enabled (observe-only)" : "disabled"));
                 _engine.SetFramePacingEnabled(request.FramePacing);
                 RecordDiagnostic("frame pacing: " + (request.FramePacing != 0 ? "enabled" : "disabled"));
                 _engine.SetDolbyPassthrough(request.AudioEnabled != 0 && request.OpticalOutputEnabled != 0 ? 1 : 0);
