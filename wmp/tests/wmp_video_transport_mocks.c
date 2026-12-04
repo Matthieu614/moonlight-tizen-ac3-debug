@@ -18,6 +18,7 @@ int video_mock_init(void)
 {
     pthread_condattr_t attr;
     esplus_video_feed_test_set(1);
+    esplus_video_ready_test_set(1);
     int rc;
     if ((rc = pthread_condattr_init(&attr)) != 0) return rc;
     if ((rc = pthread_condattr_setclock(&attr, CLOCK_MONOTONIC)) != 0) {
@@ -33,6 +34,7 @@ int video_mock_init(void)
 void video_mock_destroy(void)
 {
     esplus_video_feed_test_set(-1);
+    esplus_video_ready_test_set(-1);
     if (mock_sync_ready) {
         pthread_cond_destroy(&mock_cond);
         mock_sync_ready = 0;
