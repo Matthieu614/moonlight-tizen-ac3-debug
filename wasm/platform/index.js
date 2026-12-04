@@ -13427,7 +13427,9 @@ function updatePreviewData(force) {
       return;
     }
 
-    lastSuccessfulSmartHubPreviewAt = lastPublishedAt || 0;
+    // Keep an in-memory successful timestamp as a guard while its IndexedDB
+    // write is still completing, or if a later read observes an older value.
+    lastSuccessfulSmartHubPreviewAt = Math.max(lastSuccessfulSmartHubPreviewAt, lastPublishedAt || 0);
     var now = Date.now();
     var elapsed = lastSuccessfulSmartHubPreviewAt > 0 ? now - lastSuccessfulSmartHubPreviewAt : SMART_HUB_PREVIEW_MIN_INTERVAL;
     if (elapsed < SMART_HUB_PREVIEW_MIN_INTERVAL) {
