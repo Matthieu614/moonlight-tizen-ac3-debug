@@ -40,12 +40,13 @@ var routeMap = Object.create(null);
 var previewPublicationInProgress = false;
 var pendingPreviewPublication = null;
 
+var SERVICE_DEBUG_MODE = false;
 var serviceLogPath = '/home/owner/apps_rw/MoonLightS/data/preview-service.log';
 
 function log(message) {
   var line = new Date().toISOString() + ' [SmartHub Service] ' + message;
   console.log(line);
-  if (fs) {
+  if (SERVICE_DEBUG_MODE && fs) {
     try {
       fs.appendFileSync(serviceLogPath, line + '\n');
     } catch (e) {
