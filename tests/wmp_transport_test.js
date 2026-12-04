@@ -16,6 +16,9 @@ const engineApi = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/e
 const esplusPlayer = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/esplus_player.c'), 'utf8');
 const videoEsplus = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/video_esplus.c'), 'utf8');
 const messagesJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/messages.js'), 'utf8');
+const audioOpus = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/audio_opus.c'), 'utf8');
+const settingsJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
+const wmpTransport = fs.readFileSync(path.join(__dirname, '../wasm/platform/wmp_transport.js'), 'utf8');
 const supervisor = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/WmpSupervisor.cs'), 'utf8');
 const avocInvestigation = fs.readFileSync(path.join(__dirname, '../wmp/AVOC-TIZEN60-INVESTIGATION.md'), 'utf8');
 assert.ok(/typedef int \(\*avoc_set_cloud_game_mode_fn\)\(int onoff\)/.test(engineAvoc) &&
@@ -217,6 +220,30 @@ assert.ok(hostProtocol.includes('audioDepthMs') &&
   hostProtocol.includes('stats.AudioDepthMs == Int32.MinValue') &&
   hostProtocol.includes('stats.AudioDepthMs.ToString(CultureInfo.InvariantCulture)'),
   'WMP status must publish ESPlus audio queue depth and represent unavailable samples as null');
+
+assert.ok(messagesJs.includes("audioSyncEnabled: args[21] === true") &&
+  wmpTransport.includes("audioSyncEnabled: payload.audioSyncEnabled === true") &&
+  hostProtocol.includes('internal int AudioSyncEnabled;') &&
+  hostProtocol.includes('Arg(bundle, "audioSyncEnabled")') &&
+  hostProtocol.includes('MLENGINE_AUDIO_SYNC_DIAGNOSTICS') &&
+  hostProtocol.includes('request.AudioSyncEnabled != 0'),
+  'the saved audio-sync preference must reach the native WMP audio renderer');
+
+assert.ok(settingsJs.includes("$('#audioSyncOption').show();") &&
+  settingsJs.includes("$('#audioSyncNativeNote').show();") &&
+  settingsJs.includes("backend === 'EMSS' || backend === 'ESPLUSPLAYER'"),
+  'audio sync must remain visible and enabled for native WMP while staying hidden for Web Audio');
+
+const audioSyncSubmitStart = audioOpus.indexOf('static void audio_submit_or_queue(');
+const audioSyncSubmitEnd = audioOpus.indexOf('static uint64_t opus_monotonic_ns(', audioSyncSubmitStart);
+const audioSyncSubmit = audioOpus.slice(audioSyncSubmitStart, audioSyncSubmitEnd);
+assert.ok(audioOpus.includes('AUDIO_SYNC_DIAGNOSTIC_MARGIN_NS 100000000ull') &&
+  audioOpus.includes('hypothetical_drops=%llu') &&
+  audioOpus.includes('policy=observe_only') &&
+  audioSyncSubmit.includes('audio_sync_diagnostic_update_locked(packet->duration_ns') &&
+  audioSyncSubmit.includes('esplus_submit(&candidate)') &&
+  !audioSyncSubmit.includes('if (sync_report) return'),
+  'WMP must mirror the 100 ms EMSS estimate for diagnostics without dropping submitted audio packets');
 assert.ok(hostProtocol.includes('_statsEnabled = false;') &&
   hostProtocol.includes('request.PerformanceStats != 0 ? "1" : "0"') &&
   hostProtocol.includes('_engine.SetPerformanceStatsEnabled(0);') &&
