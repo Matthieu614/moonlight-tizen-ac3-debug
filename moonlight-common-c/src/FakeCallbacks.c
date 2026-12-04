@@ -19,6 +19,8 @@ static void fakeArStart(void) {}
 static void fakeArStop(void) {}
 static void fakeArCleanup(void) {}
 static void fakeArDecodeAndPlaySample(char* sampleData, int sampleLength) {}
+static void fakeArDecodeAndPlaySampleWithMetadata(char* sampleData, int sampleLength,
+                                                   const AUDIO_SAMPLE_METADATA* metadata) {}
 
 AUDIO_RENDERER_CALLBACKS fakeArCallbacks = {
     .init = fakeArInit,
@@ -26,6 +28,7 @@ AUDIO_RENDERER_CALLBACKS fakeArCallbacks = {
     .stop = fakeArStop,
     .cleanup = fakeArCleanup,
     .decodeAndPlaySample = fakeArDecodeAndPlaySample,
+    .decodeAndPlaySampleWithMetadata = fakeArDecodeAndPlaySampleWithMetadata,
 };
 
 static void fakeClStageStarting(int stage) {}
@@ -100,6 +103,9 @@ void fixupMissingCallbacks(PDECODER_RENDERER_CALLBACKS* drCallbacks, PAUDIO_REND
         }
         if ((*arCallbacks)->decodeAndPlaySample == NULL) {
             (*arCallbacks)->decodeAndPlaySample = fakeArDecodeAndPlaySample;
+        }
+        if ((*arCallbacks)->decodeAndPlaySampleWithMetadata == NULL) {
+            (*arCallbacks)->decodeAndPlaySampleWithMetadata = fakeArDecodeAndPlaySampleWithMetadata;
         }
     }
 

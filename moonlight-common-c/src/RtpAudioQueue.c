@@ -469,7 +469,9 @@ static bool completeFecBlock(PRTP_AUDIO_QUEUE queue, PRTPA_FEC_BLOCK block) {
         return false;
     }
 
-    // We will need to recover the RTP packet using the FEC header
+    // Keep the existing RTP header reconstruction unchanged. Metadata mirrors
+    // the timestamp currently placed in the recovered packet header.
+    uint64_t recoveryTimeUs = PltGetMicroseconds();
     for (int i = 0; i < RTPA_DATA_SHARDS; i++) {
         if (block->marks[i]) {
             block->dataPackets[i]->header = 0x80; // RTPv2
@@ -477,7 +479,11 @@ static bool completeFecBlock(PRTP_AUDIO_QUEUE queue, PRTPA_FEC_BLOCK block) {
             block->dataPackets[i]->sequenceNumber = block->fecHeader.baseSequenceNumber + i;
             block->dataPackets[i]->timestamp = block->fecHeader.baseTimestamp + (i * AudioPacketDuration);
             block->dataPackets[i]->ssrc = block->fecHeader.ssrc;
-
+            block->dataMetadata[i].sequenceNumber = block->dataPackets[i]->sequenceNumber;
+            block->dataMetadata[i].rtpTimestamp = block->dataPackets[i]->timestamp;
+            block->dataMetadata[i].receiveTimeUs = 0;
+            block->dataMetadata[i].recoveryTimeUs = recoveryTimeUs;
+            block->dataMetadata[i].origin = AUDIO_SAMPLE_ORIGIN_FEC_RECOVERED;
             block->marks[i] = 0;
         }
     }
@@ -581,7 +587,8 @@ static void handleMissingPackets(PRTP_AUDIO_QUEUE queue) {
     }
 }
 
-int RtpaAddPacket(PRTP_AUDIO_QUEUE queue, PRTP_PACKET packet, uint16_t length) {
+int RtpaAddPacket(PRTP_AUDIO_QUEUE queue, PRTP_PACKET packet, uint16_t length,
+                  const AUDIO_SAMPLE_METADATA* metadata) {
     if (queue->incompatibleServer) {
         // Just feed audio data straight through to the decoder. We lose handling of out-of-order
         // and duplicated packets in this mode, but it shouldn't be a problem for the very small
@@ -609,6 +616,12 @@ int RtpaAddPacket(PRTP_AUDIO_QUEUE queue, PRTP_PACKET packet, uint16_t length) {
         if (fecBlock->marks[pos]) {
             // If there was a missing data shard, copy the RTP header and packet data into it
             memcpy(fecBlock->dataPackets[pos], packet, length);
+            if (metadata != NULL) {
+                fecBlock->dataMetadata[pos] = *metadata;
+            }
+            else {
+                memset(&fecBlock->dataMetadata[pos], 0, sizeof(fecBlock->dataMetadata[pos]));
+            }
             fecBlock->marks[pos] = 0;
             fecBlock->dataShardsReceived++;
         }
@@ -677,8 +690,12 @@ int RtpaAddPacket(PRTP_AUDIO_QUEUE queue, PRTP_PACKET packet, uint16_t length) {
     return queueHasPacketReady(queue) ? RTPQ_RET_PACKET_READY : 0;
 }
 
-PRTP_PACKET RtpaGetQueuedPacket(PRTP_AUDIO_QUEUE queue, uint16_t customHeaderLength, uint16_t* length) {
+PRTP_PACKET RtpaGetQueuedPacket(PRTP_AUDIO_QUEUE queue, uint16_t customHeaderLength,
+                                uint16_t* length, AUDIO_SAMPLE_METADATA* metadata) {
     validateFecBlockState(queue);
+    if (metadata != NULL) {
+        memset(metadata, 0, sizeof(*metadata));
+    }
 
     // If we're returning audio data even with discontinuities, we'll fill in blank entries
     // for packets that were lost and could not be recovered.
@@ -695,8 +712,16 @@ PRTP_PACKET RtpaGetQueuedPacket(PRTP_AUDIO_QUEUE queue, uint16_t customHeaderLen
                 return NULL;
             }
 
-            // Lost packet placeholder entries have no associated data
+            // Lost packet placeholder entries have no associated data.
             *length = 0;
+            if (metadata != NULL) {
+                metadata->sequenceNumber =
+                    nextBlock->fecHeader.baseSequenceNumber + nextBlock->nextDataPacketIndex;
+                metadata->rtpTimestamp =
+                    nextBlock->fecHeader.baseTimestamp +
+                    (nextBlock->nextDataPacketIndex * AudioPacketDuration);
+                metadata->origin = AUDIO_SAMPLE_ORIGIN_PLC;
+            }
 
             // Move on to the next data shard
             nextBlock->nextDataPacketIndex++;
@@ -729,6 +754,9 @@ PRTP_PACKET RtpaGetQueuedPacket(PRTP_AUDIO_QUEUE queue, uint16_t customHeaderLen
         }
 
         *length = nextBlock->blockSize + sizeof(RTP_PACKET);
+        if (metadata != NULL) {
+            *metadata = nextBlock->dataMetadata[nextBlock->nextDataPacketIndex];
+        }
         memcpy((uint8_t*)packet + customHeaderLength, nextBlock->dataPackets[nextBlock->nextDataPacketIndex], *length);
         nextBlock->nextDataPacketIndex++;
 

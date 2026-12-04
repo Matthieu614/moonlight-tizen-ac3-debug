@@ -368,6 +368,26 @@ typedef void(*AudioRendererCleanup)(void);
 // This callback provides Opus audio data to be decoded and played. sampleLength is in bytes.
 typedef void(*AudioRendererDecodeAndPlaySample)(char* sampleData, int sampleLength);
 
+// Describes the provenance and timing of one audio sample delivered to the renderer.
+typedef enum _AUDIO_SAMPLE_ORIGIN {
+    AUDIO_SAMPLE_ORIGIN_RECEIVED = 0,
+    AUDIO_SAMPLE_ORIGIN_FEC_RECOVERED,
+    AUDIO_SAMPLE_ORIGIN_PLC,
+} AUDIO_SAMPLE_ORIGIN;
+
+typedef struct _AUDIO_SAMPLE_METADATA {
+    uint16_t sequenceNumber;
+    uint32_t rtpTimestamp;
+    uint64_t receiveTimeUs;
+    uint64_t recoveryTimeUs;
+    AUDIO_SAMPLE_ORIGIN origin;
+} AUDIO_SAMPLE_METADATA, *PAUDIO_SAMPLE_METADATA;
+
+// Optional observational callback. The legacy callback above remains responsible
+// for delivering the sample; metadata is valid only for the duration of this call.
+typedef void(*AudioRendererDecodeAndPlaySampleWithMetadata)(
+    char* sampleData, int sampleLength, const AUDIO_SAMPLE_METADATA* metadata);
+
 typedef struct _AUDIO_RENDERER_CALLBACKS {
     AudioRendererInit init;
     AudioRendererStart start;
@@ -375,6 +395,8 @@ typedef struct _AUDIO_RENDERER_CALLBACKS {
     AudioRendererCleanup cleanup;
     AudioRendererDecodeAndPlaySample decodeAndPlaySample;
     int capabilities;
+    // Appended to preserve the offsets of all existing callback fields.
+    AudioRendererDecodeAndPlaySampleWithMetadata decodeAndPlaySampleWithMetadata;
 } AUDIO_RENDERER_CALLBACKS, *PAUDIO_RENDERER_CALLBACKS;
 
 // Use this function to zero the audio callbacks when allocated on the stack or heap

@@ -87,6 +87,12 @@ static void recArDecodeAndPlaySample(char* sampleData, int sampleLength)
     realArCallbacks.decodeAndPlaySample(sampleData, sampleLength);
 }
 
+static void recArDecodeAndPlaySampleWithMetadata(char* sampleData, int sampleLength,
+                                                  const AUDIO_SAMPLE_METADATA* metadata)
+{
+    realArCallbacks.decodeAndPlaySampleWithMetadata(sampleData, sampleLength, metadata);
+}
+
 void setRecorderCallbacks(PDECODER_RENDERER_CALLBACKS drCallbacks, PAUDIO_RENDERER_CALLBACKS arCallbacks)
 {
     realDrCallbacks = *drCallbacks;
@@ -99,4 +105,5 @@ void setRecorderCallbacks(PDECODER_RENDERER_CALLBACKS drCallbacks, PAUDIO_RENDER
     arCallbacks->init = recArInit;
     arCallbacks->cleanup = recArCleanup;
     arCallbacks->decodeAndPlaySample = recArDecodeAndPlaySample;
+    arCallbacks->decodeAndPlaySampleWithMetadata = recArDecodeAndPlaySampleWithMetadata;
 }

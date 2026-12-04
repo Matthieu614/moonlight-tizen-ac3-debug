@@ -92,6 +92,7 @@ static uint8_t opusHeaderByte;
 typedef struct _QUEUE_AUDIO_PACKET_HEADER {
     LINKED_BLOCKING_QUEUE_ENTRY lentry;
     int size;
+    AUDIO_SAMPLE_METADATA metadata;
 } QUEUED_AUDIO_PACKET_HEADER, *PQUEUED_AUDIO_PACKET_HEADER;
 
 typedef struct _QUEUED_AUDIO_PACKET {
@@ -228,7 +229,8 @@ static bool queuePacketToLbq(PQUEUED_AUDIO_PACKET* packet) {
     return err == LBQ_SUCCESS;
 }
 
-static void submitAudioSample(PRTP_PACKET rtp, char* data, int length) {
+static void submitAudioSample(PRTP_PACKET rtp, char* data, int length,
+                              const AUDIO_SAMPLE_METADATA* metadata) {
     uint32_t sample = __atomic_add_fetch(&audioTimingCallbackLogCount, 1, __ATOMIC_RELAXED);
 
     if (sample <= 4 || (sample & 31u) == 0) {
@@ -238,7 +240,12 @@ static void submitAudioSample(PRTP_PACKET rtp, char* data, int length) {
                 rtp != NULL ? rtp->packetType : 0, length);
     }
 
+    // Preserve the legacy delivery callback. The metadata callback is an
+    // additional synchronous observation and does not decode or submit audio.
     AudioCallbacks.decodeAndPlaySample(data, length);
+    if (AudioCallbacks.decodeAndPlaySampleWithMetadata != NULL) {
+        AudioCallbacks.decodeAndPlaySampleWithMetadata(data, length, metadata);
+    }
 }
 
 static void decodeInputData(PQUEUED_AUDIO_PACKET packet) {
@@ -256,7 +263,7 @@ static void decodeInputData(PQUEUED_AUDIO_PACKET packet) {
     // packet. Trigger packet loss concealment logic in libopus by
     // invoking the decoder with a NULL buffer.
     if (packet->header.size == 0) {
-        submitAudioSample(NULL, NULL, 0);
+        submitAudioSample(NULL, NULL, 0, &packet->header.metadata);
         return;
     }
 
@@ -311,7 +318,7 @@ static void decodeInputData(PQUEUED_AUDIO_PACKET packet) {
             return;
         }
 
-        submitAudioSample(rtp, (char*)decryptedOpusData, dataLength);
+        submitAudioSample(rtp, (char*)decryptedOpusData, dataLength, &packet->header.metadata);
     }
     else {
         if (dataLength == 0) {
@@ -333,7 +340,7 @@ static void decodeInputData(PQUEUED_AUDIO_PACKET packet) {
         }
 #endif
 
-        submitAudioSample(rtp, (char*)(rtp + 1), packet->header.size - sizeof(*rtp));
+        submitAudioSample(rtp, (char*)(rtp + 1), packet->header.size - sizeof(*rtp), &packet->header.metadata);
     }
 }
 
@@ -344,6 +351,7 @@ static void AudioReceiveThreadProc(void* context) {
     bool useSelect;
     uint32_t packetsToDrop;
     int waitingForAudioMs;
+    uint64_t receiveTimeUs;
 
     packet = NULL;
     packetsToDrop = AudioOutputEnabled && AudioPacketDuration > 0 ? 500 / AudioPacketDuration : 0;
@@ -369,6 +377,7 @@ static void AudioReceiveThreadProc(void* context) {
         }
 
         packet->header.size = recvUdpSocket(rtpSocket, &packet->data[0], MAX_PACKET_SIZE, useSelect, NULL, NULL);
+        receiveTimeUs = packet->header.size > 0 ? PltGetMicroseconds() : 0;
         if (packet->header.size < 0) {
             Limelog("Audio Receive: recvUdpSocket() failed: %d\n", (int)LastSocketError());
             ListenerCallbacks.connectionTerminated(LastSocketFail());
@@ -401,6 +410,7 @@ static void AudioReceiveThreadProc(void* context) {
         }
 
         rtp = (PRTP_PACKET)&packet->data[0];
+        memset(&packet->header.metadata, 0, sizeof(packet->header.metadata));
 
         if (!atomic_exchange_explicit(&receivedDataFromPeer, true, memory_order_relaxed)) {
             Limelog("Received first audio packet after %d ms\n", waitingForAudioMs);
@@ -429,8 +439,16 @@ static void AudioReceiveThreadProc(void* context) {
         rtp->timestamp = BE32(rtp->timestamp);
         rtp->ssrc = BE32(rtp->ssrc);
 
+        if (rtp->packetType == 97) {
+            packet->header.metadata.sequenceNumber = rtp->sequenceNumber;
+            packet->header.metadata.rtpTimestamp = rtp->timestamp;
+            packet->header.metadata.receiveTimeUs = receiveTimeUs;
+            packet->header.metadata.origin = AUDIO_SAMPLE_ORIGIN_RECEIVED;
+        }
+
         recordAudioTimingReceive(rtp);
-        queueStatus = RtpaAddPacket(&rtpAudioQueue, (PRTP_PACKET)&packet->data[0], (uint16_t)packet->header.size);
+        queueStatus = RtpaAddPacket(&rtpAudioQueue, (PRTP_PACKET)&packet->data[0],
+                                    (uint16_t)packet->header.size, &packet->header.metadata);
         if (RTPQ_HANDLE_NOW(queueStatus)) {
             if ((AudioCallbacks.capabilities & CAPABILITY_DIRECT_SUBMIT) == 0) {
                 if (!queuePacketToLbq(&packet)) {
@@ -455,10 +473,13 @@ static void AudioReceiveThreadProc(void* context) {
             if (RTPQ_PACKET_READY(queueStatus)) {
                 // If packets are ready, pull them and send them to the decoder
                 uint16_t length;
+                AUDIO_SAMPLE_METADATA metadata;
                 PQUEUED_AUDIO_PACKET queuedPacket;
-                while ((queuedPacket = (PQUEUED_AUDIO_PACKET)RtpaGetQueuedPacket(&rtpAudioQueue, sizeof(QUEUED_AUDIO_PACKET_HEADER), &length)) != NULL) {
-                    // Populate header data (not preserved in queued packets)
+                while ((queuedPacket = (PQUEUED_AUDIO_PACKET)RtpaGetQueuedPacket(
+                            &rtpAudioQueue, sizeof(QUEUED_AUDIO_PACKET_HEADER), &length, &metadata)) != NULL) {
+                    // Populate custom header data (not preserved in queued packets).
                     queuedPacket->header.size = length;
+                    queuedPacket->header.metadata = metadata;
 
                     if ((AudioCallbacks.capabilities & CAPABILITY_DIRECT_SUBMIT) == 0) {
                         if (!queuePacketToLbq(&queuedPacket)) {
