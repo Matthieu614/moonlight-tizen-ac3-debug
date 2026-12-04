@@ -897,8 +897,6 @@ int esplus_frame_pacing_get_generation(uint64_t *generation)
 
     if (!frame_pacing_posix_load()) return ENOSYS;
 
-    if (!frame_pacing_posix_load()) return;
-
     rc = p_frame_pacing_pthread_once(&s_frame_pacing_once, frame_pacing_sync_init);
     if (rc != 0 || s_frame_pacing_sync_status != 0) {
         MLT("frame pacing: generation snapshot unavailable once_rc=%d init_status=%d",
@@ -1011,14 +1009,16 @@ esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_
         return ESPLUS_FRAME_PACE_ERROR;
 #endif
 
-    rc = pthread_once(&s_frame_pacing_once, frame_pacing_sync_init);
+    if (!frame_pacing_posix_load()) return ESPLUS_FRAME_PACE_ERROR;
+
+    rc = p_frame_pacing_pthread_once(&s_frame_pacing_once, frame_pacing_sync_init);
     if (rc != 0 || s_frame_pacing_sync_status != 0) {
         MLT("frame pacing: synchronization initialization unavailable once_rc=%d init_status=%d",
             rc, s_frame_pacing_sync_status);
         return ESPLUS_FRAME_PACE_ERROR;
     }
 
-    rc = pthread_mutex_lock(&s_frame_pacing_mutex);
+    rc = p_frame_pacing_mutex_lock(&s_frame_pacing_mutex);
     if (rc != 0) {
         MLT("frame pacing: mutex lock failed: %d", rc);
         return ESPLUS_FRAME_PACE_ERROR;
@@ -1039,8 +1039,8 @@ esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_
      */
     if (!s_frame_pacing_origin_set) {
         struct timespec now;
-        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
-            MLT("frame pacing: clock_gettime(CLOCK_MONOTONIC) failed: %d", errno);
+        if (p_frame_pacing_clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+            MLT("frame pacing: p_frame_pacing_clock_gettime(CLOCK_MONOTONIC) failed: %d", errno);
             result = ESPLUS_FRAME_PACE_ERROR;
         } else {
             now_ns = (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
@@ -1113,7 +1113,7 @@ esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_
 
         {
             struct timespec now;
-            if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+            if (p_frame_pacing_clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
                 MLT("frame pacing: clock_gettime before wait failed: %d", errno);
                 result = ESPLUS_FRAME_PACE_ERROR;
                 goto unlock;
@@ -1151,7 +1151,7 @@ esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_
                 result = ESPLUS_FRAME_PACE_CANCELLED;
                 break;
             }
-            if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+            if (p_frame_pacing_clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
                 MLT("frame pacing: clock_gettime during wait failed: %d", errno);
                 result = ESPLUS_FRAME_PACE_ERROR;
                 break;
@@ -1176,7 +1176,7 @@ esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_
                 s_frame_pacing_test_max_wait_ns = wait_ns;
 #endif
             ++s_frame_pacing_waiters;
-            rc = pthread_cond_timedwait(&s_frame_pacing_cond,
+            rc = p_frame_pacing_cond_timedwait(&s_frame_pacing_cond,
                                         &s_frame_pacing_mutex, &partial_deadline);
             --s_frame_pacing_waiters;
             if (rc == 0 || rc == ETIMEDOUT)
@@ -1209,7 +1209,7 @@ esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_
          * invalidation must be able to advance the generation while this
          * operation is paused immediately before committing its new epoch.
          */
-        rc = pthread_mutex_unlock(&s_frame_pacing_mutex);
+        rc = p_frame_pacing_mutex_unlock(&s_frame_pacing_mutex);
         if (rc != 0) {
             MLT("frame pacing: mutex unlock before reanchor failed: %d", rc);
             return ESPLUS_FRAME_PACE_ERROR;
@@ -1217,7 +1217,7 @@ esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_
 #ifdef WMP_ESPLUS_PACING_HARNESS
         wmp_frame_pacer_test_before_reanchor_commit();
 #endif
-        rc = pthread_mutex_lock(&s_frame_pacing_mutex);
+        rc = p_frame_pacing_mutex_lock(&s_frame_pacing_mutex);
         if (rc != 0) {
             MLT("frame pacing: mutex relock before reanchor failed: %d", rc);
             return ESPLUS_FRAME_PACE_ERROR;
@@ -1230,7 +1230,7 @@ esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_
         /* Commit a fresh PTS and monotonic origin only into the captured epoch. */
         {
             struct timespec now;
-            if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+            if (p_frame_pacing_clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
                 MLT("frame pacing: clock_gettime for reanchor failed: %d", errno);
                 result = ESPLUS_FRAME_PACE_ERROR;
                 goto unlock;
@@ -1248,7 +1248,7 @@ esplus_frame_pace_result_t esplus_frame_pace(uint64_t pts_ns, uint64_t expected_
     }
 
 unlock:
-    rc = pthread_mutex_unlock(&s_frame_pacing_mutex);
+    rc = p_frame_pacing_mutex_unlock(&s_frame_pacing_mutex);
     if (rc != 0) {
         MLT("frame pacing: mutex unlock failed: %d", rc);
         return ESPLUS_FRAME_PACE_ERROR;
