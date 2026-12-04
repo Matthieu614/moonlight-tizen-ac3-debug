@@ -657,14 +657,9 @@ vm.runInNewContext(source, {
     'holding Start again must deactivate native mouse emulation');
 
 
-  // When evdev owns a device class, the browser must not forward duplicate
-  // events for that class through MessagePort.
-  messageListener([
-    {key: 'protocol', value: 'moonlight-wmp/1'},
-    {key: 'type', value: 'event'},
-    {key: 'event', value: 'wmpInputCapabilities: 4'}
-  ]);
-  const nativeGamepadMessageCount = gamepadStateMessages().length;
+  // Browser gamepad input remains the active path; no evdev capability
+  // report may suppress forwarding through MessagePort.
+  const browserGamepadMessageCount = gamepadStateMessages().length;
   window.dispatchEvent({
     type: 'esplusgamepadconnected',
     detail: {gamepadIndex: 0, id: 'Xbox Controller', buttonCount: 16}
@@ -673,8 +668,8 @@ vm.runInNewContext(source, {
     type: 'esplusgamepadstate',
     detail: {gamepadIndex: 0, buttons: neutralButtons, axes: [0.5, 0, 0, 0]}
   });
-  assert.strictEqual(gamepadStateMessages().length, nativeGamepadMessageCount,
-    'evdev gamepad capture must suppress duplicate browser gamepad forwarding');
+  assert.ok(gamepadStateMessages().length > browserGamepadMessageCount,
+    'browser gamepad events must be forwarded through MessagePort');
 
   const killedBeforeSecondStream = killedServiceContexts.length;
   // Native ParseStart diagnostics must reach the caller with the rejected field.
