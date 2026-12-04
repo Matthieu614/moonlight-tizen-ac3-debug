@@ -38,6 +38,9 @@ assert.ok(engineApi.includes('ESPlus pipeline: game_mode=%d depth_ms=%d avg_deco
 assert.ok(engineApi.includes('decoded_rendered_delta=%lld') &&
   engineApi.includes('(long long)combined_decoded - (long long)combined_rendered'),
   'persistent pipeline telemetry must expose the signed decoded/rendered interval delta');
+assert.ok(esplusPlayer.includes('nudge sample active=1 depth_ms=%d audio_depth_ms=%d') &&
+  esplusPlayer.includes('esplus_stats.audio_depth_ms'),
+  'periodic NUDGE diagnostics must log the native audio queue depth alongside video depth');
 assert.ok(esplusPlayer.includes('sat_consecutive_samples=%u') &&
   esplusPlayer.includes('sat_duration_ms=%llu') &&
   esplusPlayer.includes('sat_total_ms=%llu') &&
