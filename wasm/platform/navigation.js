@@ -426,6 +426,8 @@ function clickElement(target) {
 // Mark one element, ensuring no previous selection remains highlighted anywhere.
 function mark(target) {
   unmark();
+  // Empty dynamic views have no current item; clearing the previous highlight is enough.
+  if (!target) return;
   const element = resolveElement(target);
   if (element && !isDisabledNavigationTarget(element)) {
     element.classList.add(hoveredClassName);
