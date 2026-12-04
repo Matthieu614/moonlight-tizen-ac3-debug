@@ -8417,7 +8417,8 @@ function startGame(host, appID) {
           h264Level,
           selectHoldStreamMenu,
           mouseEmulationStick,
-          streamSettings.streamingEngine
+          streamSettings.streamingEngine,
+          persistedPreferences.forceSoftwareOpus === true || persistedPreferences.forceSoftwareOpus === 'true' || persistedPreferences.forceSoftwareOpus === 1
         ]);
       }, async function(failedLaunchApp) {
         await abortPreparedNativeService();
@@ -10751,7 +10752,7 @@ function updateDolbyAudioAdvancedSettings() {
   const emssDolbyEnabled = engine === 'EMSS' && dolbyEnabled;
   const is51Selected = preferences && preferences.audioConfig === '51Surround';
   const layoutVisible = emssDolbyEnabled && is51Selected;
-  const forceSoftwareOpusVisible = engine === 'EMSS' && !dolbyPreferenceEnabled;
+  const forceSoftwareOpusVisible = !!preferences && engine === 'EMSS' && !dolbyPreferenceEnabled;
   $('#forceSoftwareOpusOption').toggle(forceSoftwareOpusVisible);
 
   // Speaker placement has no effect in Stereo, so hide the entire option instead
