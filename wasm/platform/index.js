@@ -4538,6 +4538,10 @@ function showSettingsMode() {
 
 // Show the Settings list
 function showSettings() {
+  // WASM is ready before Settings navigation becomes available. Check EMSS
+  // decoder-selection support only when the user first opens this view.
+  initializeDolbyDecodingModeSupport();
+
   // Do not touch Ambilight during Moonlight startup. Initialize its settings
   // controls and perform the passive platform-version check only after the user
   // explicitly opens Settings.
@@ -10757,27 +10761,23 @@ function updateDolbyAudioAdvancedSettings() {
   setAudioButtonEnabled('#selectDolbyDecodingMode', decodingModeVisible);
 }
 
-function initializeDolbyDecodingModeSupport(attempt) {
-  attempt = attempt || 0;
-  if (typeof Module !== 'undefined' && typeof Module.hasDecodingModeSupport === 'function') {
+function initializeDolbyDecodingModeSupport() {
+  // WASM is initialized before the user can navigate to Settings. Query once
+  // on first entry and reuse the result for subsequent visits.
+  if (!dolbyDecodingModeSupportChecked) {
     try {
+      if (typeof Module === 'undefined' || typeof Module.hasDecodingModeSupport !== 'function') {
+        throw new Error('Module.hasDecodingModeSupport is unavailable after WASM initialization.');
+      }
       dolbyDecodingModeSupported = Module.hasDecodingModeSupport() === true;
-      dolbyDecodingModeSupportChecked = true;
     } catch (error) {
       dolbyDecodingModeSupported = false;
-      dolbyDecodingModeSupportChecked = true;
       console.warn('Could not query EMSS decoding-mode support:', error);
     }
-    updateDolbyAudioAdvancedSettings();
-    return;
-  }
-  if (attempt < 50) {
-    window.setTimeout(function() { initializeDolbyDecodingModeSupport(attempt + 1); }, 100);
-  } else {
-    dolbyDecodingModeSupported = false;
     dolbyDecodingModeSupportChecked = true;
-    updateDolbyAudioAdvancedSettings();
   }
+
+  updateDolbyAudioAdvancedSettings();
 }
 
 function saveDolbyChannelLayout() {
@@ -12617,8 +12617,6 @@ function loadUserDataCb() {
     if (previousValue.dolbyDecodingMode != null) setDolbySelectorValue('#selectDolbyDecodingMode', '.dolbyDecodingModeMenu', previousValue.dolbyDecodingMode);
     updateDolbyAudioAdvancedSettings();
   });
-  initializeDolbyDecodingModeSupport();
-
   console.log('%c[index.js, loadUserDataCb]', 'color: green;', 'Load stored AC-3 audio mode preference.');
   getData('ac3AudioMode', function(previousValue) {
     const enabled = previousValue.ac3AudioMode === true ||
