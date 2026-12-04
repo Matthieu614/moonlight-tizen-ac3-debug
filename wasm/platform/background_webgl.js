@@ -133,10 +133,6 @@
     return;
   }
 
-  // WebGL and CSS fallback are mutually exclusive. Remove the fallback state
-  // before inserting either GPU surface.
-  backgroundLayer.classList.remove('background-css-fallback-active');
-
   // Insert the GPU surfaces only after both contexts have been initialized
   // and painted successfully.
   backgroundLayer.appendChild(upperCanvas);
