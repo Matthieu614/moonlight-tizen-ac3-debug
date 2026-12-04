@@ -147,6 +147,7 @@ static void drain_audio_buffer_status_events(void);
 static uint64_t esplus_mono_ns(void);
 static void esplus_audio_rebuild_maybe_resume_locked(void);
 static int prepare_watchdog_worker_start(void);
+static int esplus_start_prepare_if_ready(void);
 static void esplus_prepare_watchdog_arm_locked(int stage, uint32_t timeout_ms);
 static void esplus_prepare_watchdog_disarm_locked(void);
 static pthread_t s_opus_recovery_thread;
@@ -731,7 +732,7 @@ void esplus_video_ready_test_set(int ready)
     __atomic_store_n(&s_test_video_ready, ready, __ATOMIC_RELEASE);
 }
 #endif
-static int esplus_start_prepare_if_ready(void);
+
 void esplus_video_preroll_ready(void)
 {
     pthread_mutex_lock(&s_lock);
