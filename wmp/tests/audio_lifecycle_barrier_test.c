@@ -458,6 +458,8 @@ static void *producer_thread(void *unused)
     return NULL;
 }
 
+static bool reset_lifecycle(void);
+
 static bool test_metadata_callback_pairs_balance(void)
 {
     __atomic_store_n(&g_metadata_observer_calls, 0u, __ATOMIC_RELAXED);
