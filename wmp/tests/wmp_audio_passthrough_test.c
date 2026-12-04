@@ -84,6 +84,18 @@ static uint64_t g_clock_pts_ns;
 static wmp_esplus_audio_info_t g_audio_info;
 static wmp_esplus_packet_t g_last_packet;
 
+/* Match AudioStream.c::submitAudioSample(): the metadata callback immediately
+ * follows the legacy decode callback on the same thread. The routing tests do
+ * not inspect metadata, so NULL is sufficient while still releasing the
+ * lifecycle hand-off token owned by audio_opus.c. */
+static void submit_audio_sample(PAUDIO_RENDERER_CALLBACKS callbacks,
+                                char *data, int length)
+{
+    callbacks->decodeAndPlaySample(data, length);
+    if (callbacks->decodeAndPlaySampleWithMetadata)
+        callbacks->decodeAndPlaySampleWithMetadata(data, length, NULL);
+}
+
 bool LiIsAc3AudioNegotiated(void) { return g_ac3 != 0; }
 bool LiIsEac3AudioNegotiated(void) { return g_eac3 != 0; }
 void LiInitializeAudioCallbacks(PAUDIO_RENDERER_CALLBACKS callbacks)
@@ -214,7 +226,7 @@ static void test_dolby_passthrough(int eac3, const audio_test_layout_t *layout)
 
     /* Host packets pass through as soon as ESPlus has registered the audio stream. */
     g_clock_pts_ns = 123456789ull;
-    callbacks.decodeAndPlaySample((char *)frame, sizeof(frame));
+    submit_audio_sample(&callbacks, (char *)frame, sizeof(frame));
     assert(g_submit_count == 1);
     assert(g_last_packet.type == WMP_ESPLUS_STREAM_AUDIO);
     assert(g_last_packet.data == frame && g_last_packet.size == sizeof(frame));
@@ -246,17 +258,17 @@ static void test_transient_audio_submit_retry_queue(const audio_test_layout_t *l
      * The next callback establishes a usable PTS, but its retry is backpressured. */
     g_clock_pts_ns = 0;
     g_next_submit_status = WMP_ESPLUS_SUBMIT_BACKPRESSURE;
-    callbacks.decodeAndPlaySample((char *)first, sizeof(first));
+    submit_audio_sample(&callbacks, (char *)first, sizeof(first));
     assert(g_submit_count == 0);
     first[0] = 0xee; /* The queued payload must own a copy of the transport buffer. */
 
     g_clock_pts_ns = 100000000ull;
-    callbacks.decodeAndPlaySample((char *)second, sizeof(second));
+    submit_audio_sample(&callbacks, (char *)second, sizeof(second));
     assert(g_submit_count == 0); /* FIFO head remains queued after transient backpressure. */
 
     /* Capacity returns: drain the FIFO in order, then submit the current packet. */
     g_clock_pts_ns = 132000000ull;
-    callbacks.decodeAndPlaySample((char *)third, sizeof(third));
+    submit_audio_sample(&callbacks, (char *)third, sizeof(third));
     assert(g_submit_count == 3);
     assert(g_submitted_first_byte[0] == 0xa1);
     assert(g_submitted_first_byte[1] == 0xb2);
@@ -299,7 +311,7 @@ static void test_opus_passthrough(const audio_test_layout_t *layout)
     }
 
     g_clock_pts_ns = 987654321ull;
-    callbacks.decodeAndPlaySample((char *)frame, sizeof(frame));
+    submit_audio_sample(&callbacks, (char *)frame, sizeof(frame));
     assert(g_submit_count == 1);
     assert(g_last_packet.type == WMP_ESPLUS_STREAM_AUDIO);
     assert(g_last_packet.data == frame && g_last_packet.size == sizeof(frame));
@@ -336,7 +348,7 @@ static void test_opus_to_eac3_when_dd_is_requested(const audio_test_layout_t *la
     /* This assertion verifies the overlay-only transcode metric, so enable
      * performance-stat collection explicitly for this sample. */
     __atomic_store_n(&esplus_performance_stats_enabled, 1, __ATOMIC_RELEASE);
-    callbacks.decodeAndPlaySample((char *)frame, sizeof(frame));
+    submit_audio_sample(&callbacks, (char *)frame, sizeof(frame));
     __atomic_store_n(&esplus_performance_stats_enabled, 0, __ATOMIC_RELEASE);
     assert(g_submit_count == 1);
     assert(g_last_packet.data == g_fake_eac3_packet);
@@ -386,7 +398,7 @@ static void test_opus_software_fallback(const audio_test_layout_t *layout)
     /* Model the rejected native player while the independent recovery worker
      * is rebuilding it. ESPlus must reject further compressed submissions. */
     g_fallback_blocked = 1;
-    callbacks.decodeAndPlaySample((char *)frame, sizeof(frame));
+    submit_audio_sample(&callbacks, (char *)frame, sizeof(frame));
     assert(g_submit_count == 0);
     /* No compressed packet was accepted by the rejected player, so the
      * active codec must remain unset until PCM is successfully submitted. */
@@ -410,7 +422,7 @@ static void test_opus_software_fallback(const audio_test_layout_t *layout)
     g_fallback_blocked = 0;
     g_fallback_ready = 1;
 
-    callbacks.decodeAndPlaySample((char *)frame, sizeof(frame));
+    submit_audio_sample(&callbacks, (char *)frame, sizeof(frame));
 
     assert(g_submit_count == 1);
     assert(g_last_packet.type == WMP_ESPLUS_STREAM_AUDIO);
