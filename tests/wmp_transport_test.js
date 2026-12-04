@@ -236,8 +236,13 @@ assert.ok(messagesJs.includes("audioSyncEnabled: args[21] === true") &&
   hostProtocol.includes('_engine.StartConfiguredSession(ref nativeConfig)') &&
   engineApi.includes('ml_engine_start_session_config(const ml_engine_session_config *config)') &&
   engineApi.includes('config->debug_mode && config->audio_enabled && config->audio_sync_enabled') &&
-  engineApi.includes('setenv("MLENGINE_AUDIO_SYNC_DIAGNOSTICS"'),
-  'the saved audio-sync preference must reach native audio diagnostics through the unified session config');
+  engineApi.includes('setenv("MLENGINE_AUDIO_SYNC",') &&
+  engineApi.includes('config->audio_enabled && config->audio_sync_enabled ? "1" : "0"') &&
+  engineApi.includes('setenv("MLENGINE_AUDIO_SYNC_DIAGNOSTICS"') &&
+  hostProtocol.includes('audio sync policy: ') &&
+  hostProtocol.includes('audio sync diagnostics: ') &&
+  !hostProtocol.includes('enabled (observe-only)'),
+  'the saved audio-sync preference must enable native policy and keep diagnostics separately gated');
 
 assert.ok(settingsJs.includes("$('#audioSyncOption').show();") &&
   settingsJs.includes("$('#audioSyncNativeNote').show();") &&
