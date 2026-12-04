@@ -438,7 +438,10 @@ static void *video_transport_consumer(void *unused)
          * in-flight reservation. BeginSeek drops the transport mutex before
          * incrementing that epoch, so cancellation cannot be lost in the
          * gap between reservation and entering esplus_frame_pace(). */
-        if (esplus_frame_pacing_enabled() &&
+        /* Do not pace startup/preroll traffic. The first native playback-clock
+         * advance is the readiness boundary; the pacer anchors on the first AU
+         * after that point, so startup PTS gaps cannot stall the payload pool. */
+        if (esplus_frame_pacing_enabled() && esplus_video_ready() &&
             esplus_frame_pacing_get_generation(&pacing_generation) != 0) {
             /*
              * Pacing is optional: if its synchronization cannot initialize,
@@ -462,7 +465,7 @@ static void *video_transport_consumer(void *unused)
         /* Pacing is outside the BACKPRESSURE retry loop and before the first
          * native submit. The pacer anchors itself on the first valid packet
          * after an invalidation; disabled pacing remains a no-op. */
-        {
+        if (pacing_generation != 0) {
             esplus_frame_pace_result_t pace_result =
                 esplus_frame_pace(entry.packet.pts_ns, pacing_generation);
             if (pace_result == ESPLUS_FRAME_PACE_CANCELLED) {
