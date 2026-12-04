@@ -7,6 +7,26 @@ namespace MoonlightWmpHost
     // All delegates must remain rooted for the lifetime of the loaded engine.
     internal sealed class EngineApi
     {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+        internal struct SessionConfig
+        {
+            public int StructSize;
+            [MarshalAs(UnmanagedType.LPStr)] public string Host;
+            public int Width, Height, Fps, BitrateKbps;
+            [MarshalAs(UnmanagedType.LPStr)] public string RikeyHex;
+            public int RikeyId;
+            [MarshalAs(UnmanagedType.LPStr)] public string AppVersion;
+            [MarshalAs(UnmanagedType.LPStr)] public string GfeVersion;
+            [MarshalAs(UnmanagedType.LPStr)] public string RtspUrl;
+            public int ServerCodecModeSupport;
+            [MarshalAs(UnmanagedType.LPStr)] public string VideoCodec;
+            public int Hdr;
+            [MarshalAs(UnmanagedType.LPStr)] public string AudioConfig;
+            public int FullRange, AudioEnabled, GameMode, DebugMode, AudioSyncEnabled;
+            public int FramePacingEnabled, DolbyPassthroughEnabled;
+            public int PerformanceStatsEnabled, ConnectionWarningsEnabled;
+        }
+
         [StructLayout(LayoutKind.Sequential)]
         internal struct Stats
         {
@@ -195,6 +215,9 @@ namespace MoonlightWmpHost
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate int LastErrorFn([Out] byte[] buffer, int capacity);
 
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        internal delegate int StartSessionConfigFn(ref SessionConfig config);
+
         [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
         internal delegate int StartSessionV2Fn(
             string host, int width, int height, int fps, int bitrateKbps,
@@ -271,6 +294,7 @@ namespace MoonlightWmpHost
         internal readonly SetConnectionWarningsEnabledFn SetConnectionWarningsEnabled;
         internal readonly LastErrorFn LastError;
         internal readonly StartSessionV2Fn StartSessionV2;
+        internal readonly StartSessionConfigFn StartSessionConfig;
         internal readonly MakeCertFn MakeCert;
         internal readonly HttpInitFn HttpInit;
         internal readonly OpenUrlFn OpenUrl;
@@ -341,6 +365,8 @@ namespace MoonlightWmpHost
             LastError = Bind<LastErrorFn>(resolve, "ml_engine_last_error");
             StartSessionV2 = Bind<StartSessionV2Fn>(
                 resolve, "ml_engine_start_session_v2");
+            StartSessionConfig = Bind<StartSessionConfigFn>(
+                resolve, "ml_engine_start_session_config");
             MakeCert = Bind<MakeCertFn>(resolve, "ml_engine_make_cert");
             HttpInit = Bind<HttpInitFn>(resolve, "ml_engine_http_init");
             OpenUrl = Bind<OpenUrlFn>(resolve, "ml_engine_open_url");
@@ -385,6 +411,12 @@ namespace MoonlightWmpHost
             family = _esplusFamily;
             report = _esplusReport;
             return PtrString(_esplusProbeResultName(_esplusProbeResult));
+        }
+
+        internal int StartConfiguredSession(ref SessionConfig config)
+        {
+            config.StructSize = Marshal.SizeOf(typeof(SessionConfig));
+            return StartSessionConfig(ref config);
         }
 
         internal int ReadLastError(out string diagnostic)
