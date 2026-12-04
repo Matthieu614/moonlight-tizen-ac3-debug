@@ -15,7 +15,7 @@ assert.notStrictEqual(pushEnd, -1, 'Navigation stack change implementation must 
 const pushImplementation = source.slice(pushStart, pushEnd);
 
 assert.ok(
-  /if \(restoreNavigationFocus\) \{\s*\/\*[\s\S]*?State\.start\(\);\s*hasFocus = true;/.test(pushImplementation),
+  /if \(restoreNavigationFocus\) \{[\s\S]*?State\.start\(\);\s*hasFocus = true;/.test(pushImplementation),
   'Restoring modal navigation focus must also restart navigation input after streaming'
 );
 
