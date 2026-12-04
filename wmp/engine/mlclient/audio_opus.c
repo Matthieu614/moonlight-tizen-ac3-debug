@@ -105,6 +105,21 @@ typedef struct {
 
 static audio_fifo_diagnostics_t s_audio_fifo_diag;
 
+/* Per-origin metadata snapshots are updated atomically by the observer callback.
+ * Logging is deferred to the existing one-second diagnostic reporter so the
+ * metadata callback itself never performs I/O, takes locks, or waits. */
+typedef struct {
+    volatile uint64_t count;
+    volatile uint64_t sequence_number;
+    volatile uint64_t rtp_timestamp;
+    volatile uint64_t receive_time_us;
+    volatile uint64_t recovery_time_us;
+    volatile uint64_t sample_length;
+} audio_sample_metadata_diagnostics_t;
+
+static audio_sample_metadata_diagnostics_t s_audio_sample_metadata_diag[3];
+static volatile uint64_t s_audio_sample_metadata_invalid_origin;
+
 /* EMSS-compatible audio queue estimate, deliberately diagnostic-only in WMP.
  * A hypothetical drop advances neither this estimate nor the real audio path. */
 #define AUDIO_SYNC_DIAGNOSTIC_MARGIN_NS 100000000ull
@@ -257,6 +272,26 @@ static void audio_diag_report(int force)
         snapshot.last_status, snapshot.last_raw_status,
         __atomic_load_n(&s_audio_codec_candidate, __ATOMIC_ACQUIRE),
         __atomic_load_n(&s_audio_codec_active, __ATOMIC_ACQUIRE));
+
+    /* Snapshot-only reporting: all values are atomic; the observer callback
+     * never logs or contends on the audio queue mutex. */
+    {
+        static const char *const origins[] = { "RECEIVED", "FEC_RECOVERED", "PLC" };
+        unsigned i;
+        for (i = 0; i < 3; ++i) {
+            audio_sample_metadata_diagnostics_t *m = &s_audio_sample_metadata_diag[i];
+            MLT_DIAG("audio_sample_metadata origin=%s count=%llu sequence=%llu rtp_timestamp=%llu receive_time_us=%llu recovery_time_us=%llu sample_length=%llu",
+                origins[i],
+                (unsigned long long)__atomic_load_n(&m->count, __ATOMIC_RELAXED),
+                (unsigned long long)__atomic_load_n(&m->sequence_number, __ATOMIC_RELAXED),
+                (unsigned long long)__atomic_load_n(&m->rtp_timestamp, __ATOMIC_RELAXED),
+                (unsigned long long)__atomic_load_n(&m->receive_time_us, __ATOMIC_RELAXED),
+                (unsigned long long)__atomic_load_n(&m->recovery_time_us, __ATOMIC_RELAXED),
+                (unsigned long long)__atomic_load_n(&m->sample_length, __ATOMIC_RELAXED));
+        }
+        MLT_DIAG("audio_sample_metadata invalid_origin_count=%llu",
+            (unsigned long long)__atomic_load_n(&s_audio_sample_metadata_invalid_origin, __ATOMIC_RELAXED));
+    }
 }
 
 static void audio_pending_clear(const char *reason)
@@ -1094,6 +1129,32 @@ producer_done:
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
 }
 
+/* Passive observer only. The legacy callback above remains the sole owner
+ * of audio submission/decoding; this callback records metadata atomically and
+ * leaves all logging to audio_diag_report(). */
+static void ar_decodePlayWithMetadata(char *data, int len,
+                                      const AUDIO_SAMPLE_METADATA *metadata)
+{
+    audio_sample_metadata_diagnostics_t *snapshot;
+
+    (void)data;
+    if (!metadata)
+        return;
+
+    if ((unsigned)metadata->origin >= 3u) {
+        __atomic_fetch_add(&s_audio_sample_metadata_invalid_origin, 1ull, __ATOMIC_RELAXED);
+        return;
+    }
+
+    snapshot = &s_audio_sample_metadata_diag[(unsigned)metadata->origin];
+    __atomic_store_n(&snapshot->sequence_number, metadata->sequenceNumber, __ATOMIC_RELAXED);
+    __atomic_store_n(&snapshot->rtp_timestamp, metadata->rtpTimestamp, __ATOMIC_RELAXED);
+    __atomic_store_n(&snapshot->receive_time_us, metadata->receiveTimeUs, __ATOMIC_RELAXED);
+    __atomic_store_n(&snapshot->recovery_time_us, metadata->recoveryTimeUs, __ATOMIC_RELAXED);
+    __atomic_store_n(&snapshot->sample_length, len > 0 ? (uint64_t)len : 0ull, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&snapshot->count, 1ull, __ATOMIC_RELAXED);
+}
+
 void AudEsplus_FillCallbacks(PAUDIO_RENDERER_CALLBACKS callbacks)
 {
     LiInitializeAudioCallbacks(callbacks);
@@ -1102,6 +1163,7 @@ void AudEsplus_FillCallbacks(PAUDIO_RENDERER_CALLBACKS callbacks)
     callbacks->stop = ar_stop;
     callbacks->cleanup = ar_cleanup;
     callbacks->decodeAndPlaySample = ar_decodePlay;
+    callbacks->decodeAndPlaySampleWithMetadata = ar_decodePlayWithMetadata;
     callbacks->capabilities = CAPABILITY_DIRECT_SUBMIT;
     if (s_dolby_passthrough_enabled)
         callbacks->capabilities |= CAPABILITY_SUPPORTS_AC3_PASSTHROUGH;
