@@ -418,7 +418,12 @@ static void release_preroll(void)
 static void *producer_thread(void *unused)
 {
     static char data[8] = { 1,2,3,4,5,6,7,8 };
-    (void)unused; ar_decodePlay(data, sizeof(data)); return NULL;
+    (void)unused;
+    /* Match AudioStream.c::submitAudioSample(): the metadata callback follows
+     * the legacy decode callback on the same producer thread. */
+    ar_decodePlay(data, sizeof(data));
+    ar_decodePlayWithMetadata(data, sizeof(data), NULL);
+    return NULL;
 }
 static void *begin_thread(void *result)
 {
