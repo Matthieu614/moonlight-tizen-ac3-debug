@@ -662,7 +662,10 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
     ? "Selecting the latency mode to: LATENCY_MODE_ULTRA_LOW"
     : "Selecting the latency mode to: LATENCY_MODE_LOW");
   // Report the effective mode, not merely the user's requested preference.
-  PostToJs(std::string("GameModeStatus: ") + (useUltraLowLatency ? "1" : "0"));
+  const bool gameModeActive =
+    selectedLatencyMode == EmssLatencyMode::kUltraLow ||
+    selectedLatencyMode == EmssLatencyMode::kLow;
+  PostToJs(std::string("GameModeStatus: ") + (gameModeActive ? "1" : "0"));
   if (m_UseVideoTexture) {
     ClLogMessage("TV advertises Low + VideoTexture; initializing the WebGL surface\n");
     if (!InitializeRenderingSurface(m_StreamConfig.width, m_StreamConfig.height)) {
