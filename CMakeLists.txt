@@ -305,7 +305,8 @@ target_compile_features(moonlight-wasm PUBLIC cxx_std_17)
 set_target_properties(moonlight-wasm
     PROPERTIES
         LINK_FLAGS
-            "--bind \
+            "--closure 1 \
+             --bind \
              -pthread \
              -O3 \
              -flto \
