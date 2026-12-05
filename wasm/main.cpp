@@ -647,42 +647,29 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
     )));
   }
 
-  // UltraLow is always paired with MediaElement. If it is unavailable (or
-  // Game Mode was not requested), degrade to the safest supported Low path.
-  const bool useUltraLowLatency = gameMode && emssVersionInfo.has_ultra_low_latency;
-  const bool hasSafeLowVideoTexture =
-    emssVersionInfo.has_video_texture &&
-    emssVersionInfo.has_low_latency_video_texture;
-  m_UseVideoTexture = !useUltraLowLatency && hasSafeLowVideoTexture;
+  // Samsung recommends MediaElement for game streaming because it has
+  // lower latency than VideoTexture. Do not select VideoTexture automatically
+  // from capability flags; keep it as an experimental renderer.
+  m_UseVideoTexture = false;
 
+  // Prefer UltraLow when Game Mode was requested and the TV supports it.
+  // Otherwise degrade to Low, keeping MediaElement as the rendering path.
+  const bool useUltraLowLatency = gameMode && emssVersionInfo.has_ultra_low_latency;
   const EmssLatencyMode selectedLatencyMode = useUltraLowLatency
     ? EmssLatencyMode::kUltraLow
     : EmssLatencyMode::kLow;
   PostToJs(useUltraLowLatency
     ? "Selecting the latency mode to: LATENCY_MODE_ULTRA_LOW"
     : "Selecting the latency mode to: LATENCY_MODE_LOW");
-  // Report the effective mode, not merely the user's requested preference.
+
+  // Both supported EMSS latency modes are considered game-optimized.
   const bool gameModeActive =
     selectedLatencyMode == EmssLatencyMode::kUltraLow ||
     selectedLatencyMode == EmssLatencyMode::kLow;
   PostToJs(std::string("GameModeStatus: ") + (gameModeActive ? "1" : "0"));
-  if (m_UseVideoTexture) {
-    ClLogMessage("TV advertises Low + VideoTexture; initializing the WebGL surface\n");
-    if (!InitializeRenderingSurface(m_StreamConfig.width, m_StreamConfig.height)) {
-      // InitializeRenderingSurface normally handles this by selecting the
-      // MediaElement fallback; keep this guard for future renderer failures.
-      m_UseVideoTexture = false;
-    }
-  } else {
-    ClLogMessage("TV does not advertise Low + VideoTexture; selecting MediaElement rendering\n");
-  }
 
-  const EmssRenderingMode selectedRenderingMode = m_UseVideoTexture
-    ? EmssRenderingMode::kVideoTexture
-    : EmssRenderingMode::kMediaElement;
-  PostToJs(m_UseVideoTexture
-    ? "Selecting the rendering mode to: RENDERING_MODE_VIDEO_TEXTURE"
-    : "Selecting the rendering mode to: RENDERING_MODE_MEDIA_ELEMENT");
+  const EmssRenderingMode selectedRenderingMode = EmssRenderingMode::kMediaElement;
+  PostToJs("Selecting the rendering mode to: RENDERING_MODE_MEDIA_ELEMENT");
 
   m_Source = std::make_unique<samsung::wasm::ElementaryMediaStreamSource>(
     selectedLatencyMode,
