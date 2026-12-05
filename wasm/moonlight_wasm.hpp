@@ -355,20 +355,12 @@ class MoonlightInstance {
   std::condition_variable m_EmssVideoStateChanged;
   EmssReadyState m_EmssReadyState;
   std::atomic<bool> m_AudioStarted;
-  std::atomic<bool> m_OpusProbeAttempted{false};
-  std::atomic<bool> m_OpusTrackAddCompleted{false};
-  std::atomic<bool> m_OpusTrackAddSucceeded{false};
   std::atomic<bool> m_OpusPassthrough{false};
-  // Learned per-device preference: request longer host Opus packets on future EMSS sessions.
-  std::atomic<bool> m_SlowOpusDecoderRequired{false};
-  // True only when this session actually advertises CAPABILITY_SLOW_OPUS_DECODER.
-  std::atomic<bool> m_SlowOpusDecoderActive{false};
   std::atomic<bool> m_OpusHardwareActive{false};
   std::atomic<bool> m_DolbyHardwareActive{false};
   std::atomic<bool> m_DolbySoftwareDecode{false};
   std::atomic<bool> m_OpusToDolbyTranscode{false};
   std::atomic<double> m_OpusDolbyTranscodeLatencyMs{0.0};
-  std::condition_variable m_OpusTrackAddChanged;
   std::atomic<bool> m_VideoStarted;
   std::atomic<bool> m_MediaCanPlay{false};
   std::atomic<bool> m_VideoTextureStartRequested{false};
