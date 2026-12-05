@@ -803,7 +803,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         }
       );
       if (!result) {
-        ClLogMessage("The TV rejected the PCM audio track; audio cannot be initialized\\n");
+        ClLogMessage("The TV rejected the PCM audio track; audio cannot be initialized\n");
         return false;
       }
       g_Instance->m_AudioTrack = std::move(*result);
@@ -822,7 +822,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         effectiveAudioConfig = AUDIO_CONFIGURATION_51_SURROUND;
         g_Instance->m_AudioConfig = effectiveAudioConfig;
         channelCount = 6;
-        ClLogMessage("AC-3 negotiated with 7.1 selected; falling back to 5.1 for this stream\\n");
+        ClLogMessage("AC-3 negotiated with 7.1 selected; falling back to 5.1 for this stream\n");
       }
 
       samsung::wasm::ChannelLayout channelLayout;
@@ -839,7 +839,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           channelLayout = samsung::wasm::ChannelLayout::k7_1;
           break;
         default:
-          ClLogMessage("Unsupported channel layout for negotiated Dolby audio: %d\\n", channelCount);
+          ClLogMessage("Unsupported channel layout for negotiated Dolby audio: %d\n", channelCount);
           return -1;
       }
 
@@ -849,7 +849,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         const auto sampleFormat = isEac3
           ? samsung::wasm::SampleFormat::kEac3
           : samsung::wasm::SampleFormat::kAc3;
-        ClLogMessage("Samsung reports %s support; configuring compressed EMSS passthrough (%d channels, decoding=%s)\\n",
+        ClLogMessage("Samsung reports %s support; configuring compressed EMSS passthrough (%d channels, decoding=%s)\n",
           codecName, channelCount,
           emssVersion.has_decoding_mode ? "HardwareWithFallback" : "Hardware");
         auto result = g_Instance->m_Source->AddTrack(
@@ -863,19 +863,20 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           }
         );
         if (!result) {
-          ClLogMessage("Failed to create the Samsung-supported %s audio track\\n", codecName);
+          ClLogMessage("Failed to create the Samsung-supported %s audio track\n", codecName);
           return -1;
         }
         g_Instance->m_AudioTrack = std::move(*result);
         g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
         g_Instance->m_DolbySoftwareDecode.store(false);
       } else {
-        ClLogMessage("Samsung reports %s unsupported; FFmpeg will decode it to PCM before EMSS (PCM decoding=Hardware)\\n",
+        ClLogMessage("Samsung reports %s unsupported; FFmpeg will decode it to PCM before EMSS (PCM decoding=Hardware)\n",
           codecName);
         g_Instance->m_DolbySoftwareDecode.store(true);
         if (!addPcmTrack(channelLayout)) return -1;
       }
     } else {
+      g_Instance->m_DolbySoftwareDecode.store(false);
       const int outputChannels = CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(g_Instance->m_AudioConfig);
       samsung::wasm::ChannelLayout channelLayout;
       switch (outputChannels) {
@@ -891,7 +892,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           channelLayout = samsung::wasm::ChannelLayout::k7_1;
           break;
         default:
-          ClLogMessage("Unsupported channel layout for Opus audio: %d\\n", outputChannels);
+          ClLogMessage("Unsupported channel layout for Opus audio: %d\n", outputChannels);
           return -1;
       }
 
@@ -904,7 +905,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           const auto targetSampleFormat = kOpusDolbyTranscodeEac3
             ? samsung::wasm::SampleFormat::kEac3
             : samsung::wasm::SampleFormat::kAc3;
-          ClLogMessage("Dolby output is enabled and Samsung supports %s; configuring FFmpeg Opus-to-%s transcoding (%d channels)\\n",
+          ClLogMessage("Dolby output is enabled and Samsung supports %s; configuring FFmpeg Opus-to-%s transcoding (%d channels)\n",
             targetCodecName, targetCodecName, outputChannels);
           auto result = g_Instance->m_Source->AddTrack(
             samsung::wasm::ElementaryAudioTrackConfig {
@@ -917,14 +918,14 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
             }
           );
           if (!result) {
-            ClLogMessage("Failed to create the Samsung-supported %s transcoding track\\n", targetCodecName);
+            ClLogMessage("Failed to create the Samsung-supported %s transcoding track\n", targetCodecName);
             return -1;
           }
           g_Instance->m_AudioTrack = std::move(*result);
           g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
           g_Instance->m_OpusToDolbyTranscode.store(true);
         } else {
-          ClLogMessage("Dolby output was requested, but Samsung does not support target %s; decoding Opus to PCM instead\\n",
+          ClLogMessage("Dolby output was requested, but Samsung does not support target %s; decoding Opus to PCM instead\n",
             targetCodecName);
           g_Instance->m_OpusToDolbyTranscode.store(false);
           g_Instance->m_OpusPassthrough.store(false);
@@ -933,7 +934,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         }
       } else if (!g_Instance->m_ForceSoftwareOpus &&
                  isSamsungAudioCodecSupported("OPUS")) {
-        ClLogMessage("Samsung reports OPUS support; configuring compressed Opus passthrough (decoding=%s)\\n",
+        ClLogMessage("Samsung reports OPUS support; configuring compressed Opus passthrough (decoding=%s)\n",
           emssVersion.has_decoding_mode ? "HardwareWithFallback" : "Hardware");
         auto result = g_Instance->m_Source->AddTrack(
           samsung::wasm::ElementaryAudioTrackConfig {
@@ -946,14 +947,14 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           }
         );
         if (!result) {
-          ClLogMessage("Failed to create the Samsung-supported Opus audio track\\n");
+          ClLogMessage("Failed to create the Samsung-supported Opus audio track\n");
           return -1;
         }
         g_Instance->m_AudioTrack = std::move(*result);
         g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
         g_Instance->m_OpusPassthrough.store(true);
       } else {
-        ClLogMessage("Using libopus + PCM because Samsung does not report OPUS support or software Opus was explicitly requested\\n");
+        ClLogMessage("Using libopus + PCM because Samsung does not report OPUS support or software Opus was explicitly requested\n");
         g_Instance->m_OpusPassthrough.store(false);
         g_Instance->m_OpusHardwareActive.store(false);
         if (!addPcmTrack(channelLayout)) return -1;
