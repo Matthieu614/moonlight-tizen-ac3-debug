@@ -1672,7 +1672,6 @@ const Views = {
         'selectFramerate',
         'selectBitrate',
         'selectStreamingEngine',
-        'framePacingBtn',
         'ambilightBtn'
       ];
       if ($('#ambilightSwitch').prop('checked')) {
@@ -2280,6 +2279,7 @@ const Views = {
     view: new ListView(() => [
       'selectCodec',
       ...(document.getElementById('selectCodec') && document.getElementById('selectCodec').dataset.value === 'H264' ? ['selectH264Level'] : []),
+      'framePacingBtn',
       'hdrModeBtn',
       'fullRangeBtn',
       'gameModeBtn'
