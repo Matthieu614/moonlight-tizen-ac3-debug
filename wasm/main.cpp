@@ -640,7 +640,7 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   const auto emssVersionInfo = samsung::wasm::EmssVersionInfo::Create();
   const bool hasEmss = emssVersionInfo.has_emss || emssVersionInfo.has_legacy_emss;
   if (!hasEmss) {
-    ClLogMessage("EMSS is not supported by this TV; refusing to create an ElementaryMediaStreamSource\\n");
+    ClLogMessage("EMSS is not supported by this TV; refusing to create an ElementaryMediaStreamSource\n");
     PostToJs("EMSS is unavailable on this TV. Select the native WMP/ESPlusPlayer streaming engine.");
     return MessageResult::Reject(emscripten::val(std::string(
       "EMSS is not supported by this TV. Select the native WMP/ESPlusPlayer streaming engine."
