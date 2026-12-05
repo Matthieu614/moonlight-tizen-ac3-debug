@@ -586,7 +586,9 @@ void MoonlightInstance::AudioTrackListener::OnTrackOpen() {
   const bool emssHardwareActive = activeMode &&
     *activeMode == samsung::wasm::ElementaryMediaTrack::ActiveDecodingMode::kHardware;
   if (m_Instance->m_OpusToDolbyTranscode.load()) {
-    m_Instance->m_DolbyHardwareActive.store(emssHardwareActive);
+    // FFmpeg has already transformed the host Opus stream into Dolby.
+    // The path is software-processed regardless of EMSS's output decoder mode.
+    m_Instance->m_DolbyHardwareActive.store(false);
     ClLogMessage("Opus-to-Dolby fallback: %s output track opened; active decoder mode=%s\n",
       kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3",
       emssHardwareActive ? "Hardware" : "Software/unknown");
