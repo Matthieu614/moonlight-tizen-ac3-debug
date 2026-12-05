@@ -634,10 +634,26 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   // Manage gamepad input states based on selected settings
   HandleGamepadInputState(rumbleFeedback, mouseEmulation, mouseEmulationStick == "left", selectHoldStreamMenu, flipABfaceButtons, flipXYfaceButtons);
 
-  // Query EMSS capabilities only when starting an EMSS streaming session.
-  // Game Mode is effective only when the device supports Ultra Low Latency.
+  // Query capabilities only when the EMSS engine is actually starting.
+  // Samsung exposes both the current and legacy EMSS implementations.
   const auto emssVersionInfo = samsung::wasm::EmssVersionInfo::Create();
+  const bool hasEmss = emssVersionInfo.has_emss || emssVersionInfo.has_legacy_emss;
+  if (!hasEmss) {
+    ClLogMessage("EMSS is not supported by this TV; refusing to create an ElementaryMediaStreamSource\\n");
+    PostToJs("EMSS is unavailable on this TV. Select the native WMP/ESPlusPlayer streaming engine.");
+    return MessageResult::Reject(emscripten::val(std::string(
+      "EMSS is not supported by this TV. Select the native WMP/ESPlusPlayer streaming engine."
+    )));
+  }
+
+  // UltraLow is always paired with MediaElement. If it is unavailable (or
+  // Game Mode was not requested), degrade to the safest supported Low path.
   const bool useUltraLowLatency = gameMode && emssVersionInfo.has_ultra_low_latency;
+  const bool hasSafeLowVideoTexture =
+    emssVersionInfo.has_video_texture &&
+    emssVersionInfo.has_low_latency_video_texture;
+  m_UseVideoTexture = !useUltraLowLatency && hasSafeLowVideoTexture;
+
   const EmssLatencyMode selectedLatencyMode = useUltraLowLatency
     ? EmssLatencyMode::kUltraLow
     : EmssLatencyMode::kLow;
@@ -646,10 +662,6 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
     : "Selecting the latency mode to: LATENCY_MODE_LOW");
   // Report the effective mode, not merely the user's requested preference.
   PostToJs(std::string("GameModeStatus: ") + (useUltraLowLatency ? "1" : "0"));
-
-  // Samsung only documents the Low + VideoTexture combination through this
-  // capability flag. UltraLow remains on MediaElement.
-  m_UseVideoTexture = !useUltraLowLatency && emssVersionInfo.has_low_latency_video_texture;
   if (m_UseVideoTexture) {
     ClLogMessage("TV advertises Low + VideoTexture; initializing the WebGL surface\n");
     if (!InitializeRenderingSurface(m_StreamConfig.width, m_StreamConfig.height)) {
