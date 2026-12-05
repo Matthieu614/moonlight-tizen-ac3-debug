@@ -837,6 +837,23 @@
             </div>
 
             <div class="setting-option">
+              <label>
+                <span data-i18n="Force WebGL video renderer">Force WebGL video renderer</span>
+                <span class="badge badge-experimental" data-i18n="Experimental">Experimental</span>
+              </label>
+              <span class="mdl-list__item-text-body" data-i18n="For testing only. Forces the experimental WebGL VideoTexture renderer when the TV supports Low latency with VideoTexture. UltraLow sessions always use MediaElement.">
+                For testing only. Forces the experimental WebGL VideoTexture renderer when the TV supports Low latency with VideoTexture. UltraLow sessions always use MediaElement.
+              </span>
+              <div id="forceVideoTextureMenu">
+                <label id="forceVideoTextureBtn" class="mdl-switch mdl-js-switch mdl-js-ripple-effect" for="forceVideoTextureSwitch">
+                  <input type="checkbox" id="forceVideoTextureSwitch" class="mdl-switch__input">
+                  <span class="mdl-switch__label" data-i18n="Force experimental WebGL VideoTexture rendering">
+                    Force experimental WebGL VideoTexture rendering
+                  </span>
+                </label>
+              </div>
+            </div>
+            <div class="setting-option">
               <label><span data-i18n="Unlock all frame rates">Unlock all frame rates</span>
                 <span class="badge badge-experimental" data-i18n="Experimental">Experimental</span>
               </label>
