@@ -919,7 +919,7 @@ void wakeOnLan(int callbackId, std::string macAddress) {
 void PostToJs(std::string msg) {
   MAIN_THREAD_EM_ASM({
     const msg = UTF8ToString($0);
-    handleMessage(msg);
+    window['handleMessage'](msg);
   }, msg.c_str());
 }
 
@@ -937,7 +937,7 @@ void PostToJsAsync(std::string msg) {
   MAIN_THREAD_ASYNC_EM_ASM({
     const message = UTF8ToString($0);
     _free($0);
-    handleMessage(message);
+    window['handleMessage'](message);
   }, queuedMessage);
 }
 
@@ -945,7 +945,7 @@ void PostPromiseMessage(int callbackId, const std::string& type, const std::stri
   MAIN_THREAD_EM_ASM({
     const type = UTF8ToString($1);
     const response = UTF8ToString($2);
-    handlePromiseMessage($0, type, response);
+    window['handlePromiseMessage']($0, type, response);
   }, callbackId, type.c_str(), response.c_str());
 }
 
@@ -953,7 +953,7 @@ void PostPromiseMessage(int callbackId, const std::string& type, const std::vect
   MAIN_THREAD_EM_ASM({
     const type = UTF8ToString($1);
     const response = HEAPU8.slice($2, $2 + $3);
-    handlePromiseMessage($0, type, response);
+    window['handlePromiseMessage']($0, type, response);
   }, callbackId, type.c_str(), response.data(), response.size());
 }
 
