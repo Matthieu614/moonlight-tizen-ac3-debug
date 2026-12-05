@@ -63,7 +63,6 @@
   "Advanced Settings": "Impostazioni avanzate",
   "All hosts have been deleted successfully.": "Tutti gli host sono stati eliminati correttamente.",
   "All saved host entries will be removed from Moonlight. To use these hosts again, you may need to add and pair them again. The host PCs and their files will not be affected.": "Tutti gli host salvati verranno rimossi da Moonlight. Per utilizzarli di nuovo, potrebbe essere necessario aggiungerli e associarli nuovamente. I PC host e i loro file non verranno modificati.",
-  "With native WMP, this switch only records diagnostic estimates in Debug Mode; it does not change audio packet handling.": "Con il motore WMP nativo, questo interruttore registra solo stime diagnostiche in modalità Debug; non modifica la gestione dei pacchetti audio.",
   "Allow audio synchronization support for optimal sound output": "Consenti la sincronizzazione audio per un’uscita sonora ottimale",
   "Allow decrypting AES-CBC audio from Wolf and Punktfunk-style hosts": "Consenti la decifratura dell’audio AES-CBC dagli host di tipo Wolf e Punktfunk",
   "Allow frame pacing to balance video latency and smoothness": "Consenti la sincronizzazione dei fotogrammi per bilanciare la latenza e la fluidità del video",
