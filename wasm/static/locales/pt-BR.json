@@ -64,6 +64,7 @@
   "All hosts have been deleted successfully.": "Todos os hosts foram removidos com sucesso.",
   "All saved host entries will be removed from Moonlight. To use these hosts again, you may need to add and pair them again. The host PCs and their files will not be affected.": "Todas as entradas de hosts salvas serão removidas do Moonlight. Para usá-los novamente, talvez seja necessário adicioná-los e pareá-los outra vez. Os PCs host e seus arquivos não serão afetados.",
   "Allow audio synchronization support for optimal sound output": "Quando ativada, esta opção tentará manter a faixa de áudio sincronizada com a faixa de vídeo para evitar diferenças de sincronização entre elas. Recomenda-se mantê-la ativada.",
+  "Enable audio sync": "Ativar sincronização de áudio",
   "Allow decrypting AES-CBC audio from Wolf and Punktfunk-style hosts": "Permitir a descriptografia de áudio AES-CBC de hosts do tipo Wolf e Punktfunk",
   "Allow frame pacing to balance video latency and smoothness": "Permitir o ajuste do ritmo dos quadros para equilibrar a latência e a fluidez do vídeo",
   "Allow game mode for optimal latency and performance while streaming": "Permitir modo jogo para latência e desempenho ideais durante a transmissão",
