@@ -713,8 +713,7 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   LiSetPerformanceStatsEnabled(false);
   PostToJs(std::string("StatsStateMsg: ") + (performanceStats ? "1" : "0"));
 
-  // The rendering surface has already been initialized before selecting the
-  // ElementaryMediaStreamSource rendering mode. Start the connection now.
+  // MediaElement requires no WebGL surface initialization. Start the connection now.
   pthread_create(&m_ConnectionThread, NULL, MoonlightInstance::ConnectionThreadFunc, this);
 
   return MessageResult::Resolve();
