@@ -772,15 +772,18 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
     const auto emssVersion = samsung::wasm::EmssVersionInfo::Create();
     const bool useHardwareFallback =
       g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE_FALLBACK" ||
-      g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE_FALLBACK" ||
-      g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_TO_DOLBY_FALLBACK";
+      g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE_FALLBACK";
+    const bool useSoftwareDecoding =
+      g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_SOFTWARE" ||
+      g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_SOFTWARE";
     if (useHardwareFallback && !emssVersion.has_decoding_mode) {
       ClLogMessage("Selected hardware-with-fallback audio mode is unavailable on this EMSS version\n");
       return -1;
     }
     const auto compressedDecodingMode = useHardwareFallback
       ? samsung::wasm::DecodingMode::kHardwareWithFallback
-      : samsung::wasm::DecodingMode::kHardware;
+      : (useSoftwareDecoding ? samsung::wasm::DecodingMode::kSoftware
+                             : samsung::wasm::DecodingMode::kHardware);
     const auto pcmDecodingMode = samsung::wasm::DecodingMode::kHardware;
 
     auto addPcmTrack = [&](const samsung::wasm::ChannelLayout& channelLayout) {
@@ -834,12 +837,13 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           return -1;
       }
 
-      if (g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_SOFTWARE") {
-        ClLogMessage("User selected FFmpeg Dolby decode to PCM; registering a PCM track\n");
+      if (g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_MOONLIGHT_PCM") {
+        ClLogMessage("Using FFmpeg Dolby decode to PCM for Moonlight processing\n");
         g_Instance->m_DolbySoftwareDecode.store(true);
         if (!addPcmTrack(channelLayout)) return -1;
       } else if (g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE" ||
-                 g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE_FALLBACK") {
+                 g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE_FALLBACK" ||
+                 g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_SOFTWARE") {
         const char* mimeType = isEac3
           ? "audio/mp4; codecs=\"ec-3\"" : "audio/mp4; codecs=\"ac-3\"";
         const auto sampleFormat = isEac3
@@ -892,8 +896,9 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       }
 
       if (g_Instance->m_OpticalOutputEnabled &&
-          (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_TO_DOLBY" ||
-           g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_TO_DOLBY_FALLBACK")) {
+          (g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE" ||
+           g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE_FALLBACK" ||
+           g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_SOFTWARE")) {
         const char* targetCodecName = kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3";
         {
           const char* targetMimeType = kOpusDolbyTranscodeEac3
@@ -922,7 +927,8 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           g_Instance->m_OpusToDolbyTranscode.store(true);
         }
       } else if (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE" ||
-                 g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE_FALLBACK") {
+                 g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE_FALLBACK" ||
+                 g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_SOFTWARE") {
         ClLogMessage("Attempting compressed Opus passthrough (decoding=%s)\n",
           useHardwareFallback ? "HardwareWithFallback" : "Hardware");
         auto result = g_Instance->m_Source->AddTrack(
@@ -942,8 +948,9 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         g_Instance->m_AudioTrack = std::move(*result);
         g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
         g_Instance->m_OpusPassthrough.store(true);
-      } else if (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_SOFTWARE") {
-        ClLogMessage("Using the explicitly selected libopus + PCM route\n");
+      } else if (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_MOONLIGHT_PCM" ||
+                 g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_MOONLIGHT_PCM") {
+        ClLogMessage("Using the libopus + PCM route for Moonlight processing\n");
         g_Instance->m_OpusPassthrough.store(false);
         g_Instance->m_OpusHardwareActive.store(false);
         if (!addPcmTrack(channelLayout)) return -1;
