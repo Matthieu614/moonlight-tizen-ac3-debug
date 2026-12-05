@@ -658,12 +658,8 @@ function schedulePerformanceStatsFirstRevealTimeout() {
   if (!performanceStatsFirstRevealRequestReady) return;
 
   // Resolve session indicators in parallel with the first statistics window.
-  // Game Mode is determined by the request captured at stream startup; do not
-  // let an early snapshot marker freeze the reset/default (inactive) value.
-  if (!performanceStatsGameModeStatusReady && window._activeStreamingEngine === 'EMSS') {
-    window._confirmedGameMode = window._requestedGameMode === true;
-    performanceStatsGameModeStatusReady = true;
-  }
+  // For EMSS, Game Mode is confirmed by the effective latency mode reported by
+  // the native stream startup path, never inferred from the user's preference.
   // Apply immutable indicator states only when the overlay is requested.
   setPerformanceStatsPill('game', window._confirmedGameMode);
   setPerformanceStatsPill('emss', window._activeStreamingEngine === 'EMSS');
