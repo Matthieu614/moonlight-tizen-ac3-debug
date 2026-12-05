@@ -4,7 +4,7 @@
 #include <cstdint>
 
 #include <GLES2/gl2.h>
-#include <SDL2/SDL.h>
+#include <SDL.h>
 
 #include "samsung/wasm/elementary_media_track.h"
 #include "samsung/html/html_media_element.h"
