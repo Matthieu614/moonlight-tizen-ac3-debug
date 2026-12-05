@@ -604,17 +604,17 @@
                 Choose the audio playback path to test on this TV. Unsupported paths may fail to start or produce no sound.
               </span>
               <div id="audioBackendMenu">
-                <button type="button" id="selectAudioBackend" class="mdl-button mdl-js-button mdl-js-ripple-effect" data-value="EMSS_OPUS_HARDWARE" data-i18n="Hardware Opus passthrough">Hardware Opus passthrough</button>
+                <button type="button" id="selectAudioBackend" class="mdl-button mdl-js-button mdl-js-ripple-effect" data-value="EMSS_OPUS_HARDWARE" data-i18n="Direct mode">Direct mode</button>
               </div>
               <ul class="audioBackendMenu mdl-menu mdl-menu--bottom-left mdl-js-menu mdl-js-ripple-effect" for="selectAudioBackend">
                 <li class="mdl-menu__item" data-value="EMSS_OPUS_HARDWARE" data-i18n="Hardware Opus passthrough">Hardware Opus passthrough</li>
-                <li class="mdl-menu__item" data-value="EMSS_OPUS_HARDWARE_FALLBACK" data-i18n="Hardware Opus with fallback">Hardware Opus with fallback</li>
-                <li class="mdl-menu__item" data-value="EMSS_OPUS_SOFTWARE" data-i18n="Software Opus to PCM">Software Opus to PCM</li>
-                <li class="mdl-menu__item" data-value="EMSS_DOLBY_HARDWARE" data-i18n="Hardware Dolby passthrough">Hardware Dolby passthrough</li>
-                <li class="mdl-menu__item" data-value="EMSS_DOLBY_HARDWARE_FALLBACK" data-i18n="Hardware Dolby with fallback">Hardware Dolby with fallback</li>
-                <li class="mdl-menu__item" data-value="EMSS_DOLBY_SOFTWARE" data-i18n="Software Dolby to PCM">Software Dolby to PCM</li>
-                <li class="mdl-menu__item" data-value="EMSS_OPUS_TO_DOLBY" data-i18n="Opus to Dolby (FFmpeg)">Opus to Dolby (FFmpeg)</li>
-                <li class="mdl-menu__item" data-value="EMSS_OPUS_TO_DOLBY_FALLBACK" data-i18n="Opus to Dolby with fallback (FFmpeg)">Opus to Dolby with fallback (FFmpeg)</li>
+                <li class="mdl-menu__item" data-value="EMSS_OPUS_HARDWARE_FALLBACK" data-i18n="Compatibility mode">Compatibility mode</li>
+                <li class="mdl-menu__item" data-value="EMSS_OPUS_SOFTWARE" data-i18n="TV processing">TV processing</li>
+                <li class="mdl-menu__item" data-value="EMSS_OPUS_MOONLIGHT_PCM" data-i18n="Moonlight processing">Moonlight processing</li>
+                <li class="mdl-menu__item" data-value="EMSS_DOLBY_HARDWARE" data-i18n="Direct mode">Direct mode</li>
+                <li class="mdl-menu__item" data-value="EMSS_DOLBY_HARDWARE_FALLBACK" data-i18n="Compatibility mode">Compatibility mode</li>
+                <li class="mdl-menu__item" data-value="EMSS_DOLBY_SOFTWARE" data-i18n="TV processing">TV processing</li>
+                <li class="mdl-menu__item" data-value="EMSS_DOLBY_MOONLIGHT_PCM" data-i18n="Moonlight processing">Moonlight processing</li>
                 <li class="mdl-menu__item" data-value="WEBAUDIO" data-i18n="Web Audio">Web Audio</li>
                 <li class="mdl-menu__item" data-value="WMP_DIRECT" data-i18n="Direct mode">Direct mode</li>
                 <li class="mdl-menu__item" data-value="WMP_MOONLIGHT_PCM" data-i18n="Processed by Moonlight">Processed by Moonlight</li>
