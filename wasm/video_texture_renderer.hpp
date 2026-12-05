@@ -40,8 +40,8 @@ class VideoTextureRenderer {
     uint32_t generation;
   };
 
-  static void StartOnMainThread(int rendererPointer);
-  static void HideCanvasOnMainThread(int rendererPointer);
+  static void StartOnMainThread(int rendererPointer, int generation);
+  static void HideCanvasOnMainThread(int rendererPointer, int generation);
   static int OnDrawTextureCompleted(double time, void* context);
 
   bool CreateProgram();
