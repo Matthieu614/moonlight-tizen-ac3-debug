@@ -710,5 +710,12 @@
   "Decoder mode": "Decodermodus",
   "When enabled, Moonlight will force software decoding of the audio stream before passing it to the TV.": "Wenn diese Option aktiviert ist, dekodiert Moonlight den Audiostream zwangsweise per Software, bevor er an den Fernseher weitergegeben wird.",
   "Speakers setup": "Lautsprechereinrichtung",
-  "Force software": "Software erzwingen"
+  "Force software": "Software erzwingen",
+  "Audio processing mode": "Audioverarbeitungsmodus",
+  "Select how audio received from the host is processed before it is played through the speakers. Direct mode is preferred because it introduces the least latency. However, the best setting for the desired result depends on your TV model and the capabilities of the connected hardware.": "Legen Sie fest, wie das vom Host empfangene Audiosignal vor der Wiedergabe über die Lautsprecher verarbeitet wird. Der Direktmodus wird bevorzugt, da er die geringste Latenz verursacht. Welche Einstellung das gewünschte Ergebnis liefert, hängt jedoch vom TV-Modell und den Fähigkeiten der angeschlossenen Hardware ab.",
+  "Direct mode": "Direktmodus",
+  "Compatibility mode": "Kompatibilitätsmodus",
+  "Process on the TV": "Auf dem Fernseher verarbeiten",
+  "Process in Moonlight": "In Moonlight verarbeiten",
+  "Play using WebAudio": "Mit WebAudio wiedergeben"
 }
