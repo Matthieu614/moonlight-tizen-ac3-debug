@@ -276,6 +276,7 @@ add_executable(moonlight-wasm
     wasm/main.cpp
     wasm/profiling.cpp
     wasm/wasmplayer.cpp
+    wasm/video_texture_renderer.cpp
 )
 target_compile_definitions(moonlight-wasm PRIVATE
     MOONLIGHT_DEBUG_MODE=${MOONLIGHT_DEBUG_VALUE}
@@ -306,6 +307,7 @@ target_compile_features(moonlight-wasm PUBLIC cxx_std_17)
 # Keep RTTI enabled because Emscripten Embind requires it for unbound type names.
 target_compile_options(moonlight-wasm PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>"
+    "$<$<COMPILE_LANGUAGE:CXX>:-sUSE_SDL=2>"
 )
 set_target_properties(moonlight-wasm
     PROPERTIES
