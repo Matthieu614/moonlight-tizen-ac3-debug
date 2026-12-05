@@ -376,9 +376,15 @@ void* MoonlightInstance::ConnectionThreadFunc(void* context) {
   } else { // EMSS, or disabled audio output
     // EMSS can submit compressed AC-3/E-AC-3 packets directly to Tizen's native player.
     // Advertise support for any chosen layout; the negotiated codec determines the track.
-    if (me->m_AudioBackend == AudioBackend::Emss && me->m_OpticalOutputEnabled) {
+    const bool forceOpusInputForDolbyTranscode =
+      me->m_AudioPlaybackMode == "EMSS_OPUS_TO_DOLBY" ||
+      me->m_AudioPlaybackMode == "EMSS_OPUS_TO_DOLBY_FALLBACK";
+    if (me->m_AudioBackend == AudioBackend::Emss &&
+        me->m_OpticalOutputEnabled && !forceOpusInputForDolbyTranscode) {
       MoonlightInstance::s_ArCallbacks.capabilities |= CAPABILITY_SUPPORTS_AC3_PASSTHROUGH;
-      PostToJs("Advertising optional AC-3/E-AC-3 passthrough support via EMSS");
+      PostToJs("Advertising optional AC-3/E-AC-3 input support via EMSS");
+    } else if (forceOpusInputForDolbyTranscode) {
+      PostToJs("Withholding Dolby input capability to select the Opus-to-Dolby transcode route");
     }
     PostToJs("Selecting the audio renderer capabilities to: CAPABILITY_DIRECT_SUBMIT");
   }
