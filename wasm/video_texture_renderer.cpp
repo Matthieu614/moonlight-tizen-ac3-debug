@@ -284,29 +284,33 @@ void VideoTextureRenderer::Start(
     return;
   }
 
-  m_Generation.fetch_add(1, std::memory_order_acq_rel);
+  const uint32_t generation = m_Generation.fetch_add(1, std::memory_order_acq_rel) + 1;
   m_Track.store(track, std::memory_order_release);
   m_MediaElement.store(mediaElement, std::memory_order_release);
   m_Active.store(true, std::memory_order_release);
 
   if (emscripten_is_main_runtime_thread()) {
-    StartOnMainThread(static_cast<int>(reinterpret_cast<intptr_t>(this)));
+    StartOnMainThread(
+      static_cast<int>(reinterpret_cast<intptr_t>(this)),
+      static_cast<int>(generation)
+    );
   } else {
     emscripten_async_run_in_main_runtime_thread(
-      EM_FUNC_SIG_VI,
+      EM_FUNC_SIG_VII,
       StartOnMainThread,
-      static_cast<int>(reinterpret_cast<intptr_t>(this))
+      static_cast<int>(reinterpret_cast<intptr_t>(this)),
+      static_cast<int>(generation)
     );
   }
 }
 
-void VideoTextureRenderer::StartOnMainThread(int rendererPointer) {
+void VideoTextureRenderer::StartOnMainThread(int rendererPointer, int generationValue) {
   auto* renderer = reinterpret_cast<VideoTextureRenderer*>(static_cast<intptr_t>(rendererPointer));
-  if (!renderer || !renderer->m_Active.load(std::memory_order_acquire)) {
+  const uint32_t generation = static_cast<uint32_t>(generationValue);
+  if (!renderer || !renderer->m_Active.load(std::memory_order_acquire) ||
+      renderer->m_Generation.load(std::memory_order_acquire) != generation) {
     return;
   }
-
-  const uint32_t generation = renderer->m_Generation.load(std::memory_order_acquire);
   auto* track = renderer->m_Track.load(std::memory_order_acquire);
   auto* mediaElement = renderer->m_MediaElement.load(std::memory_order_acquire);
   if (!track || !mediaElement || !renderer->m_Initialized ||
@@ -413,7 +417,7 @@ void VideoTextureRenderer::OnDrawCompleted(uint32_t generation) {
 
 void VideoTextureRenderer::Stop() {
   m_Active.store(false, std::memory_order_release);
-  m_Generation.fetch_add(1, std::memory_order_acq_rel);
+  const uint32_t generation = m_Generation.fetch_add(1, std::memory_order_acq_rel) + 1;
   m_Track.store(nullptr, std::memory_order_release);
   m_MediaElement.store(nullptr, std::memory_order_release);
 
@@ -421,16 +425,20 @@ void VideoTextureRenderer::Stop() {
     SetCanvasVisible(false);
   } else {
     emscripten_async_run_in_main_runtime_thread(
-      EM_FUNC_SIG_VI,
+      EM_FUNC_SIG_VII,
       HideCanvasOnMainThread,
-      static_cast<int>(reinterpret_cast<intptr_t>(this))
+      static_cast<int>(reinterpret_cast<intptr_t>(this)),
+      static_cast<int>(generation)
     );
   }
 }
 
-void VideoTextureRenderer::HideCanvasOnMainThread(int rendererPointer) {
+void VideoTextureRenderer::HideCanvasOnMainThread(int rendererPointer, int generationValue) {
   auto* renderer = reinterpret_cast<VideoTextureRenderer*>(static_cast<intptr_t>(rendererPointer));
-  if (renderer) {
+  if (renderer &&
+      !renderer->m_Active.load(std::memory_order_acquire) &&
+      renderer->m_Generation.load(std::memory_order_acquire) ==
+        static_cast<uint32_t>(generationValue)) {
     renderer->SetCanvasVisible(false);
   }
 }
