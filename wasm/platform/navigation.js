@@ -1882,8 +1882,7 @@ const Views = {
       'selectConfigSummaryPosition',
       'navigationSoundBtn',
       'screensaverBtn',
-      'streamTransitionBackgroundBtn',
-      'ipAddressFieldModeBtn'
+      'streamTransitionBackgroundBtn'
     ]),
     up: function() {
       this.view.prevOption();
@@ -2470,7 +2469,8 @@ const Views = {
       'disableWarningsBtn',
       'performanceStatsBtn',
       'selectPerformanceStatsPosition',
-      'selectPerformanceStatsOpacity'
+      'selectPerformanceStatsOpacity',
+      'ipAddressFieldModeBtn'
     ]),
     up: function() {
       this.view.prevOption();
