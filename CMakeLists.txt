@@ -325,6 +325,7 @@ set_target_properties(moonlight-wasm
              -s PTHREAD_POOL_SIZE=8 \
              -s WASM=1 \
              -s ENVIRONMENT_MAY_BE_TIZEN \
+             -s USE_SDL=2 \
              -s USE_CRYPTO=1 \
              -s USE_SSL=1 \
              -s USE_CURL=1")
