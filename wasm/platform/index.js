@@ -10776,9 +10776,20 @@ function updateAudioPlaybackModeMenuAvailability() {
 
   var currentMode = String(preferences && preferences.audioPlaybackMode || '');
   if (allowed.indexOf(currentMode) === -1) {
-    currentMode = engine === 'ESPLUSPLAYER'
-      ? 'WMP_DIRECT'
-      : (dolby ? 'EMSS_DOLBY_HARDWARE' : 'EMSS_OPUS_HARDWARE');
+    // Keep the user's selected route when the Dolby switch changes the input codec.
+    var correspondingMode = '';
+    if (engine !== 'ESPLUSPLAYER' && dolby &&
+        currentMode.indexOf('EMSS_OPUS_') === 0) {
+      correspondingMode = 'EMSS_DOLBY_' + currentMode.substring('EMSS_OPUS_'.length);
+    } else if (engine !== 'ESPLUSPLAYER' && !dolby &&
+               currentMode.indexOf('EMSS_DOLBY_') === 0) {
+      correspondingMode = 'EMSS_OPUS_' + currentMode.substring('EMSS_DOLBY_'.length);
+    }
+    currentMode = allowed.indexOf(correspondingMode) !== -1
+      ? correspondingMode
+      : (engine === 'ESPLUSPLAYER'
+        ? 'WMP_DIRECT'
+        : (dolby ? 'EMSS_DOLBY_HARDWARE' : 'EMSS_OPUS_HARDWARE'));
     if (configSummarySnapshot) {
       configSummarySnapshot.audioPlaybackMode = currentMode;
       configSummarySnapshot.audioBackend = engine === 'ESPLUSPLAYER' ? 'ESPLUSPLAYER' : 'EMSS';
