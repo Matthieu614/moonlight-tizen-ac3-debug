@@ -968,7 +968,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           return g_Instance->m_OpusTrackAddCompleted.load();
         }, kMediaSetupTimeout)) {
           // Do not race a still-pending EMSS AddTrack operation by adding a second
-          // audio track. A rejected Opus track configuration is handled by the fallback below.
+          // audio track. Abort setup if the negotiation does not complete.
           return g_Instance->m_ConnectionCancelled
             ? -1
             : MediaSetupWaitFailed("Opus track negotiation");
