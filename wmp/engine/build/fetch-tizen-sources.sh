@@ -70,12 +70,15 @@ UNI_PKGS="capi-base-common-devel glib2-devel gstreamer-devel capi-media-tool-dev
   capi-media-audio-io-devel
   capi-appfw-application-devel capi-appfw-app-common-devel capi-appfw-app-control-devel capi-appfw-service-application-devel
   appcore-agent-devel message-port-devel bundle-devel"
+# Defer missing-package reporting until all SONAME-based fallback searches have
+# completed. A package absent by name may still be supplied by another RPM.
+missing_runtime_pkgs=()
 for p in $RUNTIME_PKGS; do
-  r=$(fetch "$T55_UNI/packages/armv7l" "$p" '\.armv7l\.rpm')
+  r=$(fetch "$T55_UNI/packages/armv7l" "$p" '\.armv7l\.rpm' true)
   if [[ -n $r ]]; then
     unrpm "$r" "$OUT/sysroot"
   else
-    echo "RUNTIME_PACKAGE_NOT_FOUND=$p" | tee -a "$OUT/runtime-package-audit.txt"
+    missing_runtime_pkgs+=("$p")
   fi
 done
 # Resolve runtime dependencies by their exact SONAME. Use repository-specific
@@ -148,6 +151,20 @@ fetch_runtime_soname libminizip.so.1 auto minizip
 fetch_runtime_soname libgmodule-2.0.so.0 auto libgmodule libglib glib2
 fetch_runtime_soname libudev.so.1 unified libsystemd
 fetch_runtime_soname libmount.so.1 auto libmount util-linux
+
+# Report unresolved package names only after every runtime dependency search.
+# In particular, libffi may be supplied by a fallback RPM found through its
+# SONAME even when the initial Unified package-name lookup misses it.
+for p in "${missing_runtime_pkgs[@]}"; do
+  case "$p" in
+    libffi)
+      if find "$OUT/sysroot" \( -type f -o -type l \) -name libffi.so.6 -print -quit | grep -q .; then
+        continue
+      fi
+      ;;
+  esac
+  echo "RUNTIME_PACKAGE_NOT_FOUND=$p" | tee -a "$OUT/runtime-package-audit.txt"
+done
 for p in $BASE_PKGS; do r=$(fetch "$T55_BASE/packages/armv7l" "$p" '\.armv7l\.rpm'); [[ -n $r ]] && unrpm "$r" "$OUT/sysroot"; done
 r=$(fetch "$T55_BASE/packages/noarch" linux-glibc-devel '\.noarch\.rpm'); [[ -n $r ]] && unrpm "$r" "$OUT/sysroot"
 # The RPM %post normally links asm -> asm-<arch>; extraction skips scripts.
