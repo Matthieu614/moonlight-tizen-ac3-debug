@@ -1044,7 +1044,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
     if (s_audio_playback_mode == ML_ENGINE_AUDIO_PLAYBACK_MOONLIGHT_PCM) {
         if (s_dolby) {
             if (dolby_pcm_decoder_init(LiIsEac3AudioNegotiated(), s_channel_count) != 0) {
-                ALOG("FFmpeg Dolby-to-PCM decoder initialization failed\\n");
+                ALOG("FFmpeg Dolby-to-PCM decoder initialization failed\n");
                 esplus_audio_registration_complete(0);
                 return -1;
             }
@@ -1052,7 +1052,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
         } else {
             opus_software_decoder_init(config);
             if (!s_opus_fallback_available) {
-                ALOG("libopus PCM decoder initialization failed\\n");
+                ALOG("libopus PCM decoder initialization failed\n");
                 esplus_audio_registration_complete(0);
                 return -1;
             }
@@ -1137,12 +1137,12 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
         opus_software_decoder_init(config);
 
     __atomic_store_n(&s_audio_codec_candidate,
-        s_dolby_software_active ? 6 : (s_opus_software_active ? 4 :
+        s_dolby_software_active ? (s_dolby_mime == WMP_ESPLUS_AUDIO_MIME_EAC3 ? 7 : 6) : (s_opus_software_active ? 4 :
             (s_dolby ? (s_dolby_mime == WMP_ESPLUS_AUDIO_MIME_EAC3 ? 3 : 2)
                      : (s_opus_eac3_transcoding ? 5 : 1))),
         __ATOMIC_RELEASE);
     __atomic_store_n(&esplus_stats.audio_codec,
-        s_dolby_software_active ? 6u : (s_opus_software_active ? 4u :
+        s_dolby_software_active ? (s_dolby_mime == WMP_ESPLUS_AUDIO_MIME_EAC3 ? 7u : 6u) : (s_opus_software_active ? 4u :
             (s_dolby ? (s_dolby_mime == WMP_ESPLUS_AUDIO_MIME_EAC3 ? 3u : 2u)
                      : (s_opus_eac3_transcoding ? 5u : 1u))),
         __ATOMIC_RELAXED);
@@ -1294,7 +1294,7 @@ static void ar_decodePlay(char *data, int len)
         int samples = 0;
         if (dolby_pcm_decoder_process((const uint8_t *)data, len,
                 __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE), &pcm, &samples) != 0) {
-            ALOG("FFmpeg Dolby-to-PCM packet decode failed\\n");
+            ALOG("FFmpeg Dolby-to-PCM packet decode failed\n");
             LiReportVideoRendererError();
             goto producer_done;
         }
