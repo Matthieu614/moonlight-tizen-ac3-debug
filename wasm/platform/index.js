@@ -287,8 +287,6 @@ var pairingCert; // Loads the generated certificate
 var myUniqueid;
 var api; // The `api` should only be set if we're in a host-specific screen, on the initial screen it should always be null
 var isInGame = false; // Flag indicating whether the game has started, initial value is false
-var dolbyDecodingModeSupported = false;
-var dolbyDecodingModeSupportChecked = false;
 
 // Audio backend preferences hidden by the active streaming-engine / Dolby policy.
 // Keep the historical storage key audioBackendBeforeWmp when migrating saved preferences.
@@ -1314,7 +1312,6 @@ function attachListeners() {
   $('#forceSoftwareOpusSwitch').on('click', saveForceSoftwareOpus);
   $('#forceVideoTextureSwitch').on('click', saveForceVideoTexture);
   $('.dolbyChannelLayoutMenu li').on('click', saveDolbyChannelLayout);
-  $('.dolbyDecodingModeMenu li').on('click', saveDolbyDecodingMode);
   $('#audioSyncSwitch').on('click', saveAudioSync);
   $('#jitterSlider').on('input', saveAudioJitter);
   $('#playHostAudioSwitch').on('click', savePlayHostAudio);
@@ -1367,7 +1364,6 @@ function attachListeners() {
   registerMenu('selectAudio', Views.SelectAudioMenu);
   registerMenu('selectMouseEmulationStick', Views.SelectMouseEmulationStickMenu);
   registerMenu('selectDolbyChannelLayout', Views.SelectDolbyChannelLayoutMenu);
-  registerMenu('selectDolbyDecodingMode', Views.SelectDolbyDecodingModeMenu);
   registerMenu('selectAudioJitter', Views.SelectAudioJitterMenu);
   registerMenu('selectCodec', Views.SelectCodecMenu);
   registerMenu('selectH264Level', Views.SelectH264LevelMenu);
@@ -4542,10 +4538,6 @@ function showSettingsMode() {
 
 // Show the Settings list
 function showSettings() {
-  // WASM is ready before Settings navigation becomes available. Check EMSS
-  // decoder-selection support only when the user first opens this view.
-  initializeDolbyDecodingModeSupport();
-
   // Do not touch Ambilight during Moonlight startup. Initialize its settings
   // controls and perform the passive platform-version check only after the user
   // explicitly opens Settings.
@@ -8132,7 +8124,6 @@ function startGame(host, appID) {
       var disableWarnings = streamSettings.disableWarnings;
       var performanceStats = streamSettings.performanceStats;
       var dolbyChannelLayout = streamSettings.dolbyChannelLayout;
-      var dolbyDecodingMode = streamSettings.dolbyDecodingMode;
 
       // Keep H.264 level identifiers transport-safe and compatible with older saved preferences.
       h264Level = normalizeH264LevelId(h264Level);
@@ -8332,7 +8323,6 @@ function startGame(host, appID) {
             audioBackend, audioConfig, opticalOutputEnabled, audioSync, audioJitter, playHostAudio, decryptHostAudio, videoCodec, hdrMode, fullRange,
             gameMode, disableWarnings, performanceStats,
             dolbyChannelLayout,
-            dolbyDecodingMode,
             h264Level,
             selectHoldStreamMenu,
             mouseEmulationStick,
@@ -8416,7 +8406,6 @@ function startGame(host, appID) {
           audioBackend, audioConfig, opticalOutputEnabled, audioSync, audioJitter, playHostAudio, decryptHostAudio, videoCodec, hdrMode, fullRange,
           gameMode, disableWarnings, performanceStats,
           dolbyChannelLayout,
-          dolbyDecodingMode,
           h264Level,
           selectHoldStreamMenu,
           mouseEmulationStick,
@@ -10767,31 +10756,6 @@ function updateDolbyAudioAdvancedSettings() {
     .attr('aria-disabled', layoutVisible ? 'false' : 'true')
     .attr('tabindex', layoutVisible ? '0' : '-1');
 
-  // EMSS exposes decoder selection only when the running version supports it.
-  // ESPlusPlayer does not consume this setting and must never display the option.
-  const decodingModeVisible = emssDolbyEnabled &&
-    dolbyDecodingModeSupportChecked && dolbyDecodingModeSupported;
-  $('#dolbyDecodingModeOption').toggle(decodingModeVisible);
-  setAudioButtonEnabled('#selectDolbyDecodingMode', decodingModeVisible);
-}
-
-function initializeDolbyDecodingModeSupport() {
-  // WASM is initialized before the user can navigate to Settings. Query once
-  // on first entry and reuse the result for subsequent visits.
-  if (!dolbyDecodingModeSupportChecked) {
-    try {
-      if (typeof Module === 'undefined' || typeof Module.hasDecodingModeSupport !== 'function') {
-        throw new Error('Module.hasDecodingModeSupport is unavailable after WASM initialization.');
-      }
-      dolbyDecodingModeSupported = Module.hasDecodingModeSupport() === true;
-    } catch (error) {
-      dolbyDecodingModeSupported = false;
-      console.warn('Could not query EMSS decoding-mode support:', error);
-    }
-    dolbyDecodingModeSupportChecked = true;
-  }
-
-  updateDolbyAudioAdvancedSettings();
 }
 
 function saveDolbyChannelLayout() {
@@ -10799,12 +10763,6 @@ function saveDolbyChannelLayout() {
   setDolbySelectorValue('#selectDolbyChannelLayout', '.dolbyChannelLayoutMenu', value);
   storeData('dolbyChannelLayout', value, null);
   updateDolbyAudioAdvancedSettings();
-}
-
-function saveDolbyDecodingMode() {
-  const value = String($(this).data('value') || 'Hardware');
-  setDolbySelectorValue('#selectDolbyDecodingMode', '.dolbyDecodingModeMenu', value);
-  storeData('dolbyDecodingMode', value, null);
 }
 
 function setAudioBackendMenuAvailability(engine, dolbyEnabled) {
@@ -12112,7 +12070,7 @@ var CONFIG_SUMMARY_PREFERENCE_KEYS = [
   'flipXYfaceButtons', 'audioBackend', 'audioConfig', 'ac3AudioMode', 'audioSync',
   'audioJitter', 'playHostAudio', 'decryptHostAudio', 'videoCodec', 'h264Level',
   'hdrMode', 'fullRange', 'gameMode', 'disableWarnings', 'performanceStats',
-  'dolbyChannelLayout', 'dolbyDecodingMode', 'streamingEngine', 'optimizeBitrate', 'showConfigSummaryBar', 'performanceStatsPosition', 'streamTransitionBackground', 'colorTheme', 'quitAppAfterDisconnect'
+  'dolbyChannelLayout', 'streamingEngine', 'optimizeBitrate', 'showConfigSummaryBar', 'performanceStatsPosition', 'streamTransitionBackground', 'colorTheme', 'quitAppAfterDisconnect'
 ];
 
 function applyPersistedPreferenceToSnapshot(key, value) {
@@ -12186,7 +12144,7 @@ function readStreamingSettingsSnapshot() {
       playHostAudio: false, decryptHostAudio: false, videoCodec: 'H264',
       h264Level: 'Auto', hdrMode: false, fullRange: false, gameMode: gameModeDefault,
       disableWarnings: false, performanceStats: false,
-      dolbyChannelLayout: 'Back', dolbyDecodingMode: 'Hardware',
+      dolbyChannelLayout: 'Back',
       streamingEngine: 'EMSS', optimizeBitrate: true,
       performanceStatsPosition: 'top-left', streamTransitionBackground: true,
       colorTheme: COLOR_THEME_DEFAULT, quitAppAfterDisconnect: false, showConfigSummaryBar: 'bottom',
@@ -12275,7 +12233,6 @@ function readStreamingSettingsSnapshot() {
       disableWarnings: boolValue(values.disableWarnings, false) ? 1 : 0,
       performanceStats: boolValue(values.performanceStats, false) ? 1 : 0,
       dolbyChannelLayout: values.dolbyChannelLayout || 'Back',
-      dolbyDecodingMode: values.dolbyDecodingMode || 'Hardware',
       streamingEngine: engine,
       optimizeBitrate: boolValue(values.optimizeBitrate, false)
     };
@@ -12642,10 +12599,6 @@ function loadUserDataCb() {
   });
   getData('dolbyChannelLayout', function(previousValue) {
     if (previousValue.dolbyChannelLayout != null) setDolbySelectorValue('#selectDolbyChannelLayout', '.dolbyChannelLayoutMenu', previousValue.dolbyChannelLayout);
-    updateDolbyAudioAdvancedSettings();
-  });
-  getData('dolbyDecodingMode', function(previousValue) {
-    if (previousValue.dolbyDecodingMode != null) setDolbySelectorValue('#selectDolbyDecodingMode', '.dolbyDecodingModeMenu', previousValue.dolbyDecodingMode);
     updateDolbyAudioAdvancedSettings();
   });
   console.log('%c[index.js, loadUserDataCb]', 'color: green;', 'Load stored AC-3 audio mode preference.');
@@ -14194,10 +14147,7 @@ function updateConfigSummaryBar(snapshot) {
   if (!audioDisabled) {
     var dolbyEnabled = snapshot.preferences.ac3AudioMode === true ||
       snapshot.preferences.ac3AudioMode === 'true' || snapshot.preferences.ac3AudioMode === 1;
-    var softwareDecodeWarning = dolbyEnabled &&
-      String(snapshot.preferences.streamingEngine || 'EMSS') === 'EMSS' &&
-      String(snapshot.preferences.dolbyDecodingMode || 'Hardware') === 'Software';
-    toggleFor('ac3AudioMode', '#summaryDolby', softwareDecodeWarning);
+    toggleFor('ac3AudioMode', '#summaryDolby');
   }
   toggleFor('gameMode', '#summaryGameMode');
 }
