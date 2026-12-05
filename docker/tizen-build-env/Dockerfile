@@ -48,6 +48,7 @@ RUN apt-get update \
         libxcb-render-util0 \
         libxcb-shape0 \
         ninja-build \
+        openjdk-11-jre-headless \
         nodejs \
         python2 \
         python3 \
@@ -221,6 +222,8 @@ RUN set -euo pipefail \
 # runner filesystem after it has already been pushed to GHCR.
 RUN set -euo pipefail \
     && tz --version \
+    && command -v java \
+    && java -version \
     && /usr/share/dotnet/dotnet --list-sdks | grep -E '^8\.' \
     && test -d /usr/share/dotnet/packs/Samsung.Tizen.Ref/10.0.120 \
     && test -x /home/tizen/tizen-studio/tools/ide/bin/tizen \
