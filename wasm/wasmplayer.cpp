@@ -749,7 +749,7 @@ bool MoonlightInstance::InitializeRenderingSurface(int width, int height) {
   m_UseVideoTexture = false;
   ClLogMessage("VideoTexture initialization failed; falling back to MediaElement rendering\n");
   PostToJs("VideoTexture unavailable; falling back to MediaElement");
-  return true;
+  return false;
 }
 
 int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height, int redrawRate, void* context, int drFlags) {
