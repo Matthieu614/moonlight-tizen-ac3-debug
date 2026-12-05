@@ -927,9 +927,9 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       if (!forceSoftwareOpus) {
         // Legacy EMSS lacks the AddTrack overload that reports track-configuration failures.
         // On that API generation, retain the known-good libopus 1.6.1 software path.
-        supportsHardwareOpusProbe = !emssVersion.has_legacy_emss;
+        supportsOpusTrackProbe = !emssVersion.has_legacy_emss;
       }
-      const bool shouldConfigureOpus = !forceSoftwareOpus && supportsHardwareOpusProbe &&
+      const bool shouldConfigureOpus = !forceSoftwareOpus && supportsOpusTrackProbe &&
         (firstProbe || g_Instance->m_OpusPassthrough.load());
       bool useOpusPassthrough = false;
       if (forceSoftwareOpus) {
@@ -968,7 +968,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           return g_Instance->m_OpusTrackAddCompleted.load();
         }, kMediaSetupTimeout)) {
           // Do not race a still-pending EMSS AddTrack operation by adding a second
-          // audio track. A real hardware-unavailable result is handled by the fallback below.
+          // audio track. A rejected Opus track configuration is handled by the fallback below.
           return g_Instance->m_ConnectionCancelled
             ? -1
             : MediaSetupWaitFailed("Opus track negotiation");
