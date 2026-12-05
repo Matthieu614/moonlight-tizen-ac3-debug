@@ -49,7 +49,7 @@ command -v ninja >/dev/null
 command -v node >/dev/null
 embind_source="$EMSDK/fastcomp/emscripten/src/embind/embind.js"
 test -s "$embind_source"
-node "$ROOT/tools/patch-embind-string.js" "$embind_source"
+node "$ROOT/tools/patch-embind-string.js" --check "$embind_source"
 index_js="$ROOT/wasm/platform/index.js"
 service_js="$ROOT/res/service/service.js"
 index_backup="$(mktemp)"
