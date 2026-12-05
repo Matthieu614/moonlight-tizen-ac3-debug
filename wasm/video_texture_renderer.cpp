@@ -306,7 +306,7 @@ void VideoTextureRenderer::Start(
   } else {
     emscripten_async_run_in_main_runtime_thread(
       EM_FUNC_SIG_VI,
-      reinterpret_cast<void*>(StartOnMainThread),
+      StartOnMainThread,
       static_cast<int>(reinterpret_cast<intptr_t>(this))
     );
   }
@@ -434,7 +434,7 @@ void VideoTextureRenderer::Stop() {
   } else {
     emscripten_async_run_in_main_runtime_thread(
       EM_FUNC_SIG_VI,
-      reinterpret_cast<void*>(HideCanvasOnMainThread),
+      HideCanvasOnMainThread,
       static_cast<int>(reinterpret_cast<intptr_t>(this))
     );
   }
