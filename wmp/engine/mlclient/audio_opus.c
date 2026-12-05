@@ -1060,16 +1060,18 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
         }
     }
 
-    /* Opus-to-Dolby is a direct-mode route only. */
+    /* Direct mode must still deliver Dolby when the host falls back to Opus.
+     * Never silently register Opus as the output while Dolby was requested. */
     if (s_audio_playback_mode == ML_ENGINE_AUDIO_PLAYBACK_DIRECT &&
-        !s_dolby && s_dolby_passthrough_enabled &&
-        (s_channel_count == 2 || s_channel_count == 6)) {
-        if (opus_eac3_transcoder_init(config, s_channel_count) == 0) {
-            s_opus_eac3_transcoding = 1;
-            MLT("OPUS -> E-AC-3 software fallback selected: %d channels", s_channel_count);
-        } else {
-            MLT("OPUS -> E-AC-3 unavailable; retaining native OPUS path");
+        !s_dolby && s_dolby_passthrough_enabled) {
+        if (opus_eac3_transcoder_init(config, s_channel_count) != 0) {
+            ALOG("Cannot adapt the host Opus fallback to E-AC-3 for %d channels; refusing an Opus output while Dolby is requested\n",
+                 s_channel_count);
+            esplus_audio_registration_complete(0);
+            return -1;
         }
+        s_opus_eac3_transcoding = 1;
+        MLT("OPUS -> E-AC-3 fallback selected: %d channels", s_channel_count);
     }
 
     MLT_DIAG("audio renderer calling esplus_create_open");
@@ -1114,16 +1116,11 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
             : (s_opus_eac3_transcoding ? "opus->eac3" : "opus"),
         result);
     if (result != 0 && s_opus_eac3_transcoding) {
-        ALOG("ESPlus rejected E-AC-3 registration; retaining the original OPUS path\n");
+        ALOG("ESPlus rejected E-AC-3 registration; refusing to fall back to OPUS because Dolby output was requested\n");
         opus_eac3_transcoder_cleanup();
         s_opus_eac3_transcoding = 0;
-        memset(&info, 0, sizeof(info));
-        info.codec_data = s_opus_head;
-        info.codec_data_size = s_opus_head_size;
-        info.mime_type = WMP_ESPLUS_AUDIO_MIME_OPUS;
-        info.channels = (uint32_t)s_channel_count;
-        info.sample_rate = (uint32_t)s_sample_rate;
-        result = esplus_set_audio_info(&info);
+        esplus_audio_registration_complete(0);
+        return -1;
     }
     if (result != 0) {
         ALOG("ESPlus audio stream registration failed: %d\n", result);
