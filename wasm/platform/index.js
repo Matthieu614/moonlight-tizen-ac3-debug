@@ -290,6 +290,7 @@ var isInGame = false; // Flag indicating whether the game has started, initial v
 
 var audioPlaybackSettingsLoadState = { streamingEngine: false, ac3AudioMode: false };
 var audioPlaybackCapabilities = { hasEmss: false, hasDecodingMode: false };
+var audioPlaybackCapabilitiesLoaded = false;
 
 // Per-operation limits prevent a stalled Tizen subsystem or host request from
 // leaving either launch path indefinitely on its loading screen.
@@ -10753,14 +10754,19 @@ function refreshAudioPlaybackModeAvailability() {
     console.warn('[audio] EMSS capability query failed:', error);
     audioPlaybackCapabilities = { hasEmss: false, hasDecodingMode: false };
   }
+  audioPlaybackCapabilitiesLoaded = true;
   updateAudioPlaybackModeMenuAvailability();
 }
 
 function updateAudioPlaybackModeMenuAvailability() {
   var preferences = configSummarySnapshot && configSummarySnapshot.preferences;
-  var engineValue = preferences && preferences.streamingEngine;
+  if (!preferences) return;
+  var engineValue = preferences.streamingEngine;
   var engine = engineValue === 'WMP' ? 'ESPLUSPLAYER' : String(engineValue || 'EMSS');
-  var dv = preferences && preferences.ac3AudioMode;
+  // Do not infer EMSS support during startup. Capabilities are queried only
+  // when the user enters Audio settings.
+  if (engine !== 'ESPLUSPLAYER' && !audioPlaybackCapabilitiesLoaded) return;
+  var dv = preferences.ac3AudioMode;
   var dolby = dv === true || dv === 'true' || dv === 1;
   var stereo = preferences && preferences.audioConfig === 'Stereo';
   var allowed = ['DISABLED'];
@@ -10793,10 +10799,13 @@ function updateAudioPlaybackModeMenuAvailability() {
       ? correspondingMode
       : (engine === 'ESPLUSPLAYER'
         ? 'WMP_DIRECT'
-        : (dolby ? 'EMSS_DOLBY_HARDWARE' : 'EMSS_OPUS_HARDWARE'));
+        : (audioPlaybackCapabilities.hasEmss
+          ? (dolby ? 'EMSS_DOLBY_HARDWARE' : 'EMSS_OPUS_HARDWARE')
+          : 'DISABLED'));
     if (configSummarySnapshot) {
       configSummarySnapshot.audioPlaybackMode = currentMode;
-      configSummarySnapshot.audioBackend = engine === 'ESPLUSPLAYER' ? 'ESPLUSPLAYER' : 'EMSS';
+      configSummarySnapshot.audioBackend = currentMode === 'DISABLED'
+        ? 'Disabled' : (engine === 'ESPLUSPLAYER' ? 'ESPLUSPLAYER' : 'EMSS');
       if (configSummarySnapshot.preferences) {
         configSummarySnapshot.preferences.audioPlaybackMode = currentMode;
         configSummarySnapshot.preferences.audioBackend = configSummarySnapshot.audioBackend;
