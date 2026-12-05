@@ -1,4 +1,5 @@
 #include "moonlight_wasm.hpp"
+#include "video_texture_renderer.hpp"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -193,6 +194,11 @@ void MoonlightInstance::OnConnectionStopped(uint32_t error) {
   // Unlock the mouse
   UnlockMouse();
 
+  // Stop pending WebGL frame callbacks before the EMSS track is torn down.
+  if (m_VideoTextureRenderer) {
+    m_VideoTextureRenderer->Stop();
+  }
+
   // Spawn teardown thread to cleanup EMSS pipeline
   pthread_create(&m_StopThread, NULL, MoonlightInstance::StopThreadFunc, NULL);
 
@@ -245,6 +251,9 @@ void MoonlightInstance::CancelPendingSetup() {
 }
 
 void MoonlightInstance::CloseMediaSource() {
+  if (m_VideoTextureRenderer) {
+    m_VideoTextureRenderer->Stop();
+  }
   if (!m_Source) {
     return;
   }
@@ -632,11 +641,30 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   // Report the effective mode, not merely the user's requested preference.
   PostToJs(std::string("GameModeStatus: ") + (useUltraLowLatency ? "1" : "0"));
 
-  // Keep MediaElement rendering until the VideoTexture OpenGL rendering loop
-  // (FillTextureWithNextFrame/RecycleTexture) is implemented.
+  // Samsung only documents the Low + VideoTexture combination through this
+  // capability flag. UltraLow remains on MediaElement.
+  m_UseVideoTexture = !useUltraLowLatency && emssVersionInfo.has_low_latency_video_texture;
+  if (m_UseVideoTexture) {
+    ClLogMessage("TV advertises Low + VideoTexture; initializing the WebGL surface\n");
+    if (!InitializeRenderingSurface(m_StreamConfig.width, m_StreamConfig.height)) {
+      // InitializeRenderingSurface normally handles this by selecting the
+      // MediaElement fallback; keep this guard for future renderer failures.
+      m_UseVideoTexture = false;
+    }
+  } else {
+    ClLogMessage("TV does not advertise Low + VideoTexture; selecting MediaElement rendering\n");
+  }
+
+  const EmssRenderingMode selectedRenderingMode = m_UseVideoTexture
+    ? EmssRenderingMode::kVideoTexture
+    : EmssRenderingMode::kMediaElement;
+  PostToJs(m_UseVideoTexture
+    ? "Selecting the rendering mode to: RENDERING_MODE_VIDEO_TEXTURE"
+    : "Selecting the rendering mode to: RENDERING_MODE_MEDIA_ELEMENT");
+
   m_Source = std::make_unique<samsung::wasm::ElementaryMediaStreamSource>(
     selectedLatencyMode,
-    EmssRenderingMode::kMediaElement
+    selectedRenderingMode
   );
   // Set the source listener to the media source
   m_Source->SetListener(&m_SourceListener);
@@ -676,14 +704,9 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   LiSetPerformanceStatsEnabled(false);
   PostToJs(std::string("StatsStateMsg: ") + (performanceStats ? "1" : "0"));
 
-  // Initialize the rendering surface before starting the connection
-  if (InitializeRenderingSurface(m_StreamConfig.width, m_StreamConfig.height)) {
-    // Start the worker thread to establish the connection
-    pthread_create(&m_ConnectionThread, NULL, MoonlightInstance::ConnectionThreadFunc, this);
-  } else {
-    // Failed to initialize renderer
-    OnConnectionStopped(0);
-  }
+  // The rendering surface has already been initialized before selecting the
+  // ElementaryMediaStreamSource rendering mode. Start the connection now.
+  pthread_create(&m_ConnectionThread, NULL, MoonlightInstance::ConnectionThreadFunc, this);
 
   return MessageResult::Resolve();
 }
