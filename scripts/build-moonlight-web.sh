@@ -46,6 +46,10 @@ mkdir -p "$EM_CACHE"
 command -v emcc >/dev/null
 command -v cmake >/dev/null
 command -v ninja >/dev/null
+command -v node >/dev/null
+embind_source="$EMSDK/fastcomp/emscripten/src/embind/embind.js"
+test -s "$embind_source"
+node "$ROOT/tools/patch-embind-string.js" "$embind_source"
 index_js="$ROOT/wasm/platform/index.js"
 service_js="$ROOT/res/service/service.js"
 index_backup="$(mktemp)"
@@ -90,7 +94,6 @@ test -s "$widget/moonlight-wasm.js"
 test -s "$widget/moonlight-wasm.wasm"
 test -s "$widget/service/service.js"
 cp "$ROOT/res/icon.png" "$widget/"
-node "$ROOT/tools/patch-embind-string.js" "$widget/moonlight-wasm.js"
 if [[ "$FORCE_GAME_MODE" == "true" ]]; then
   sed -i 's|<tizen:metadata key="http://samsung.com/tv/metadata/use.voiceguide"|<tizen:metadata key="http://samsung.com/tv/metadata/use.game.mode" value="true"/>\n    <tizen:metadata key="http://samsung.com/tv/metadata/use.voiceguide"|' "$widget/config.xml"
   grep -q 'use.game.mode' "$widget/config.xml"
