@@ -1066,7 +1066,19 @@ function moveStreamMenuFocus(direction) {
     }
   });
 
-  if (bestIndex === -1) return;
+  // Keep vertical navigation circular at the menu boundaries. Preserve the
+  // geometric navigation within the menu, but wrap to the opposite end when
+  // there is no item in the requested direction.
+  if (bestIndex === -1) {
+    if (direction === 'up') {
+      bestIndex = items.length - 1;
+    } else if (direction === 'down') {
+      bestIndex = 0;
+    } else {
+      return;
+    }
+  }
+
   unmark(current);
   view.index = bestIndex;
   mark(items[bestIndex]);
