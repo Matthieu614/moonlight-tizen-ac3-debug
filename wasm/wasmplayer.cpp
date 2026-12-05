@@ -1640,7 +1640,7 @@ void MoonlightInstance::FormatVideoSessionInfo(char* output, int length) {
   const int channels = CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(g_Instance->m_AudioConfig);
   const char* layout = channels == 2 ? "Stereo" :
     channels == 6 ? "5.1" : channels == 8 ? "7.1" : "-";
-  const bool hardwareDecoderActive = (ac3Negotiated || eac3Negotiated)
+  const bool hardwareDecoderActive = (opusToDolbyFallback || ac3Negotiated || eac3Negotiated)
     ? g_Instance->m_DolbyHardwareActive.load()
     : g_Instance->m_OpusHardwareActive.load();
   const char* decodingMode = hardwareDecoderActive ? "Hardware" : "Software";
