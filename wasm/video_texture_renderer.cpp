@@ -82,6 +82,11 @@ VideoTextureRenderer::~VideoTextureRenderer() {
 
 bool VideoTextureRenderer::InitializeSurface(int width, int height) {
   if (m_Initialized) {
+    if (SDL_GL_MakeCurrent(m_Window, m_GlContext) != 0) {
+      emscripten_log(EM_LOG_ERROR, "[VideoTexture] Could not reactivate the existing WebGL context: %s", SDL_GetError());
+      return false;
+    }
+    SetCanvasVisible(true);
     return true;
   }
   if (!emscripten_is_main_runtime_thread() || width <= 0 || height <= 0) {
