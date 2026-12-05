@@ -998,7 +998,7 @@ vm.runInNewContext(source, {
     return argumentsSource.includes('streamSettings.streamingEngine,') &&
       argumentsSource.includes('persistedPreferences.forceSoftwareOpus === true');
   }), 'both resume and launch requests must append the persisted streaming engine and software audio decoding preference');
-  assert.ok(messagesSource.includes('if (args && args.length > 36 && args[36] != null)') &&
+  assert.ok(messagesSource.includes('if (args && args.length > 35 && args[35] != null)') &&
     messagesSource.includes('window._streamStartupSettingsSnapshot') &&
     messagesSource.includes('window.configSummarySnapshot'),
     'engine checks must use protocol arguments or the persisted startup snapshot when called without arguments');
