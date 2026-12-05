@@ -774,8 +774,8 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE_FALLBACK" ||
       g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE_FALLBACK";
     const bool useSoftwareDecoding =
-      g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_SOFTWARE" ||
-      g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_SOFTWARE";
+      g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_TV" ||
+      g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_TV";
     if (useHardwareFallback && !emssVersion.has_decoding_mode) {
       ClLogMessage("Selected hardware-with-fallback audio mode is unavailable on this EMSS version\n");
       return -1;
@@ -837,7 +837,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           return -1;
       }
 
-      if (g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_MOONLIGHT_PCM") {
+      if (g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_TV") {
         ClLogMessage("Using FFmpeg Dolby decode to PCM for Moonlight processing\n");
         g_Instance->m_DolbySoftwareDecode.store(true);
         if (!addPcmTrack(channelLayout)) return -1;
@@ -898,7 +898,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       if (g_Instance->m_OpticalOutputEnabled &&
           (g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE" ||
            g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE_FALLBACK" ||
-           g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_SOFTWARE")) {
+           g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_TV")) {
         const char* targetCodecName = kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3";
         {
           const char* targetMimeType = kOpusDolbyTranscodeEac3
@@ -928,7 +928,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         }
       } else if (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE" ||
                  g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE_FALLBACK" ||
-                 g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_SOFTWARE") {
+                 g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_TV") {
         ClLogMessage("Attempting compressed Opus passthrough (decoding=%s)\n",
           useHardwareFallback ? "HardwareWithFallback" : "Hardware");
         auto result = g_Instance->m_Source->AddTrack(
@@ -1643,8 +1643,7 @@ void MoonlightInstance::FormatVideoSessionInfo(char* output, int length) {
   const bool hardwareDecoderActive = (ac3Negotiated || eac3Negotiated)
     ? g_Instance->m_DolbyHardwareActive.load()
     : g_Instance->m_OpusHardwareActive.load();
-  const char* decodingMode = opusToDolbyFallback
-    ? "Software" : (hardwareDecoderActive ? "Hardware" : "Software");
+  const char* decodingMode = hardwareDecoderActive ? "Hardware" : "Software";
   const bool highQualityRequested = LiGetRequestedAudioQuality() == 1;
   const int hostReportedQuality = LiGetHostReportedAudioQuality();
   const char* qualityMarker = highQualityRequested
