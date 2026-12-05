@@ -77,8 +77,8 @@ emconfigure ./configure \
   --enable-static \
   --disable-shared \
   --enable-small \
-  --extra-cflags="-Os -flto" \
-  --extra-ldflags="-Os -flto"
+  --extra-cflags="-O3 -flto" \
+  --extra-ldflags="-O3 -flto"
 
 emmake make -j2
 emmake make install-libs install-headers
