@@ -2117,6 +2117,7 @@ const Views = {
       'selectDolbyChannelLayout',
       'selectDolbyDecodingMode',
       'selectAudio',
+      ...($('#forceSoftwareOpusOption').is(':visible') ? ['forceSoftwareOpusBtn'] : []),
       'selectAudioJitter',
       'audioSyncBtn',
       'playHostAudioBtn',
