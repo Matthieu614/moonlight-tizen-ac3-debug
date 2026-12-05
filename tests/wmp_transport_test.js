@@ -238,7 +238,7 @@ const wmpStartupProperties = [
   'performanceStats'
 ];
 wmpStartupProperties.forEach(function(name) {
-  assert.ok(new RegExp('\\\\b' + name + '\\\\s*:').test(messagesJs),
+  assert.ok(new RegExp('\\b' + name + '\\s*:').test(messagesJs),
     'messages.js must provide the WMP startup property "' + name + '"');
 });
 assert.ok(wmpTransport.includes('requestParameters[key] = parameters[key]') &&
