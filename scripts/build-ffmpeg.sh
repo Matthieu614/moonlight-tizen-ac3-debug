@@ -71,7 +71,6 @@ emconfigure ./configure \
   --disable-x86asm \
   --disable-asm \
   --disable-inline-asm \
-  --disable-pthreads \
   --disable-debug \
   --disable-stripping \
   --enable-static \
