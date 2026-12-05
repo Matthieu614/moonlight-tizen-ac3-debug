@@ -190,6 +190,8 @@ void MoonlightInstance::OnConnectionStopped(uint32_t error) {
 
   // Not running anymore
   m_Running = false;
+  m_MediaCanPlay.store(false, std::memory_order_release);
+  m_VideoTextureStartRequested.store(false, std::memory_order_release);
 
   // Unlock the mouse
   UnlockMouse();
@@ -251,6 +253,8 @@ void MoonlightInstance::CancelPendingSetup() {
 }
 
 void MoonlightInstance::CloseMediaSource() {
+  m_MediaCanPlay.store(false, std::memory_order_release);
+  m_VideoTextureStartRequested.store(false, std::memory_order_release);
   if (m_VideoTextureRenderer) {
     m_VideoTextureRenderer->Stop();
   }
@@ -477,6 +481,8 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   }) != 0, std::memory_order_relaxed);
   m_SlowOpusDecoderActive.store(false, std::memory_order_relaxed);
   m_SourceAttached = false;
+  m_MediaCanPlay.store(false, std::memory_order_release);
+  m_VideoTextureStartRequested.store(false, std::memory_order_release);
   m_InputThread = 0;
 
   // Reset Opus passthrough probing once per streaming session, independent of EMSS latency mode.
