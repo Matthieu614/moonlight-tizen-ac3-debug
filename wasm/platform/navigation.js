@@ -2464,6 +2464,7 @@ const Views = {
   AdvancedSettings: {
     view: new ListView(() => [
       'selectStreamingEngine',
+      'forceVideoTextureBtn',
       'unlockAllFpsBtn',
       'optimizeBitrateBtn',
       'disableWarningsBtn',
