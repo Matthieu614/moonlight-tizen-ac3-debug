@@ -308,9 +308,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
     return 0;
   }
 
-  // Dolby passthrough uses the device-wide EMSS decoding policy.
-  // The legacy user-selected FFmpeg Dolby decoder is no longer selected.
-  g_Instance->m_DolbySoftwareDecode.store(false);
+  // Preserve the per-session Dolby decision made before the EMSS track was registered.
   s_DolbyDecoderInitialized = false;
   s_DolbyDecoderInitializationFailed = false;
 
