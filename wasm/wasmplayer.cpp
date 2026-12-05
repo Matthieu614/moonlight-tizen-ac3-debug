@@ -776,8 +776,8 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
     const bool useSoftwareDecoding =
       g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_TV" ||
       g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_TV";
-    if (useHardwareFallback && !emssVersion.has_decoding_mode) {
-      ClLogMessage("Selected hardware-with-fallback audio mode is unavailable on this EMSS version\n");
+    if ((useHardwareFallback || useSoftwareDecoding) && !emssVersion.has_decoding_mode) {
+      ClLogMessage("Selected EMSS audio processing mode is unavailable on this EMSS version\n");
       return -1;
     }
     const auto compressedDecodingMode = useHardwareFallback
