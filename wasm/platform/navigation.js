@@ -1671,7 +1671,6 @@ const Views = {
         'selectResolution',
         'selectFramerate',
         'selectBitrate',
-        'selectStreamingEngine',
         'ambilightBtn'
       ];
       if ($('#ambilightSwitch').prop('checked')) {
@@ -2465,6 +2464,7 @@ const Views = {
   },
   AdvancedSettings: {
     view: new ListView(() => [
+      'selectStreamingEngine',
       'unlockAllFpsBtn',
       'optimizeBitrateBtn',
       'disableWarningsBtn',
