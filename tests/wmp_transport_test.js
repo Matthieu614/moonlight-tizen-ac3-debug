@@ -1024,7 +1024,7 @@ vm.runInNewContext(source, {
     'WMP failure cleanup must identify the engine from the current startup snapshot');
   assert.ok(!messagesSource.includes("getElementById('selectStreamingEngine')"),
     'WMP startup must not depend on reading the streaming-engine HTML control');
-  assert.ok(/\\bframePacing\\s*:/.test(messagesSource),
+  assert.ok(/\bframePacing\s*:/.test(messagesSource),
     'the native WMP request must provide frame pacing by its contract property name');
 
   console.log('ESPlusPlayer trusted MessagePort bridge tests passed.');
