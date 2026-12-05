@@ -9,7 +9,7 @@
   var KEYFRAME_MS = 1000, CURVE_STEPS = 32, CURVE_SEGMENTS = 5;
   var VERTEX_COUNT = CURVE_SEGMENTS * CURVE_STEPS * 2 + 2;
   var FLOATS_PER_WAVE = VERTEX_COUNT * 2;
-  var canvas = null, gl = null, program = null, vertexBuffer = null, vertexData = null;
+  var canvas = null, gl = null, program = null, vertexBuffer = null, vertexArray = null, vertexData = null;
   var animationFrame = 0, startedAt = 0, pausedAt = null, paused = false, wrapper = null, lost = false;
   var positionLocation = -1, colorLocation = null, waveColor = null;
   var renderOpacity = 1;
@@ -114,8 +114,7 @@
     gl.useProgram(program);
     gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertexData);
-    gl.enableVertexAttribArray(positionLocation);
-    gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(vertexArray);
     for (var wave = 0; wave < 4; wave++) {
       gl.uniform4f(colorLocation, waveColor[0], waveColor[1], waveColor[2], WAVE_OPACITIES[wave] * renderOpacity);
       gl.drawArrays(gl.TRIANGLE_STRIP, wave * VERTEX_COUNT, VERTEX_COUNT);
@@ -128,6 +127,7 @@
     pausedAt = null;
     if (canvas) canvas.removeEventListener('webglcontextlost', handleContextLost, false);
     if (gl && !lost) {
+      if (vertexArray) gl.deleteVertexArray(vertexArray);
       if (vertexBuffer) gl.deleteBuffer(vertexBuffer);
       if (program) gl.deleteProgram(program);
       if (loseContext) {
@@ -135,7 +135,7 @@
         if (extension) extension.loseContext();
       }
     }
-    vertexBuffer = null; program = null; vertexData = null; waveColor = null; gl = null;
+    vertexArray = null; vertexBuffer = null; program = null; vertexData = null; waveColor = null; gl = null;
     if (canvas) {
       canvas.width = 0; canvas.height = 0;
       if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
@@ -179,6 +179,13 @@
       positionLocation = gl.getAttribLocation(program, 'a_position');
       colorLocation = gl.getUniformLocation(program, 'u_color');
       if (positionLocation < 0 || colorLocation === null || gl.getError() !== gl.NO_ERROR) { releaseResources(true); return false; }
+      vertexArray = gl.createVertexArray();
+      if (!vertexArray) { releaseResources(true); return false; }
+      gl.bindVertexArray(vertexArray);
+      gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
+      gl.enableVertexAttribArray(positionLocation);
+      gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
+      gl.bindVertexArray(null);
       gl.clearColor(0, 0, 0, 0); gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       wrapper.appendChild(canvas);
