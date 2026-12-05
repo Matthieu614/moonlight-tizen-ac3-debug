@@ -245,8 +245,8 @@ static void DecodeAndScheduleFrame(OpusMSDecoder* decoder, const unsigned char* 
   // Hand the decoded samples to the audio scheduler running on the main thread. This is
   // asynchronous, so the audio thread is never blocked waiting on the browser event loop.
   MAIN_THREAD_ASYNC_EM_ASM({
-    if (typeof _audReceiveFrame === 'function') {
-      _audReceiveFrame($0, $1, $2, $3, $4, $5);
+    if (typeof window['_audReceiveFrame'] === 'function') {
+      window['_audReceiveFrame']($0, $1, $2, $3, $4, $5);
     }
   }, (int)(size_t)slot, decodeLen, (int)s_channelCount, s_sampleRate,
      (int)kAudioSlotStride, sequence);
@@ -381,7 +381,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
 
     // Publish the jitter buffer target to the audio scheduler in platform/audio.js
     MAIN_THREAD_ASYNC_EM_ASM({
-      window._mlAudioTargetMs = $0;
+      window['_mlAudioTargetMs'] = $0;
     }, audioJitterMs);
   } else {
     ClLogMessage("Selected the EMSS audio backend\n");
@@ -410,8 +410,8 @@ void MoonlightInstance::AudDecCleanup(void) {
   // before the streaming session ended
   if (s_AudioBackend == AudioBackend::WebAudio) {
     MAIN_THREAD_ASYNC_EM_ASM({
-      if (typeof stopAudioScheduler === 'function') {
-        stopAudioScheduler();
+      if (typeof window['stopAudioScheduler'] === 'function') {
+        window['stopAudioScheduler']();
       }
     });
   }
