@@ -10754,6 +10754,13 @@ function updateDolbyAudioAdvancedSettings() {
   const layoutVisible = emssDolbyEnabled && is51Selected;
   const forceSoftwareOpusVisible = !!preferences && engine === 'EMSS' && !dolbyPreferenceEnabled;
   $('#forceSoftwareOpusOption').toggle(forceSoftwareOpusVisible);
+  if (forceSoftwareOpusVisible) {
+    const forceSoftwareOpusControl = document.querySelector('#forceSoftwareOpusBtn');
+    if (forceSoftwareOpusControl && !forceSoftwareOpusControl.MaterialSwitch &&
+        window.componentHandler && typeof window.componentHandler.upgradeElement === 'function') {
+      window.componentHandler.upgradeElement(forceSoftwareOpusControl);
+    }
+  }
 
   // Speaker placement has no effect in Stereo, so hide the entire option instead
   // of leaving a disabled control visible.
