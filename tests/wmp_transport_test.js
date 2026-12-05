@@ -690,8 +690,18 @@ vm.runInNewContext(source, {
     type: 'esplusgamepadstate',
     detail: {gamepadIndex: 0, buttons: startHeld, axes: [0.5, 0, 0, 0]}
   });
+  assert.strictEqual(pendingMessages.filter(message => message.command === 'mouse_move').length, mouseMoveCount,
+    'the default right-stick selection must not move the pointer with the physical left stick');
+  window.dispatchEvent({
+    type: 'esplusgamepadstate',
+    detail: {gamepadIndex: 0, buttons: startHeld, axes: [0, 0, 0, 0]}
+  });
+  window.dispatchEvent({
+    type: 'esplusgamepadstate',
+    detail: {gamepadIndex: 0, buttons: startHeld, axes: [0, 0, 0.5, 0]}
+  });
   assert.ok(pendingMessages.filter(message => message.command === 'mouse_move').length > mouseMoveCount,
-    'the default right stick must use Tizen physical right-stick axes for native mouse movement');
+    'the default right stick must use the physical right-stick axes for mouse movement');
   const mouseMoveCountAfterAxisChange = pendingMessages.filter(message => message.command === 'mouse_move').length;
   await new Promise(resolve => setTimeout(resolve, 40));
   assert.ok(pendingMessages.filter(message => message.command === 'mouse_move').length > mouseMoveCountAfterAxisChange,
