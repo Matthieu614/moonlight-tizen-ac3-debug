@@ -978,9 +978,16 @@ vm.runInNewContext(source, {
     'stream startup must read frame pacing from the persisted settings snapshot');
   assert.strictEqual(indexSource.split('framePacing, optimizeGames, rumbleFeedback').length - 1, 2,
     'both resume and launch requests must use the snapshot frame-pacing value');
-  assert.ok(indexSource.includes('streamSettings.streamingEngine\n          ]);') &&
-    indexSource.includes('streamSettings.streamingEngine\n        ]);'),
-    'both resume and launch requests must append the persisted streaming engine');
+  const startRequestCalls = indexSource.split("sendMessage('startRequest', [").slice(1);
+  assert.strictEqual(startRequestCalls.length, 2,
+    'both resume and launch paths must issue exactly one startRequest');
+  assert.ok(startRequestCalls.every(function(call) {
+    var argumentsEnd = call.indexOf(']);');
+    if (argumentsEnd < 0) return false;
+    var argumentsSource = call.slice(0, argumentsEnd);
+    return argumentsSource.includes('streamSettings.streamingEngine,') &&
+      argumentsSource.includes('persistedPreferences.forceSoftwareOpus === true');
+  }), 'both resume and launch requests must append the persisted streaming engine and software audio decoding preference');
   assert.ok(messagesSource.includes('if (args && args.length > 36 && args[36] != null)') &&
     messagesSource.includes('window._streamStartupSettingsSnapshot') &&
     messagesSource.includes('window.configSummarySnapshot'),
