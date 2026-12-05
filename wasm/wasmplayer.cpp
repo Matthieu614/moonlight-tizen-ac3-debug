@@ -898,8 +898,8 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           const auto targetSampleFormat = kOpusDolbyTranscodeEac3
             ? samsung::wasm::SampleFormat::kEac3
             : samsung::wasm::SampleFormat::kAc3;
-          ClLogMessage("Dolby output is enabled and Samsung supports %s; configuring FFmpeg Opus-to-%s transcoding (%d channels)\n",
-            targetCodecName, targetCodecName, outputChannels);
+          ClLogMessage("Attempting the explicitly selected FFmpeg Opus-to-%s transcoding route (%d channels)\n",
+            targetCodecName, outputChannels);
           auto result = g_Instance->m_Source->AddTrack(
             samsung::wasm::ElementaryAudioTrackConfig {
               targetMimeType,
@@ -917,17 +917,10 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           g_Instance->m_AudioTrack = std::move(*result);
           g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
           g_Instance->m_OpusToDolbyTranscode.store(true);
-        } else {
-          ClLogMessage("Dolby output was requested, but Samsung does not support target %s; decoding Opus to PCM instead\n",
-            targetCodecName);
-          g_Instance->m_OpusToDolbyTranscode.store(false);
-          g_Instance->m_OpusPassthrough.store(false);
-          g_Instance->m_OpusHardwareActive.store(false);
-          if (!addPcmTrack(channelLayout)) return -1;
         }
       } else if (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE" ||
                  g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE_FALLBACK") {
-        ClLogMessage("Samsung reports OPUS support; configuring compressed Opus passthrough (decoding=%s)\n",
+        ClLogMessage("Attempting compressed Opus passthrough (decoding=%s)\n",
           emssVersion.has_decoding_mode ? "HardwareWithFallback" : "Hardware");
         auto result = g_Instance->m_Source->AddTrack(
           samsung::wasm::ElementaryAudioTrackConfig {
