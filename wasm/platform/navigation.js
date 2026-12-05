@@ -2470,6 +2470,7 @@ const Views = {
       'performanceStatsBtn',
       'selectPerformanceStatsPosition',
       'selectPerformanceStatsOpacity',
+      'decryptHostAudioBtn',
       'ipAddressFieldModeBtn'
     ]),
     up: function() {
