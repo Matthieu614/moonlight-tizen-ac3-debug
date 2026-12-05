@@ -449,7 +449,7 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   bool framePacing, bool optimizeGames, bool rumbleFeedback, bool mouseEmulation, bool flipABfaceButtons, bool flipXYfaceButtons,
   std::string audioBackend, std::string audioConfig, bool opticalOutputEnabled, bool audioSync, int audioJitterMs, bool playHostAudio, bool decryptHostAudio,
   std::string videoCodec, bool hdrMode, bool fullRange, bool gameMode, bool disableWarnings, bool performanceStats,
-  std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick, bool forceSoftwareOpus) {
+  std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick, bool forceSoftwareOpus, bool forceVideoTexture) {
   
   DisableAndDrainPerformanceStatsCallbacks();
   {
@@ -647,14 +647,15 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
     )));
   }
 
-  // Samsung recommends MediaElement for game streaming because it has
-  // lower latency than VideoTexture. Do not select VideoTexture automatically
-  // from capability flags; keep it as an experimental renderer.
-  m_UseVideoTexture = false;
-
-  // Prefer UltraLow when Game Mode was requested and the TV supports it.
-  // Otherwise degrade to Low, keeping MediaElement as the rendering path.
+  // Samsung recommends MediaElement for game streaming. VideoTexture is
+  // available only as an explicit experimental override for Low latency.
+  // UltraLow always remains paired with MediaElement.
   const bool useUltraLowLatency = gameMode && emssVersionInfo.has_ultra_low_latency;
+  const bool hasSafeLowVideoTexture =
+    emssVersionInfo.has_video_texture &&
+    emssVersionInfo.has_low_latency_video_texture;
+  m_UseVideoTexture = forceVideoTexture && !useUltraLowLatency && hasSafeLowVideoTexture;
+
   const EmssLatencyMode selectedLatencyMode = useUltraLowLatency
     ? EmssLatencyMode::kUltraLow
     : EmssLatencyMode::kLow;
@@ -668,8 +669,24 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
     selectedLatencyMode == EmssLatencyMode::kLow;
   PostToJs(std::string("GameModeStatus: ") + (gameModeActive ? "1" : "0"));
 
-  const EmssRenderingMode selectedRenderingMode = EmssRenderingMode::kMediaElement;
-  PostToJs("Selecting the rendering mode to: RENDERING_MODE_MEDIA_ELEMENT");
+  if (forceVideoTexture && !useUltraLowLatency && !hasSafeLowVideoTexture) {
+    ClLogMessage("Forced WebGL VideoTexture requested, but this TV does not support Low + VideoTexture; using MediaElement\\n");
+    PostToJs("WebGL VideoTexture is not supported by this TV in Low latency mode. Using MediaElement.");
+  }
+
+  if (m_UseVideoTexture) {
+    ClLogMessage("Experimental WebGL VideoTexture renderer explicitly requested; initializing surface\\n");
+    if (!InitializeRenderingSurface(m_StreamConfig.width, m_StreamConfig.height)) {
+      m_UseVideoTexture = false;
+    }
+  }
+
+  const EmssRenderingMode selectedRenderingMode = m_UseVideoTexture
+    ? EmssRenderingMode::kVideoTexture
+    : EmssRenderingMode::kMediaElement;
+  PostToJs(m_UseVideoTexture
+    ? "Selecting the rendering mode to: RENDERING_MODE_VIDEO_TEXTURE"
+    : "Selecting the rendering mode to: RENDERING_MODE_MEDIA_ELEMENT");
 
   m_Source = std::make_unique<samsung::wasm::ElementaryMediaStreamSource>(
     selectedLatencyMode,
@@ -913,11 +930,11 @@ MessageResult startStream(std::string host, int httpPort, std::string width, std
   bool framePacing, bool optimizeGames, bool rumbleFeedback, bool mouseEmulation, bool flipABfaceButtons, bool flipXYfaceButtons,
   std::string audioBackend, std::string audioConfig, bool opticalOutputEnabled, bool audioSync, int audioJitterMs, bool playHostAudio, bool decryptHostAudio,
   std::string videoCodec, bool hdrMode, bool fullRange, bool gameMode, bool disableWarnings, bool performanceStats,
-  std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick, bool forceSoftwareOpus) {
+  std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick, bool forceSoftwareOpus, bool forceVideoTexture) {
   PostToJs("Starting the streaming session...");
   return g_Instance->StartStream(host, httpPort, width, height, fps, bitrate, rikey, rikeyid, appversion, gfeversion, rtspurl, serverCodecModeSupport,
   framePacing, optimizeGames, rumbleFeedback, mouseEmulation, flipABfaceButtons, flipXYfaceButtons, audioBackend, audioConfig, opticalOutputEnabled, audioSync,
-  audioJitterMs, playHostAudio, decryptHostAudio, videoCodec, hdrMode, fullRange, gameMode, disableWarnings, performanceStats, h264Level, selectHoldStreamMenu, mouseEmulationStick, forceSoftwareOpus);
+  audioJitterMs, playHostAudio, decryptHostAudio, videoCodec, hdrMode, fullRange, gameMode, disableWarnings, performanceStats, h264Level, selectHoldStreamMenu, mouseEmulationStick, forceSoftwareOpus, forceVideoTexture);
 }
 
 void setDolbyAudioOptions(std::string dolbyChannelLayout, std::string dolbyDecodingMode) {
