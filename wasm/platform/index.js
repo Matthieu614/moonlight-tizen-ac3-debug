@@ -10758,6 +10758,7 @@ function updateAudioPlaybackModeMenuAvailability() {
     if (dolby) {
       if (audioPlaybackCapabilities.hasEmss) {
         allowed.push('EMSS_DOLBY_HARDWARE', 'EMSS_DOLBY_SOFTWARE', 'EMSS_OPUS_TO_DOLBY');
+        if (audioPlaybackCapabilities.hasDecodingMode) allowed.push('EMSS_OPUS_TO_DOLBY_FALLBACK');
         if (audioPlaybackCapabilities.hasDecodingMode) allowed.push('EMSS_DOLBY_HARDWARE_FALLBACK');
       }
     } else {
