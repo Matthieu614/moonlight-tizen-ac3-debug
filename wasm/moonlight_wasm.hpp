@@ -190,6 +190,7 @@ class MoonlightInstance {
 
   void DidChangeFocus(bool got_focus);
   bool InitializeRenderingSurface(int width, int height);
+  void StartVideoTextureIfReady();
 
   static int VidDecSetup(int videoFormat, int width, int height, int redrawRate, void* context, int drFlags);
   static int StartupVidDecSetup(int videoFormat, int width, int height, int redrawRate, void* context, int drFlags);
@@ -257,6 +258,7 @@ class MoonlightInstance {
   public:
     MediaElementListener(MoonlightInstance* instance);
     void OnError(samsung::html::MediaError error_code, const char* error_msg) override;
+    void OnCanPlay() override;
   private:
     MoonlightInstance* m_Instance;
   };
@@ -369,6 +371,8 @@ class MoonlightInstance {
   std::atomic<double> m_OpusDolbyTranscodeLatencyMs{0.0};
   std::condition_variable m_OpusTrackAddChanged;
   std::atomic<bool> m_VideoStarted;
+  std::atomic<bool> m_MediaCanPlay{false};
+  std::atomic<bool> m_VideoTextureStartRequested{false};
   std::atomic<bool> m_ConnectionCancelled;
   pthread_t m_StopThread;
   std::atomic<samsung::wasm::SessionId> m_AudioSessionId;
