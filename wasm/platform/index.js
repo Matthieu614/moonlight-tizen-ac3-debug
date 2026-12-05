@@ -12182,7 +12182,7 @@ function readStreamingSettingsSnapshot() {
       framePacing: true, optimizeGames: true, rumbleFeedback: true,
       mouseEmulation: false, mouseEmulationStick: 'right', selectHoldStreamMenu: true, flipABfaceButtons: false,
       flipXYfaceButtons: false, audioBackend: 'EMSS', audioConfig: 'Stereo',
-      ac3AudioMode: false, forceSoftwareOpus: false, forceVideoTexture: false, audioSync: false, audioJitter: 100;
+      ac3AudioMode: false, forceSoftwareOpus: false, forceVideoTexture: false, audioSync: false, audioJitter: 100,
       playHostAudio: false, decryptHostAudio: false, videoCodec: 'H264',
       h264Level: 'Auto', hdrMode: false, fullRange: false, gameMode: gameModeDefault,
       disableWarnings: false, performanceStats: false,
