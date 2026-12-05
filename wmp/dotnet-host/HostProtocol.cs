@@ -531,7 +531,13 @@ namespace MoonlightWmpHost
                     value.AudioPlaybackMode = 2;
                     value.AudioEnabled = 0;
                 }
-                else invalidField = "audioPlaybackMode";
+                else
+                {
+                    // Older clients may still send an EMSS-specific selector value.
+                    // WMP has no matching EMSS mode; preserve backward compatibility
+                    // by treating it as direct ESPlusPlayer delivery.
+                    value.AudioPlaybackMode = 0;
+                }
             }
 
             // Optional for clients predating native audio-sync diagnostics.
