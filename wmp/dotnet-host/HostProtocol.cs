@@ -1386,7 +1386,9 @@ namespace MoonlightWmpHost
 
             string audioCodec = stream.AudioCodec == 3 || stream.AudioCodec == 5 || stream.AudioCodec == 7 ? "E-AC-3" :
                 stream.AudioCodec == 2 || stream.AudioCodec == 6 ? "AC-3" : "OPUS";
-            string audioMode = stream.AudioCodec >= 4 ? "[Software]" : "[Hardware]";
+            // The indicator describes the selected playback route, not the negotiated codec.
+            // Direct mode remains hardware delivery even when Opus was transcoded to E-AC-3.
+            string audioMode = request.AudioPlaybackMode == 1 ? "[Software]" : "[Hardware]";
             string layout = stream.AudioChannels == 2 ? "Stereo" :
                 stream.AudioChannels == 6 ? "5.1" :
                 stream.AudioChannels == 8 ? "7.1" : "-";
