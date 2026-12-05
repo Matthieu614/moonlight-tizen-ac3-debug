@@ -16,7 +16,6 @@ extern "C" int NegotiatedVideoFormat;
 #include <emscripten.h>
 #include <emscripten/html5.h>
 
-#include "samsung/wasm/emss_version_info.h"
 
 #include <openssl/evp.h>
 #include <openssl/rand.h>
