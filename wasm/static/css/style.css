@@ -113,6 +113,7 @@ body {
     height: 100vh;
     z-index: 1;
     background: #000;
+    object-fit: contain;
     pointer-events: none;
 }
 html.video-texture-active #canvas {
