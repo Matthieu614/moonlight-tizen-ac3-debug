@@ -302,6 +302,11 @@ set_target_properties(moonlight-wasm
         COMPILE_FLAGS
             "-s USE_CRYPTO=1 -s USE_SSL=1 -s USE_CURL=1")
 target_compile_features(moonlight-wasm PUBLIC cxx_std_17)
+# The WASM C++ sources do not use RTTI or C++ exceptions.
+target_compile_options(moonlight-wasm PRIVATE
+    "$<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>"
+    "$<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>"
+)
 set_target_properties(moonlight-wasm
     PROPERTIES
         LINK_FLAGS
