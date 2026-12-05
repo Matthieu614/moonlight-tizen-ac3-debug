@@ -10812,6 +10812,7 @@ function updateAudioPlaybackModeMenuAvailability() {
   setAudioSelectorValue('#selectAudioBackend', '.audioBackendMenu', currentMode);
   $('#audioBackendMenu').show();
   $('#selectAudioBackend').prop('disabled', false).attr('aria-disabled', 'false');
+  updateAudioBackendSettings();
 }
 
 function completeAudioPlaybackSettingsLoad() {
