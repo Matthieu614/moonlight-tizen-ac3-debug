@@ -118,6 +118,8 @@ constexpr const char* kCanvasName = "#wasm_module";
 // The TV explicitly rejected the selected H.264 video-track configuration.
 #define ERROR_H264_TRACK_REJECTED -201
 
+class VideoTextureRenderer;
+
 class MoonlightInstance {
   public:
   explicit MoonlightInstance();
@@ -382,6 +384,8 @@ class MoonlightInstance {
   std::atomic<bool> m_SourceClosed;
   std::condition_variable m_SourceClosedCV;
   std::atomic<bool> m_SourceAttached;
+  std::unique_ptr<VideoTextureRenderer> m_VideoTextureRenderer;
+  bool m_UseVideoTexture{false};
 };
 
 extern MoonlightInstance* g_Instance;
