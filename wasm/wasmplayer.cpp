@@ -784,6 +784,8 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       ? samsung::wasm::DecodingMode::kHardwareWithFallback
       : (useSoftwareDecoding ? samsung::wasm::DecodingMode::kSoftware
                              : samsung::wasm::DecodingMode::kHardware);
+    const char* compressedDecodingModeName = useHardwareFallback
+      ? "HardwareWithFallback" : (useSoftwareDecoding ? "Software" : "Hardware");
     const auto pcmDecodingMode = samsung::wasm::DecodingMode::kHardware;
 
     auto addPcmTrack = [&](const samsung::wasm::ChannelLayout& channelLayout) {
@@ -851,7 +853,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           : samsung::wasm::SampleFormat::kAc3;
         ClLogMessage("Attempting compressed EMSS %s passthrough (%d channels, decoding=%s)\n",
           codecName, channelCount,
-          useHardwareFallback ? "HardwareWithFallback" : "Hardware");
+          compressedDecodingModeName);
         auto result = g_Instance->m_Source->AddTrack(
           samsung::wasm::ElementaryAudioTrackConfig {
             mimeType,
