@@ -310,9 +310,7 @@ target_compile_options(moonlight-wasm PRIVATE
 set_target_properties(moonlight-wasm
     PROPERTIES
         LINK_FLAGS
-            "--closure 1 \
-             --closure-args \"--language_in=ECMASCRIPT_2015 --jscomp_warning=undefinedVars\" \
-             --bind \
+            "--bind \
              -pthread \
              -O3 \
              -flto \
