@@ -2271,6 +2271,11 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     opacity: 0.82;
     text-align: left;
 }
+.settings-options .mdl-switch {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+}
 .settings-options .mdl-switch__label {
     color: var(--theme-text-primary);
     display: block;
