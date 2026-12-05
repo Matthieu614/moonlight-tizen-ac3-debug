@@ -311,6 +311,7 @@ set_target_properties(moonlight-wasm
     PROPERTIES
         LINK_FLAGS
             "--closure 1 \
+             --closure-args=--language_in=ECMASCRIPT_2015 \
              --bind \
              -pthread \
              -O3 \
