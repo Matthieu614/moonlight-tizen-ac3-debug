@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include <errno.h>
+#include <stddef.h>
 #include <dlfcn.h>
 
 #include "Limelight.h"
@@ -29,6 +30,7 @@ extern void AudEsplus_FillCallbacks(PAUDIO_RENDERER_CALLBACKS cb);  /* audio_opu
 extern void AudEsplus_SetAudioMetadataObserver(
     void (*observer)(char *, int, const AUDIO_SAMPLE_METADATA *));  /* audio_opus.c */
 extern void AudEsplus_SetDolbyPassthroughEnabled(int enabled);      /* audio_opus.c */
+extern void AudEsplus_SetAudioPlaybackMode(int mode);                 /* audio_opus.c */
 extern int AudEsplus_GetActiveAudioCodec(void);
 extern uint32_t AudEsplus_TakeOpusSoftwareDecodeAverageUs(void);
 
@@ -857,7 +859,7 @@ int ml_engine_start_session_v2(const char *host, int width, int height, int fps,
 }
 
 int ml_engine_start_session_config(const ml_engine_session_config *config) {
-  if (!config || config->struct_size < (int32_t)sizeof(*config))
+  if (!config || config->struct_size < (int32_t)offsetof(ml_engine_session_config, audio_playback_mode))
     return GS_INVALID;
 
   /* Apply startup preferences in the native process before renderer callbacks.
@@ -869,6 +871,8 @@ int ml_engine_start_session_config(const ml_engine_session_config *config) {
          config->debug_mode && config->audio_enabled && config->audio_sync_enabled
            ? "1" : "0", 1);
   ml_engine_set_frame_pacing_enabled(config->frame_pacing_enabled);
+  AudEsplus_SetAudioPlaybackMode(config->struct_size >= (int32_t)sizeof(*config)
+      ? config->audio_playback_mode : ML_ENGINE_AUDIO_PLAYBACK_DIRECT);
   ml_engine_set_dolby_passthrough_enabled(
       config->audio_enabled && config->dolby_passthrough_enabled);
   ml_engine_set_performance_stats_enabled(config->performance_stats_enabled);

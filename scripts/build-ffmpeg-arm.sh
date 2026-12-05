@@ -25,7 +25,7 @@ test -s "$SOURCE_DIR/configure" || {
 }
 
 if [[ -s "$PREFIX/.ffmpeg-version" &&
-      "$(cat "$PREFIX/.ffmpeg-version")" == "9.0.2" &&
+      "$(cat "$PREFIX/.ffmpeg-version")" == "9.0.2-wmp-ac3-eac3-decoders" &&
       -s "$PREFIX/lib/libavcodec.a" &&
       -s "$PREFIX/lib/libavutil.a" &&
       -s "$PREFIX/lib/libswresample.a" &&
@@ -56,7 +56,7 @@ cd "$BUILD_SOURCE_DIR"
   --enable-cross-compile \
   --disable-everything \
   --enable-swresample \
-  --enable-decoder=opus \
+  --enable-decoder=opus,ac3,eac3 \
   --enable-encoder=eac3 \
   --disable-programs \
   --disable-doc \
@@ -90,5 +90,5 @@ test -s "$PREFIX/lib/libavcodec.a"
 test -s "$PREFIX/lib/libavutil.a"
 test -s "$PREFIX/lib/libswresample.a"
 test -s "$PREFIX/include/libavcodec/avcodec.h"
-printf '%s\n' "9.0.2" > "$PREFIX/.ffmpeg-version"
-echo "Built minimal native ARM32 FFmpeg 9.0.2: Opus decoder and E-AC-3 encoder."
+printf '%s\n' "9.0.2-wmp-ac3-eac3-decoders" > "$PREFIX/.ffmpeg-version"
+echo "Built native ARM32 FFmpeg 9.0.2 with Opus, AC-3 and E-AC-3 decoders plus E-AC-3 encoder."

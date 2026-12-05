@@ -10574,7 +10574,9 @@ function saveAudioPlaybackMode() {
   }).first();
   if (!item.length) return;
   setAudioSelectorValue('#selectAudioBackend', '.audioBackendMenu', mode);
-  var backend = mode === 'WEBAUDIO' ? 'WebAudio' : (mode === 'DISABLED' ? 'Disabled' : 'EMSS');
+  var backend = mode === 'WEBAUDIO' ? 'WebAudio' :
+    (mode === 'DISABLED' ? 'Disabled' :
+      (mode.indexOf('WMP_') === 0 ? 'ESPLUSPLAYER' : 'EMSS'));
   storeData('audioPlaybackMode', mode, null).then(function() {
     if (configSummarySnapshot) {
       configSummarySnapshot.audioPlaybackMode = mode;
@@ -10757,27 +10759,43 @@ function updateAudioPlaybackModeMenuAvailability() {
   var dv = preferences && preferences.ac3AudioMode;
   var dolby = dv === true || dv === 'true' || dv === 1;
   var allowed = ['DISABLED'];
-  if (engine !== 'ESPLUSPLAYER') {
-    if (dolby) {
-      if (audioPlaybackCapabilities.hasEmss) {
-        allowed.push('EMSS_DOLBY_HARDWARE', 'EMSS_DOLBY_SOFTWARE', 'EMSS_OPUS_TO_DOLBY');
-        if (audioPlaybackCapabilities.hasDecodingMode) allowed.push('EMSS_OPUS_TO_DOLBY_FALLBACK');
-        if (audioPlaybackCapabilities.hasDecodingMode) allowed.push('EMSS_DOLBY_HARDWARE_FALLBACK');
-      }
-    } else {
-      if (audioPlaybackCapabilities.hasEmss) {
-        allowed.push('EMSS_OPUS_HARDWARE', 'EMSS_OPUS_SOFTWARE', 'WEBAUDIO');
-        if (audioPlaybackCapabilities.hasDecodingMode) allowed.push('EMSS_OPUS_HARDWARE_FALLBACK');
+
+  if (engine === 'ESPLUSPLAYER') {
+    allowed.push('WMP_DIRECT', 'WMP_MOONLIGHT_PCM');
+  } else if (dolby) {
+    if (audioPlaybackCapabilities.hasEmss) {
+      allowed.push('EMSS_DOLBY_HARDWARE', 'EMSS_DOLBY_SOFTWARE', 'EMSS_OPUS_TO_DOLBY');
+      if (audioPlaybackCapabilities.hasDecodingMode) allowed.push('EMSS_OPUS_TO_DOLBY_FALLBACK');
+      if (audioPlaybackCapabilities.hasDecodingMode) allowed.push('EMSS_DOLBY_HARDWARE_FALLBACK');
+    }
+  } else if (audioPlaybackCapabilities.hasEmss) {
+    allowed.push('EMSS_OPUS_HARDWARE', 'EMSS_OPUS_SOFTWARE', 'WEBAUDIO');
+    if (audioPlaybackCapabilities.hasDecodingMode) allowed.push('EMSS_OPUS_HARDWARE_FALLBACK');
+  }
+
+  var currentMode = String(preferences && preferences.audioPlaybackMode || '');
+  if (allowed.indexOf(currentMode) === -1) {
+    currentMode = engine === 'ESPLUSPLAYER'
+      ? 'WMP_DIRECT'
+      : (dolby ? 'EMSS_DOLBY_HARDWARE' : 'EMSS_OPUS_HARDWARE');
+    if (configSummarySnapshot) {
+      configSummarySnapshot.audioPlaybackMode = currentMode;
+      configSummarySnapshot.audioBackend = engine === 'ESPLUSPLAYER' ? 'ESPLUSPLAYER' : 'EMSS';
+      if (configSummarySnapshot.preferences) {
+        configSummarySnapshot.preferences.audioPlaybackMode = currentMode;
+        configSummarySnapshot.preferences.audioBackend = configSummarySnapshot.audioBackend;
       }
     }
+    storeData('audioPlaybackMode', currentMode, null);
   }
+
   $('.audioBackendMenu li').each(function() {
     var visible = allowed.indexOf(String($(this).data('value'))) !== -1;
     $(this).toggle(visible).attr('aria-hidden', visible ? 'false' : 'true');
   });
-  $('#audioBackendMenu').toggle(engine !== 'ESPLUSPLAYER');
-  $('#selectAudioBackend').prop('disabled', engine === 'ESPLUSPLAYER')
-    .attr('aria-disabled', engine === 'ESPLUSPLAYER' ? 'true' : 'false');
+  setAudioSelectorValue('#selectAudioBackend', '.audioBackendMenu', currentMode);
+  $('#audioBackendMenu').show();
+  $('#selectAudioBackend').prop('disabled', false).attr('aria-disabled', 'false');
 }
 
 function completeAudioPlaybackSettingsLoad() {

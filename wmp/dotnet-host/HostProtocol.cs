@@ -187,6 +187,7 @@ namespace MoonlightWmpHost
             internal int Hdr;
             internal int FullRange;
             internal int OpticalOutputEnabled;
+            internal int AudioPlaybackMode;
             internal int PerformanceStats;
             internal int FramePacing;
             internal int GameMode;
@@ -504,6 +505,20 @@ namespace MoonlightWmpHost
             else if (!TryBool(Arg(bundle, "fullRange"), out value.FullRange)) invalidField = "fullRange";
             else if (!TryBool(Arg(bundle, "opticalOutputEnabled"), out value.OpticalOutputEnabled))
                 invalidField = "opticalOutputEnabled";
+            else
+            {
+                string playbackMode = Arg(bundle, "audioPlaybackMode");
+                if (String.IsNullOrEmpty(playbackMode) || playbackMode == "WMP_DIRECT")
+                    value.AudioPlaybackMode = 0;
+                else if (playbackMode == "WMP_MOONLIGHT_PCM")
+                    value.AudioPlaybackMode = 1;
+                else if (playbackMode == "DISABLED")
+                {
+                    value.AudioPlaybackMode = 2;
+                    value.AudioEnabled = 0;
+                }
+                else invalidField = "audioPlaybackMode";
+            }
             else if (!TryBool(Arg(bundle, "performanceStats"), out value.PerformanceStats))
                 invalidField = "performanceStats";
             else if (!TryBool(Arg(bundle, "gameMode"), out value.GameMode))
@@ -1553,6 +1568,7 @@ namespace MoonlightWmpHost
                 ", fullRange=" + DiagnosticArgument(bundle, "fullRange", false) +
                 ", gameMode=" + DiagnosticArgument(bundle, "gameMode", false) +
                 ", opticalOutputEnabled=" + DiagnosticArgument(bundle, "opticalOutputEnabled", false) +
+                ", audioPlaybackMode=" + DiagnosticArgument(bundle, "audioPlaybackMode", false) +
                 ", debugMode=" + DiagnosticArgument(bundle, "debugMode", false) +
                 ", deferExitUntilReleased=" + DiagnosticArgument(bundle, "deferExitUntilReleased", false));
         }
@@ -1953,6 +1969,7 @@ namespace MoonlightWmpHost
                 nativeConfig.DolbyPassthroughEnabled = request.OpticalOutputEnabled;
                 nativeConfig.PerformanceStatsEnabled = 0;
                 nativeConfig.ConnectionWarningsEnabled = request.DisableWarnings == 0 ? 1 : 0;
+                nativeConfig.AudioPlaybackMode = request.AudioPlaybackMode;
                 result = _engine.StartConfiguredSession(ref nativeConfig);
 
                 RecordDiagnostic("host StartSessionConfig returned " + result.ToString(CultureInfo.InvariantCulture));
