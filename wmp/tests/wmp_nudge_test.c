@@ -96,6 +96,7 @@ static void reset_test_state(void)
 static void test_reference_four_samples(void)
 {
     reset_test_state();
+    esplus_cfg.target_depth_ms = 20;
     s_tick_prev_ms = 100;
     nudge(50, 101);
     assert(s_base_n == 1 && s_base_min == 50 && s_lead0 == 0);
@@ -228,7 +229,7 @@ static void test_catchup_resets_only_in_sampler_after_seek_done(void)
     s_corr_us = 40000;
     s_tick_prev_ms = 900;
     s_last_video_pts_ms = 1000;
-    s_last_video_t = 1000;
+    s_last_video_t = 0; /* Stale video sample: catch-up proceeds without NUDGE updates. */
     test_playing_ms = 100;
     esplus_cfg.target_depth_ms = 100;
     esplus_cfg.catchup_ms = 150;
@@ -249,7 +250,8 @@ static void test_catchup_resets_only_in_sampler_after_seek_done(void)
     esplus_sample_tick(1300);
     assert(s_catchup_completion_handled == 1);
     assert(s_corr_us == 0 && s_base_n == 0 && s_lead0 == 0);
-    assert(s_tick_prev_ms == 0);
+    /* The completion branch clears the previous tick; this same sampler then records now_ms. */
+    assert(s_tick_prev_ms == 1300);
     esplus_sample_tick(1450);
     assert(s_catchup_completion_handled == 1);
     assert(test_seek_calls == 1);
