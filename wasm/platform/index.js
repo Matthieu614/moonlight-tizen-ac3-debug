@@ -292,7 +292,8 @@ var isInGame = false; // Flag indicating whether the game has started, initial v
 // Keep the historical storage key audioBackendBeforeWmp when migrating saved preferences.
 var audioBackendBeforeESPlusPlayerPreference = null;
 var audioBackendBeforeAc3Preference = null;
-var audioBackendPolicyLoadState = { streamingEngine: false, audioBackend: false, ac3AudioMode: false, beforeESPlusPlayer: false, beforeAc3: false };
+var audioBackendPolicyLoadState = { streamingEngine: false, ac3AudioMode: false };
+var audioPlaybackCapabilities = { hasEmss: false, hasDecodingMode: false };
 
 // Per-operation limits prevent a stalled Tizen subsystem or host request from
 // leaving either launch path indefinitely on its loading screen.
@@ -1306,10 +1307,9 @@ function attachListeners() {
   $('#selectHoldStreamMenuSwitch').on('click', saveSelectHoldStreamMenu);
   $('#flipABfaceButtonsSwitch').on('click', saveFlipABfaceButtons);
   $('#flipXYfaceButtonsSwitch').on('click', saveFlipXYfaceButtons);
-  $('.audioBackendMenu li').on('click', saveAudioBackend);
+  $('.audioBackendMenu li').on('click', saveAudioPlaybackMode);
   $('.audioConfigMenu li').on('click', saveAudioConfiguration);
   $('#ac3AudioModeSwitch').on('click', saveAc3AudioMode);
-  $('#forceSoftwareOpusSwitch').on('click', saveForceSoftwareOpus);
   $('#forceVideoTextureSwitch').on('click', saveForceVideoTexture);
   $('.dolbyChannelLayoutMenu li').on('click', saveDolbyChannelLayout);
   $('#audioSyncSwitch').on('click', saveAudioSync);
@@ -1500,7 +1500,6 @@ function loadConfigSummarySettings(callback) {
   applySwitch('optimizeBitrate', '#optimizeBitrateBtn', true);
   applySwitch('hdrMode', '#hdrModeBtn', false);
   applySwitch('ac3AudioMode', '#ac3AudioModeBtn', false);
-  applySwitch('forceSoftwareOpus', '#forceSoftwareOpusBtn', false);
   applySwitch('forceVideoTexture', '#forceVideoTextureBtn', false);
   applySwitch('gameMode', '#gameModeBtn',
     parseFloat(platformVer) < 9.0 && parseFloat(platformVer) !== 5.5);
@@ -4591,6 +4590,7 @@ function showSettings() {
     // capabilities while it remains on screen, then apply them before showing Settings.
     refreshPanelResolutionCapabilities();
     refreshHdrCapability();
+    refreshAudioPlaybackModeAvailability();
     updateVideoResolutionAvailability();
     updateHdrControlState();
 
@@ -8327,7 +8327,7 @@ function startGame(host, appID) {
             selectHoldStreamMenu,
             mouseEmulationStick,
             streamSettings.streamingEngine,
-            persistedPreferences.forceSoftwareOpus === true || persistedPreferences.forceSoftwareOpus === 'true' || persistedPreferences.forceSoftwareOpus === 1,
+            streamSettings.audioPlaybackMode || 'EMSS_OPUS_HARDWARE',
             persistedPreferences.forceVideoTexture === true || persistedPreferences.forceVideoTexture === 'true' || persistedPreferences.forceVideoTexture === 1
           ]);
         }, async function(failedResumeApp) {
@@ -8410,7 +8410,7 @@ function startGame(host, appID) {
           selectHoldStreamMenu,
           mouseEmulationStick,
           streamSettings.streamingEngine,
-          persistedPreferences.forceSoftwareOpus === true || persistedPreferences.forceSoftwareOpus === 'true' || persistedPreferences.forceSoftwareOpus === 1,
+          streamSettings.audioPlaybackMode || 'EMSS_OPUS_HARDWARE',
             persistedPreferences.forceVideoTexture === true || persistedPreferences.forceVideoTexture === 'true' || persistedPreferences.forceVideoTexture === 1
         ]);
       }, async function(failedLaunchApp) {
@@ -9254,37 +9254,19 @@ function saveStreamingEngine() {
   var chosenEngine = $(this).data('value');
   if (chosenEngine !== 'EMSS' && chosenEngine !== 'ESPLUSPLAYER') return;
   var chosenLabel = $(this).text();
-
-  // Resolve the previous backend from IndexedDB, not from the selector being
-  // rendered. Apply the new engine policy only after its preference is committed.
   readStreamingSettingsSnapshot().then(function(snapshot) {
     configSummarySnapshot = snapshot;
-    var currentEngine = snapshot.preferences.streamingEngine === 'WMP'
-      ? 'ESPLUSPLAYER' : String(snapshot.preferences.streamingEngine || 'EMSS');
-    if (chosenEngine === currentEngine) return;
-
-    var currentBackend = String(snapshot.preferences.audioBackend || 'EMSS');
-    var preserveBackend = chosenEngine === 'ESPLUSPLAYER'
-      ? (currentBackend === 'Disabled' ? 'Disabled' : currentBackend)
-      : null;
-
+    if (snapshot.streamingEngine === chosenEngine) return;
     $('#selectStreamingEngine').text(chosenLabel)
       .attr('data-value', chosenEngine).data('value', chosenEngine);
-
-    var savePreviousBackend = preserveBackend !== null
-      ? storeData('audioBackendBeforeWmp', preserveBackend, null).then(function() {
-          audioBackendBeforeESPlusPlayerPreference = preserveBackend;
-        })
-      : Promise.resolve();
-
-    return savePreviousBackend.then(function() {
-      return storeData('streamingEngine', chosenEngine, null);
-    }).then(function() {
-      applyAudioBackendPolicy(chosenEngine === 'ESPLUSPLAYER'
-        ? 'enter-esplusplayer' : 'leave-esplusplayer');
+    return storeData('streamingEngine', chosenEngine, null).then(function() {
+      snapshot.streamingEngine = chosenEngine;
+      if (snapshot.preferences) snapshot.preferences.streamingEngine = chosenEngine;
+      updateAudioPlaybackModeMenuAvailability();
+      updateAudioBackendSettings();
     });
   }).catch(function(error) {
-    console.error('%c[index.js, saveStreamingEngine]', 'color: red;', 'Could not apply the persisted streaming-engine preference:', error);
+    console.error('[audio] Could not save streaming engine:', error);
   });
 }
 
@@ -10589,31 +10571,28 @@ function saveFlipXYfaceButtons() {
   }, 100);
 }
 
-function saveAudioBackend() {
-  var chosenAudioBackend = String($(this).data('value') || '');
-  var preferences = configSummarySnapshot && configSummarySnapshot.preferences;
-  var engineValue = preferences && preferences.streamingEngine;
-  var engine = engineValue === 'WMP' ? 'ESPLUSPLAYER' : String(engineValue || 'EMSS');
-  var dolbyValue = preferences && preferences.ac3AudioMode;
-  var dolbyEnabled = dolbyValue === true || dolbyValue === 'true' || dolbyValue === 1;
-  var allowed = engine === 'ESPLUSPLAYER'
-    ? ['ESPLUSPLAYER', 'Disabled']
-    : (dolbyEnabled ? ['EMSS', 'Disabled'] : ['EMSS', 'WebAudio', 'Disabled']);
-  if (allowed.indexOf(chosenAudioBackend) === -1) return;
-
-  // An explicit choice made while Dolby is active replaces the backend that
-  // was automatically saved before enabling Dolby.
-  if (engine === 'EMSS' && dolbyEnabled) {
-    audioBackendBeforeAc3Preference = null;
-    storeData('audioBackendBeforeAc3', null, null);
-  }
-  setAudioSelectorValue('#selectAudioBackend', '.audioBackendMenu', chosenAudioBackend);
-  console.log('%c[index.js, saveAudioBackend]', 'color: green;', 'Saving audioBackend value: ' + chosenAudioBackend);
-  storeData('audioBackend', chosenAudioBackend, null).then(function() {
+function saveAudioPlaybackMode() {
+  var mode = String($(this).data('value') || '');
+  var item = $('.audioBackendMenu li').filter(function() {
+    return String($(this).data('value')) === mode && $(this).is(':visible');
+  }).first();
+  if (!item.length) return;
+  setAudioSelectorValue('#selectAudioBackend', '.audioBackendMenu', mode);
+  var backend = mode === 'WEBAUDIO' ? 'WebAudio' : (mode === 'DISABLED' ? 'Disabled' : 'EMSS');
+  storeData('audioPlaybackMode', mode, null).then(function() {
+    return storeData('audioBackend', backend, null);
+  }).then(function() {
+    if (configSummarySnapshot) {
+      configSummarySnapshot.audioPlaybackMode = mode;
+      configSummarySnapshot.audioBackend = backend;
+      if (configSummarySnapshot.preferences) {
+        configSummarySnapshot.preferences.audioPlaybackMode = mode;
+        configSummarySnapshot.preferences.audioBackend = backend;
+      }
+    }
     updateAudioBackendSettings();
-    updateDolbyAudioAdvancedSettings();
   }).catch(function(error) {
-    console.error('%c[index.js, saveAudioBackend]', 'color: red;', 'Could not persist the selected audio backend:', error);
+    console.error('[audio] Could not save playback mode:', error);
   });
 }
 
@@ -10687,13 +10666,13 @@ function updateAudioBackendSettings() {
 
 // Check whether the Web Audio backend is the currently selected audio backend
 function isWebAudioBackendSelected() {
-  return !!configSummarySnapshot && configSummarySnapshot.audioBackend === 'WebAudio';
+  return !!configSummarySnapshot && configSummarySnapshot.audioPlaybackMode === 'WEBAUDIO';
 }
 
 // Audio-output policy is derived from the persisted settings snapshot, never
 // from the currently rendered selector.
 function isAudioOutputDisabled() {
-  return !!configSummarySnapshot && configSummarySnapshot.audioBackend === 'Disabled';
+  return !!configSummarySnapshot && configSummarySnapshot.audioPlaybackMode === 'DISABLED';
 }
 
 function saveAudioConfiguration() {
@@ -10745,8 +10724,6 @@ function updateDolbyAudioAdvancedSettings() {
   const emssDolbyEnabled = engine === 'EMSS' && dolbyEnabled;
   const is51Selected = preferences && preferences.audioConfig === '51Surround';
   const layoutVisible = emssDolbyEnabled && is51Selected;
-  const forceSoftwareOpusVisible = !!preferences && engine === 'EMSS' && !dolbyPreferenceEnabled;
-  $('#forceSoftwareOpusOption').toggle(forceSoftwareOpusVisible);
   // Speaker placement has no effect in Stereo, so hide the entire option instead
   // of leaving a disabled control visible.
   $('#dolbyChannelLayoutOption').toggle(layoutVisible);
@@ -10765,104 +10742,70 @@ function saveDolbyChannelLayout() {
   updateDolbyAudioAdvancedSettings();
 }
 
-function setAudioBackendMenuAvailability(engine, dolbyEnabled) {
-  var allowed = engine === 'ESPLUSPLAYER'
-    ? ['ESPLUSPLAYER', 'Disabled']
-    : (dolbyEnabled ? ['EMSS', 'Disabled'] : ['EMSS', 'WebAudio', 'Disabled']);
-
-  $('.audioBackendMenu li').each(function() {
-    var visible = allowed.indexOf(String($(this).data('value'))) !== -1;
-    $(this).toggle(visible);
-    this.setAttribute('aria-hidden', visible ? 'false' : 'true');
-  });
-
-  // Every mode has at least two valid choices; keep the selector interactive.
-  $('#selectAudioBackend').prop('disabled', false)
-    .removeClass('mdl-button--disabled')
-    .attr('aria-disabled', 'false')
-    .attr('tabindex', '0');
+function refreshAudioPlaybackModeAvailability() {
+  try {
+    audioPlaybackCapabilities = Module && typeof Module.getAudioCapabilities === 'function'
+      ? Module.getAudioCapabilities() : { hasEmss: false, hasDecodingMode: false };
+  } catch (error) {
+    console.warn('[audio] EMSS capability query failed:', error);
+    audioPlaybackCapabilities = { hasEmss: false, hasDecodingMode: false };
+  }
+  updateAudioPlaybackModeMenuAvailability();
 }
 
-function applyAudioBackendPolicy(reason) {
+function updateAudioPlaybackModeMenuAvailability() {
   var preferences = configSummarySnapshot && configSummarySnapshot.preferences;
-  if (!preferences) {
-    console.warn('%c[index.js, applyAudioBackendPolicy]', 'color: gray;', 'Persisted audio preferences are not ready; deferring audio policy.');
-    return;
-  }
-  var engine = preferences.streamingEngine === 'WMP' ? 'ESPLUSPLAYER' : String(preferences.streamingEngine || 'EMSS');
-  var dolbyValue = preferences.ac3AudioMode;
-  var dolbyEnabled = dolbyValue === true || dolbyValue === 'true' || dolbyValue === 1;
-  var backend = String(preferences.audioBackend || 'EMSS');
-
-  if (engine === 'ESPLUSPLAYER') {
-    // ESPlusPlayer owns both media tracks. DD must never redirect audio to EMSS.
-    if (reason === 'startup' && audioBackendBeforeESPlusPlayerPreference == null) {
-      audioBackendBeforeESPlusPlayerPreference = backend === 'ESPLUSPLAYER' ? 'EMSS' : backend;
-      storeData('audioBackendBeforeWmp', audioBackendBeforeESPlusPlayerPreference, null);
-    }
-    if (backend !== 'ESPLUSPLAYER' && backend !== 'Disabled') backend = 'ESPLUSPLAYER';
-  } else {
-    if (reason === 'leave-esplusplayer' || (reason === 'startup' && audioBackendBeforeESPlusPlayerPreference != null)) {
-      backend = audioBackendBeforeESPlusPlayerPreference || 'EMSS';
-      audioBackendBeforeESPlusPlayerPreference = null;
-      storeData('audioBackendBeforeWmp', null, null);
-    }
-
-    if (dolbyEnabled) {
-      if (backend === 'WebAudio') {
-        if (audioBackendBeforeAc3Preference == null) {
-          audioBackendBeforeAc3Preference = 'WebAudio';
-          storeData('audioBackendBeforeAc3', 'WebAudio', null);
-        }
-        backend = 'EMSS';
-      } else if (backend === 'ESPLUSPLAYER') {
-        backend = 'EMSS';
+  var engineValue = preferences && preferences.streamingEngine;
+  var engine = engineValue === 'WMP' ? 'ESPLUSPLAYER' : String(engineValue || 'EMSS');
+  var dv = preferences && preferences.ac3AudioMode;
+  var dolby = dv === true || dv === 'true' || dv === 1;
+  var allowed = ['DISABLED'];
+  if (engine !== 'ESPLUSPLAYER') {
+    if (dolby) {
+      if (audioPlaybackCapabilities.hasEmss) {
+        allowed.push('EMSS_DOLBY_HARDWARE', 'EMSS_DOLBY_SOFTWARE', 'EMSS_OPUS_TO_DOLBY');
+        if (audioPlaybackCapabilities.hasDecodingMode) allowed.push('EMSS_DOLBY_HARDWARE_FALLBACK');
       }
-    } else if (audioBackendBeforeAc3Preference != null &&
-               (reason === 'disable-dolby' || reason === 'startup' || reason === 'leave-esplusplayer')) {
-      backend = audioBackendBeforeAc3Preference;
-      audioBackendBeforeAc3Preference = null;
-      storeData('audioBackendBeforeAc3', null, null);
+    } else {
+      if (audioPlaybackCapabilities.hasEmss) {
+        allowed.push('EMSS_OPUS_HARDWARE', 'EMSS_OPUS_SOFTWARE');
+        if (audioPlaybackCapabilities.hasDecodingMode) allowed.push('EMSS_OPUS_HARDWARE_FALLBACK');
+      }
+      allowed.push('WEBAUDIO');
     }
   }
-
-  var allowed = engine === 'ESPLUSPLAYER'
-    ? ['ESPLUSPLAYER', 'Disabled']
-    : (dolbyEnabled ? ['EMSS', 'Disabled'] : ['EMSS', 'WebAudio', 'Disabled']);
-  if (allowed.indexOf(backend) === -1) backend = engine === 'ESPLUSPLAYER' ? 'ESPLUSPLAYER' : 'EMSS';
-
-  setAudioSelectorValue('#selectAudioBackend', '.audioBackendMenu', backend);
-  setAudioBackendMenuAvailability(engine, dolbyEnabled);
-  storeData('audioBackend', backend, null).then(function() {
-    updateAudioBackendSettings();
-    updateDolbyAudioAdvancedSettings();
-  }).catch(function(error) {
-    console.error('%c[index.js, applyAudioBackendPolicy]', 'color: red;', 'Could not persist the effective audio backend:', error);
+  $('.audioBackendMenu li').each(function() {
+    var visible = allowed.indexOf(String($(this).data('value'))) !== -1;
+    $(this).toggle(visible).attr('aria-hidden', visible ? 'false' : 'true');
   });
+  $('#audioBackendMenu').toggle(engine !== 'ESPLUSPLAYER');
+  $('#selectAudioBackend').prop('disabled', engine === 'ESPLUSPLAYER')
+    .attr('aria-disabled', engine === 'ESPLUSPLAYER' ? 'true' : 'false');
+}
+
+function applyAudioBackendPolicy() {
+  updateAudioPlaybackModeMenuAvailability();
+  updateAudioBackendSettings();
 }
 
 function completeAudioBackendPolicyLoad() {
   var state = audioBackendPolicyLoadState;
-  if (!state.streamingEngine || !state.audioBackend || !state.ac3AudioMode ||
-      !state.beforeESPlusPlayer || !state.beforeAc3 || state.completed) return;
+  if (!state.streamingEngine || !state.ac3AudioMode || state.completed) return;
   state.completed = true;
-  // The independent legacy preference reads can finish before the shared
-  // streaming snapshot. Wait for IndexedDB's normalized snapshot before applying
-  // any engine/Dolby/backend policy.
   readStreamingSettingsSnapshot().then(function(snapshot) {
     configSummarySnapshot = snapshot;
     refreshPersistedSettingDependencies();
-    var dolbyValue = snapshot.preferences.ac3AudioMode;
-    updateAc3AudioModeUI(dolbyValue === true || dolbyValue === 'true' || dolbyValue === 1, 'startup');
+    updateAc3AudioModeUI(snapshot.preferences.ac3AudioMode === true ||
+      snapshot.preferences.ac3AudioMode === 'true' || snapshot.preferences.ac3AudioMode === 1);
     configSummaryValuesReady = true;
     updateConfigSummaryBar(snapshot);
   }).catch(function(error) {
     state.completed = false;
-    console.error('%c[index.js, completeAudioBackendPolicyLoad]', 'color: red;', 'Could not load persisted audio preferences:', error);
+    console.error('[audio] Could not load persisted audio preferences:', error);
   });
 }
 
-function updateAc3AudioModeUI(enabled, reason) {
+function updateAc3AudioModeUI(enabled) {
   var preferences = configSummarySnapshot && configSummarySnapshot.preferences;
   var audioConfig = preferences ? preferences.audioConfig : null;
   if (enabled) {
@@ -10875,36 +10818,21 @@ function updateAc3AudioModeUI(enabled, reason) {
     $('.audioConfigMenu li[data-optical-incompatible="true"]').show();
   }
 
-  applyAudioBackendPolicy(reason || 'refresh');
+  updateAudioPlaybackModeMenuAvailability();
 }
 
 function saveAc3AudioMode() {
   setTimeout(function() {
-    var chosenAc3Mode = $('#ac3AudioModeSwitch').prop('checked');
-    console.log('%c[index.js, saveAc3AudioMode]', 'color: green;', 'Saving AC-3 audio mode state: ' + chosenAc3Mode);
-    storeData('ac3AudioMode', chosenAc3Mode, null).then(function() {
-      // DD controls format negotiation, not the playback engine. ESPlusPlayer remains
-      // the sole audio/video backend regardless of the DD switch.
-      var preferences = configSummarySnapshot && configSummarySnapshot.preferences;
-      var persistedEngine = preferences && preferences.streamingEngine;
-      if (persistedEngine !== 'ESPLUSPLAYER' && chosenAc3Mode &&
-          preferences && preferences.audioBackend === 'WebAudio') {
-        audioBackendBeforeAc3Preference = 'WebAudio';
-        return storeData('audioBackendBeforeAc3', 'WebAudio', null);
+    var enabled = $('#ac3AudioModeSwitch').prop('checked');
+    storeData('ac3AudioMode', enabled, null).then(function() {
+      if (configSummarySnapshot && configSummarySnapshot.preferences) {
+        configSummarySnapshot.preferences.ac3AudioMode = enabled;
       }
-    }).then(function() {
-      updateAc3AudioModeUI(chosenAc3Mode, chosenAc3Mode ? 'enable-dolby' : 'disable-dolby');
+      updateAc3AudioModeUI(enabled);
+      updateAudioBackendSettings();
     }).catch(function(error) {
-      console.error('%c[index.js, saveAc3AudioMode]', 'color: red;', 'Could not apply the saved Dolby audio preference:', error);
+      console.error('[audio] Could not save Dolby negotiation preference:', error);
     });
-  }, 100);
-}
-
-function saveForceSoftwareOpus() {
-  setTimeout(function() {
-    var enabled = $('#forceSoftwareOpusSwitch').prop('checked');
-    console.log('%c[index.js, saveForceSoftwareOpus]', 'color: green;', 'Saving force software Opus state: ' + enabled);
-    storeData('forceSoftwareOpus', enabled, null);
   }, 100);
 }
 
@@ -12139,8 +12067,8 @@ function readStreamingSettingsSnapshot() {
       resolution: '1280:720', frameRate: '60', bitrate: 10,
       framePacing: true, optimizeGames: true, rumbleFeedback: true,
       mouseEmulation: false, mouseEmulationStick: 'right', selectHoldStreamMenu: true, flipABfaceButtons: false,
-      flipXYfaceButtons: false, audioBackend: 'EMSS', audioConfig: 'Stereo',
-      ac3AudioMode: false, forceSoftwareOpus: false, forceVideoTexture: false, audioSync: false, audioJitter: 100,
+      flipXYfaceButtons: false, audioBackend: 'EMSS', audioPlaybackMode: 'EMSS_OPUS_HARDWARE', audioConfig: 'Stereo',
+      ac3AudioMode: false, forceVideoTexture: false, audioSync: false, audioJitter: 100,
       playHostAudio: false, decryptHostAudio: false, videoCodec: 'H264',
       h264Level: 'Auto', hdrMode: false, fullRange: false, gameMode: gameModeDefault,
       disableWarnings: false, performanceStats: false,
@@ -12192,15 +12120,21 @@ function readStreamingSettingsSnapshot() {
     var engine = values.streamingEngine === 'WMP' ? 'ESPLUSPLAYER' : values.streamingEngine;
     if (engine !== 'EMSS' && engine !== 'ESPLUSPLAYER') engine = 'EMSS';
     var ac3Enabled = boolValue(values.ac3AudioMode, false);
-    var storedBackend = values.audioBackend || 'EMSS';
-    var backend;
-    if (engine === 'ESPLUSPLAYER') {
-      backend = storedBackend === 'Disabled' ? 'Disabled' : 'ESPLUSPLAYER';
-    } else if (ac3Enabled) {
-      backend = storedBackend === 'Disabled' ? 'Disabled' : 'EMSS';
-    } else {
-      backend = ['EMSS', 'WebAudio', 'Disabled'].indexOf(storedBackend) !== -1 ? storedBackend : 'EMSS';
+    var mode = values.audioPlaybackMode;
+    if (stored.audioPlaybackMode == null) {
+      var oldBackend = values.audioBackend || 'EMSS';
+      var oldSoftware = boolValue(values.forceSoftwareOpus, false);
+      mode = oldBackend === 'WebAudio' && !ac3Enabled ? 'WEBAUDIO' :
+        (oldBackend === 'Disabled' ? 'DISABLED' :
+          (ac3Enabled ? 'EMSS_DOLBY_HARDWARE' :
+            (oldSoftware ? 'EMSS_OPUS_SOFTWARE' : 'EMSS_OPUS_HARDWARE')));
+      values.audioPlaybackMode = mode;
+      storeData('audioPlaybackMode', mode, null);
     }
+    var backend = mode === 'DISABLED' ? 'Disabled' :
+      (engine === 'ESPLUSPLAYER' ? 'ESPLUSPLAYER' :
+        (mode === 'WEBAUDIO' ? 'WebAudio' : 'EMSS'));
+    setAudioSelectorValue('#selectAudioBackend', '.audioBackendMenu', mode);
     var audioConfig = values.audioConfig || 'Stereo';
     if (ac3Enabled && audioConfig === '71Surround') audioConfig = '51Surround';
     var snapshot = {
@@ -12220,6 +12154,7 @@ function readStreamingSettingsSnapshot() {
       flipXYfaceButtons: boolValue(values.flipXYfaceButtons, false) ? 1 : 0,
       opticalOutputEnabled: ac3Enabled,
       audioBackend: backend,
+      audioPlaybackMode: mode,
       audioConfig: audioConfig,
       audioSync: boolValue(values.audioSync, false) ? 1 : 0,
       audioJitter: parseInt(values.audioJitter != null ? values.audioJitter : defaults.audioJitter, 10),
@@ -12561,28 +12496,11 @@ function loadUserDataCb() {
     }
   });
 
-  console.log('%c[index.js, loadUserDataCb]', 'color: green;', 'Load stored audioBackend preferences.');
-  getData('audioBackend', function(previousValue) {
-    var storedBackend = previousValue && previousValue.audioBackend;
-    if (['EMSS', 'WebAudio', 'Disabled', 'ESPLUSPLAYER', 'WMP'].indexOf(storedBackend) !== -1) {
-      setAudioSelectorValue('#selectAudioBackend', '.audioBackendMenu', storedBackend === 'WMP' ? 'ESPLUSPLAYER' : storedBackend);
-    }
-    audioBackendPolicyLoadState.audioBackend = true;
-    completeAudioBackendPolicyLoad();
-  });
-
-  getData('audioBackendBeforeWmp', function(previousValue) {
-    var value = previousValue && previousValue.audioBackendBeforeWmp;
-    audioBackendBeforeESPlusPlayerPreference = ['EMSS', 'WebAudio', 'Disabled'].indexOf(value) !== -1 ? value : null;
-    audioBackendPolicyLoadState.beforeESPlusPlayer = true;
-    completeAudioBackendPolicyLoad();
-  });
-
-  getData('audioBackendBeforeAc3', function(previousValue) {
-    var value = previousValue && previousValue.audioBackendBeforeAc3;
-    audioBackendBeforeAc3Preference = ['EMSS', 'WebAudio', 'Disabled'].indexOf(value) !== -1 ? value : null;
-    audioBackendPolicyLoadState.beforeAc3 = true;
-    completeAudioBackendPolicyLoad();
+  readStreamingSettingsSnapshot().then(function(snapshot) {
+    setAudioSelectorValue('#selectAudioBackend', '.audioBackendMenu',
+      snapshot.audioPlaybackMode || 'EMSS_OPUS_HARDWARE');
+  }).catch(function(error) {
+    console.warn('[audio] Could not restore playback mode:', error);
   });
 
   console.log('%c[index.js, loadUserDataCb]', 'color: green;', 'Load stored audioConfig preferences.');

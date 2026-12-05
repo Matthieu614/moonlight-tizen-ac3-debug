@@ -433,7 +433,7 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   bool framePacing, bool optimizeGames, bool rumbleFeedback, bool mouseEmulation, bool flipABfaceButtons, bool flipXYfaceButtons,
   std::string audioBackend, std::string audioConfig, bool opticalOutputEnabled, bool audioSync, int audioJitterMs, bool playHostAudio, bool decryptHostAudio,
   std::string videoCodec, bool hdrMode, bool fullRange, bool gameMode, bool disableWarnings, bool performanceStats,
-  std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick, bool forceSoftwareOpus, bool forceVideoTexture) {
+  std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick, std::string audioPlaybackMode, bool forceVideoTexture) {
   
   DisableAndDrainPerformanceStatsCallbacks();
   {
@@ -487,10 +487,8 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   PostToJs("Setting the Audio configuration to: " + audioConfig);
   PostToJs("Optical output enabled: " + std::to_string(opticalOutputEnabled));
   m_OpticalOutputEnabled = opticalOutputEnabled;
-  m_ForceSoftwareOpus = forceSoftwareOpus && audioBackend == "EMSS";
-  if (m_ForceSoftwareOpus) {
-    ClLogMessage("Software Opus decoding forced by user preference; native Opus passthrough will be skipped\n");
-  }
+  m_AudioPlaybackMode = audioPlaybackMode;
+  PostToJs("Selected audio playback mode: " + m_AudioPlaybackMode);
   PostToJs("Setting the Audio synchronization to: " + std::to_string(audioSync));
   PostToJs("Setting the Audio jitter buffer to: " + std::to_string(audioJitterMs) + " ms");
   PostToJs("Setting the Play host audio to: " + std::to_string(playHostAudio));
@@ -906,11 +904,20 @@ MessageResult startStream(std::string host, int httpPort, std::string width, std
   bool framePacing, bool optimizeGames, bool rumbleFeedback, bool mouseEmulation, bool flipABfaceButtons, bool flipXYfaceButtons,
   std::string audioBackend, std::string audioConfig, bool opticalOutputEnabled, bool audioSync, int audioJitterMs, bool playHostAudio, bool decryptHostAudio,
   std::string videoCodec, bool hdrMode, bool fullRange, bool gameMode, bool disableWarnings, bool performanceStats,
-  std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick, bool forceSoftwareOpus, bool forceVideoTexture) {
+  std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick, std::string audioPlaybackMode, bool forceVideoTexture) {
   PostToJs("Starting the streaming session...");
   return g_Instance->StartStream(host, httpPort, width, height, fps, bitrate, rikey, rikeyid, appversion, gfeversion, rtspurl, serverCodecModeSupport,
   framePacing, optimizeGames, rumbleFeedback, mouseEmulation, flipABfaceButtons, flipXYfaceButtons, audioBackend, audioConfig, opticalOutputEnabled, audioSync,
-  audioJitterMs, playHostAudio, decryptHostAudio, videoCodec, hdrMode, fullRange, gameMode, disableWarnings, performanceStats, h264Level, selectHoldStreamMenu, mouseEmulationStick, forceSoftwareOpus, forceVideoTexture);
+  audioJitterMs, playHostAudio, decryptHostAudio, videoCodec, hdrMode, fullRange, gameMode, disableWarnings, performanceStats, h264Level, selectHoldStreamMenu, mouseEmulationStick, audioPlaybackMode, forceVideoTexture);
+}
+
+emscripten::val getAudioCapabilities() {
+  const auto version = samsung::wasm::EmssVersionInfo::Create();
+  const bool hasEmss = version.has_emss || version.has_legacy_emss;
+  emscripten::val result = emscripten::val::object();
+  result.set("hasEmss", hasEmss);
+  result.set("hasDecodingMode", hasEmss && version.has_decoding_mode);
+  return result;
 }
 
 void setDolbyChannelLayout(std::string dolbyChannelLayout) {
@@ -991,6 +998,7 @@ void PostPromiseMessage(int callbackId, const std::string& type, const std::vect
 EMSCRIPTEN_BINDINGS(handle_message) {
   emscripten::value_object<MessageResult>("MessageResult").field("type", &MessageResult::type).field("ret", &MessageResult::ret);
   emscripten::function("startStream", &startStream);
+  emscripten::function("getAudioCapabilities", &getAudioCapabilities);
   emscripten::function("setDolbyChannelLayout", &setDolbyChannelLayout);
   emscripten::function("resetEncryptionStatus", &LiResetEncryptionStatus);
   emscripten::function("getEncryptionStatus", &LiGetEncryptionStatus);

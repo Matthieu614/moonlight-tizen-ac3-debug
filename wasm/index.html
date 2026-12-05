@@ -599,18 +599,23 @@
           </div>
           <div id="audioSettings" class="settings-options">
             <div class="setting-option">
-              <label data-i18n="Audio backend">Audio backend</label>
-              <span class="mdl-list__item-text-body" data-i18n="- Choose EMSS for the original implementation or Web Audio if you hear crackling or stuttering while streaming.">
-                - Choose EMSS for the original implementation or Web Audio if you hear crackling or stuttering while streaming.
+              <label data-i18n="Audio playback mode">Audio playback mode</label>
+              <span class="mdl-list__item-text-body" data-i18n="Choose the audio playback path to test on this TV. Unsupported paths may fail to start or produce no sound.">
+                Choose the audio playback path to test on this TV. Unsupported paths may fail to start or produce no sound.
               </span>
               <div id="audioBackendMenu">
-                <button type="button" id="selectAudioBackend" class="mdl-button mdl-js-button mdl-js-ripple-effect" data-value="EMSS" data-i18n="EMSS">EMSS</button>
+                <button type="button" id="selectAudioBackend" class="mdl-button mdl-js-button mdl-js-ripple-effect" data-value="EMSS_OPUS_HARDWARE" data-i18n="Hardware Opus passthrough">Hardware Opus passthrough</button>
               </div>
               <ul class="audioBackendMenu mdl-menu mdl-menu--bottom-left mdl-js-menu mdl-js-ripple-effect" for="selectAudioBackend">
-                <li class="mdl-menu__item" data-value="EMSS" data-i18n="EMSS">EMSS</li>
-                <li class="mdl-menu__item" data-value="ESPLUSPLAYER" data-i18n="Native engine">Native engine</li>
-                <li class="mdl-menu__item" data-value="WebAudio" data-i18n="Web Audio">Web Audio</li>
-                <li class="mdl-menu__item" data-value="Disabled" data-i18n="Disabled">Disabled</li>
+                <li class="mdl-menu__item" data-value="EMSS_OPUS_HARDWARE" data-i18n="Hardware Opus passthrough">Hardware Opus passthrough</li>
+                <li class="mdl-menu__item" data-value="EMSS_OPUS_HARDWARE_FALLBACK" data-i18n="Hardware Opus with fallback">Hardware Opus with fallback</li>
+                <li class="mdl-menu__item" data-value="EMSS_OPUS_SOFTWARE" data-i18n="Software Opus to PCM">Software Opus to PCM</li>
+                <li class="mdl-menu__item" data-value="EMSS_DOLBY_HARDWARE" data-i18n="Hardware Dolby passthrough">Hardware Dolby passthrough</li>
+                <li class="mdl-menu__item" data-value="EMSS_DOLBY_HARDWARE_FALLBACK" data-i18n="Hardware Dolby with fallback">Hardware Dolby with fallback</li>
+                <li class="mdl-menu__item" data-value="EMSS_DOLBY_SOFTWARE" data-i18n="Software Dolby to PCM">Software Dolby to PCM</li>
+                <li class="mdl-menu__item" data-value="EMSS_OPUS_TO_DOLBY" data-i18n="Opus to Dolby (FFmpeg)">Opus to Dolby (FFmpeg)</li>
+                <li class="mdl-menu__item" data-value="WEBAUDIO" data-i18n="Web Audio">Web Audio</li>
+                <li class="mdl-menu__item" data-value="DISABLED" data-i18n="Disabled">Disabled</li>
               </ul>
             </div>
             <div id="ac3AudioModeOption" class="setting-option">
@@ -659,18 +664,6 @@
                 <li class="mdl-menu__item" data-value="51Surround" data-i18n="5.1 Surround Sound">5.1 Surround Sound</li>
                 <li class="mdl-menu__item" data-value="71Surround" data-optical-incompatible="true" data-i18n="7.1 Surround Sound">7.1 Surround Sound</li>
               </ul>
-            </div>
-            <div id="forceSoftwareOpusOption" class="setting-option" style="display:none">
-              <label data-i18n="Decoder mode">Decoder mode</label>
-              <span class="mdl-list__item-text-body" data-i18n="When enabled, Moonlight will force software decoding of the audio stream before passing it to the TV.">
-                When enabled, Moonlight will force software decoding of the audio stream before passing it to the TV.
-              </span>
-              <div id="forceSoftwareOpusMenu">
-                <label id="forceSoftwareOpusBtn" class="mdl-switch mdl-js-switch mdl-js-ripple-effect" for="forceSoftwareOpusSwitch">
-                  <input type="checkbox" id="forceSoftwareOpusSwitch" class="mdl-switch__input">
-                  <span class="mdl-switch__label" data-i18n="Force software">Force software</span>
-                </label>
-              </div>
             </div>
             <div id="audioSyncOption" class="setting-option">
               <label data-i18n="Audio synchronization">Audio synchronization</label>

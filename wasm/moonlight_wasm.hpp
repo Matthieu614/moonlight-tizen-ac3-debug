@@ -129,7 +129,7 @@ class MoonlightInstance {
     bool framePacing, bool optimizeGames, bool rumbleFeedback, bool mouseEmulation, bool flipABfaceButtons, bool flipXYfaceButtons,
     std::string audioBackend, std::string audioConfig, bool opticalOutputEnabled, bool audioSync, int audioJitterMs, bool playHostAudio, bool decryptHostAudio,
     std::string videoCodec, bool hdrMode, bool fullRange, bool gameMode, bool disableWarnings, bool performanceStats,
-    std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick, bool forceSoftwareOpus, bool forceVideoTexture);
+    std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick, std::string audioPlaybackMode, bool forceVideoTexture);
   void SetDolbyChannelLayout(const std::string& channelLayout);
   std::string GetNegotiatedAudioInfo() const;
   MessageResult StopStream();
@@ -293,7 +293,7 @@ class MoonlightInstance {
   bool m_FlipXYfaceButtonsEnabled;
   AudioBackend m_AudioBackend;
   bool m_OpticalOutputEnabled {false};
-  bool m_ForceSoftwareOpus {false};
+  std::string m_AudioPlaybackMode {"EMSS_OPUS_HARDWARE"};
   int m_AudioConfig;
   std::string m_DolbyChannelLayout {"Back"};
   std::atomic<uint64_t> m_AudioBytesReceived {0};
@@ -400,7 +400,7 @@ MessageResult startStream(std::string host, int httpPort, std::string width, std
   bool framePacing, bool optimizeGames, bool rumbleFeedback, bool mouseEmulation, bool flipABfaceButtons, bool flipXYfaceButtons,
   std::string audioBackend, std::string audioConfig, bool opticalOutputEnabled, bool audioSync, int audioJitterMs, bool playHostAudio, bool decryptHostAudio,
   std::string videoCodec, bool hdrMode, bool fullRange, bool gameMode, bool disableWarnings, bool performanceStats,
-  std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick, bool forceSoftwareOpus, bool forceVideoTexture);
+  std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick, std::string audioPlaybackMode, bool forceVideoTexture);
 MessageResult stopStream();
 
 MessageResult cancelRequest();

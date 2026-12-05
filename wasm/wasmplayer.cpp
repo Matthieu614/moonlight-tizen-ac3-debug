@@ -770,26 +770,17 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
   // Select the audio path from Samsung's codec capability API before registering any track.
   if (g_Instance->m_AudioBackend == AudioBackend::Emss) {
     const auto emssVersion = samsung::wasm::EmssVersionInfo::Create();
-    const auto compressedDecodingMode = emssVersion.has_decoding_mode
+    const bool useHardwareFallback =
+      g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE_FALLBACK" ||
+      g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE_FALLBACK";
+    if (useHardwareFallback && !emssVersion.has_decoding_mode) {
+      ClLogMessage("Selected hardware-with-fallback audio mode is unavailable on this EMSS version\n");
+      return -1;
+    }
+    const auto compressedDecodingMode = useHardwareFallback
       ? samsung::wasm::DecodingMode::kHardwareWithFallback
       : samsung::wasm::DecodingMode::kHardware;
     const auto pcmDecodingMode = samsung::wasm::DecodingMode::kHardware;
-
-    auto isSamsungAudioCodecSupported = [](const char* codec) {
-      return MAIN_THREAD_EM_ASM_INT({
-        try {
-          if (typeof webapis === 'undefined' || !webapis.systeminfo ||
-              typeof webapis.systeminfo.isSupportedAudioCodec !== 'function') {
-            console.error('[audio] Samsung isSupportedAudioCodec API is unavailable');
-            return 0;
-          }
-          return webapis.systeminfo.isSupportedAudioCodec(UTF8ToString($0)) ? 1 : 0;
-        } catch (error) {
-          console.error('[audio] Samsung isSupportedAudioCodec failed:', error);
-          return 0;
-        }
-      }, codec) != 0;
-    };
 
     auto addPcmTrack = [&](const samsung::wasm::ChannelLayout& channelLayout) {
       auto result = g_Instance->m_Source->AddTrack(
@@ -814,7 +805,6 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
     if (LiIsAc3AudioNegotiated() || LiIsEac3AudioNegotiated()) {
       const bool isEac3 = LiIsEac3AudioNegotiated();
       const char* codecName = isEac3 ? "E-AC-3" : "AC-3";
-      const char* codecId = isEac3 ? "E-AC3" : "AC3";
       auto effectiveAudioConfig = g_Instance->m_AudioConfig;
       auto channelCount = CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(effectiveAudioConfig);
 
@@ -843,7 +833,12 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           return -1;
       }
 
-      if (isSamsungAudioCodecSupported(codecId)) {
+      if (g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_SOFTWARE") {
+        ClLogMessage("User selected FFmpeg Dolby decode to PCM; registering a PCM track\n");
+        g_Instance->m_DolbySoftwareDecode.store(true);
+        if (!addPcmTrack(channelLayout)) return -1;
+      } else if (g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE" ||
+                 g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE_FALLBACK") {
         const char* mimeType = isEac3
           ? "audio/mp4; codecs=\"ec-3\"" : "audio/mp4; codecs=\"ac-3\"";
         const auto sampleFormat = isEac3
@@ -870,10 +865,9 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
         g_Instance->m_DolbySoftwareDecode.store(false);
       } else {
-        ClLogMessage("Samsung reports %s unsupported; FFmpeg will decode it to PCM before EMSS (PCM decoding=Hardware)\n",
-          codecName);
-        g_Instance->m_DolbySoftwareDecode.store(true);
-        if (!addPcmTrack(channelLayout)) return -1;
+        ClLogMessage("Selected audio playback mode '%s' cannot handle negotiated %s input\n",
+          g_Instance->m_AudioPlaybackMode.c_str(), codecName);
+        return -1;
       }
     } else {
       g_Instance->m_DolbySoftwareDecode.store(false);
@@ -896,10 +890,9 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           return -1;
       }
 
-      if (g_Instance->m_OpticalOutputEnabled) {
-        const char* targetCodecId = kOpusDolbyTranscodeEac3 ? "E-AC3" : "AC3";
+      if (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_TO_DOLBY") {
         const char* targetCodecName = kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3";
-        if (isSamsungAudioCodecSupported(targetCodecId)) {
+        {
           const char* targetMimeType = kOpusDolbyTranscodeEac3
             ? "audio/mp4; codecs=\"ec-3\"" : "audio/mp4; codecs=\"ac-3\"";
           const auto targetSampleFormat = kOpusDolbyTranscodeEac3
@@ -932,8 +925,8 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           g_Instance->m_OpusHardwareActive.store(false);
           if (!addPcmTrack(channelLayout)) return -1;
         }
-      } else if (!g_Instance->m_ForceSoftwareOpus &&
-                 isSamsungAudioCodecSupported("OPUS")) {
+      } else if (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE" ||
+                 g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE_FALLBACK") {
         ClLogMessage("Samsung reports OPUS support; configuring compressed Opus passthrough (decoding=%s)\n",
           emssVersion.has_decoding_mode ? "HardwareWithFallback" : "Hardware");
         auto result = g_Instance->m_Source->AddTrack(
@@ -953,11 +946,15 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         g_Instance->m_AudioTrack = std::move(*result);
         g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
         g_Instance->m_OpusPassthrough.store(true);
-      } else {
-        ClLogMessage("Using libopus + PCM because Samsung does not report OPUS support or software Opus was explicitly requested\n");
+      } else if (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_SOFTWARE") {
+        ClLogMessage("Using the explicitly selected libopus + PCM route\n");
         g_Instance->m_OpusPassthrough.store(false);
         g_Instance->m_OpusHardwareActive.store(false);
         if (!addPcmTrack(channelLayout)) return -1;
+      } else {
+        ClLogMessage("Selected audio playback mode '%s' is incompatible with negotiated Opus input\n",
+          g_Instance->m_AudioPlaybackMode.c_str());
+        return -1;
       }
     }
   }
