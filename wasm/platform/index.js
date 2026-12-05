@@ -10758,19 +10758,20 @@ function updateAudioPlaybackModeMenuAvailability() {
   var engine = engineValue === 'WMP' ? 'ESPLUSPLAYER' : String(engineValue || 'EMSS');
   var dv = preferences && preferences.ac3AudioMode;
   var dolby = dv === true || dv === 'true' || dv === 1;
+  var stereo = preferences && preferences.audioConfig === 'Stereo';
   var allowed = ['DISABLED'];
 
   if (engine === 'ESPLUSPLAYER') {
     allowed.push('WMP_DIRECT', 'WMP_MOONLIGHT_PCM');
-  } else if (dolby) {
-    if (audioPlaybackCapabilities.hasEmss) {
-      allowed.push('EMSS_DOLBY_HARDWARE', 'EMSS_DOLBY_SOFTWARE', 'EMSS_OPUS_TO_DOLBY');
-      if (audioPlaybackCapabilities.hasDecodingMode) allowed.push('EMSS_OPUS_TO_DOLBY_FALLBACK');
-      if (audioPlaybackCapabilities.hasDecodingMode) allowed.push('EMSS_DOLBY_HARDWARE_FALLBACK');
-    }
   } else if (audioPlaybackCapabilities.hasEmss) {
-    allowed.push('EMSS_OPUS_HARDWARE', 'EMSS_OPUS_SOFTWARE', 'WEBAUDIO');
-    if (audioPlaybackCapabilities.hasDecodingMode) allowed.push('EMSS_OPUS_HARDWARE_FALLBACK');
+    if (dolby) {
+      allowed.push('EMSS_DOLBY_HARDWARE', 'EMSS_DOLBY_SOFTWARE', 'EMSS_DOLBY_MOONLIGHT_PCM');
+      if (audioPlaybackCapabilities.hasDecodingMode) allowed.push('EMSS_DOLBY_HARDWARE_FALLBACK');
+    } else {
+      allowed.push('EMSS_OPUS_HARDWARE', 'EMSS_OPUS_SOFTWARE', 'EMSS_OPUS_MOONLIGHT_PCM');
+      if (audioPlaybackCapabilities.hasDecodingMode) allowed.push('EMSS_OPUS_HARDWARE_FALLBACK');
+      if (stereo) allowed.push('WEBAUDIO');
+    }
   }
 
   var currentMode = String(preferences && preferences.audioPlaybackMode || '');
