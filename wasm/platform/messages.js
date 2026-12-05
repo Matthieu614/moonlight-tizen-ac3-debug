@@ -2749,22 +2749,6 @@ function handleMessage(msg) {
     if (performanceStatsSnapshotComplete && performanceStatsPendingFirstReveal) {
       handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
     }
-  } else if (msg.indexOf('SlowOpusDecoderStatus: ') === 0) {
-    if (performanceStatsSlowOpusStatusReady) return;
-    window._slowOpusDecoderActive = msg.replace('SlowOpusDecoderStatus: ', '').trim() === '1';
-    performanceStatsSlowOpusStatusReady = true;
-    if (performanceStatsSnapshotComplete && performanceStatsPendingFirstReveal) {
-      handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
-    }
-  } else if (msg.indexOf('SlowOpusDecoderLearned: ') === 0) {
-    var slowOpusLearned = msg.replace('SlowOpusDecoderLearned: ', '').trim();
-    if (slowOpusLearned === '0' || slowOpusLearned === '1') {
-      try {
-        localStorage.setItem('moonlight.slowOpusDecoderRequired', slowOpusLearned === '1' ? 'true' : 'false');
-      } catch (error) {
-        console.warn('[audio] Could not persist the learned Opus passthrough result:', error);
-      }
-    }
   } else if (msg.indexOf('EncryptionStatusMsg: ') === 0) {
     var encryptionStatusValue = Number(msg.replace('EncryptionStatusMsg: ', '').trim());
     if (Number.isInteger(encryptionStatusValue) && encryptionStatusValue >= 0) {
@@ -2783,11 +2767,6 @@ function handleMessage(msg) {
       var sessionInfoFlags = sessionInfoPayload.slice(0, sessionInfoNewline).trim().split('|');
       if (sessionInfoFlags[0] === '0' || sessionInfoFlags[0] === '1') {
         performanceStatsCaptureTimingSupported = sessionInfoFlags[0] === '1';
-      }
-      if (sessionInfoFlags.length > 1 &&
-          (sessionInfoFlags[1] === '0' || sessionInfoFlags[1] === '1')) {
-        window._slowOpusDecoderActive = sessionInfoFlags[1] === '1';
-        performanceStatsSlowOpusStatusReady = true;
       }
       performanceStatsSessionInfoText = sessionInfoPayload.slice(sessionInfoNewline + 1);
     } else {
