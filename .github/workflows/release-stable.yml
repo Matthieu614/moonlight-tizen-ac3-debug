@@ -50,6 +50,25 @@ jobs:
           ref: master
           submodules: recursive
 
+      - name: Log in to GitHub Container Registry
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Pull and verify Tizen build image
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/moonlight-tizen-build-env:6.1-v5"
+          docker pull "$image"
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            "$image" node tools/patch-embind-string.js --check /opt/emscripten-release-bundle/emsdk/fastcomp/emscripten/src/embind/embind.js
+
       - name: Validate release version
         id: version
         shell: bash
@@ -242,18 +261,6 @@ jobs:
             moonlight-web-ccache-${{ runner.os }}-${{ github.ref_name }}-
             moonlight-web-ccache-${{ runner.os }}-
 
-
-      - name: Log in to GitHub Container Registry
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-
-      - name: Pull Tizen build image from GHCR
-        shell: bash
-        run: docker pull "ghcr.io/${GITHUB_REPOSITORY_OWNER}/moonlight-tizen-build-env:6.1-v5"
 
       - name: Restore native ARM32 FFmpeg build cache
         id: restore-ffmpeg-arm-cache
