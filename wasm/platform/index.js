@@ -10576,8 +10576,6 @@ function saveAudioPlaybackMode() {
   setAudioSelectorValue('#selectAudioBackend', '.audioBackendMenu', mode);
   var backend = mode === 'WEBAUDIO' ? 'WebAudio' : (mode === 'DISABLED' ? 'Disabled' : 'EMSS');
   storeData('audioPlaybackMode', mode, null).then(function() {
-    return storeData('audioBackend', backend, null);
-  }).then(function() {
     if (configSummarySnapshot) {
       configSummarySnapshot.audioPlaybackMode = mode;
       configSummarySnapshot.audioBackend = backend;
@@ -11337,7 +11335,6 @@ function restoreDefaultsSettingsValues() {
   const defaultAudioPlaybackMode = 'EMSS_OPUS_HARDWARE';
   setAudioSelectorValue('#selectAudioBackend', '.audioBackendMenu', defaultAudioPlaybackMode);
   storeData('audioPlaybackMode', defaultAudioPlaybackMode, null);
-  storeData('audioBackend', 'EMSS', null);
   updateAc3AudioModeUI(false);
 
   const defaultAudioConfig = 'Stereo';
@@ -11981,7 +11978,7 @@ var configSummaryRevision = 0;
 var CONFIG_SUMMARY_PREFERENCE_KEYS = [
   'resolution', 'frameRate', 'bitrate', 'framePacing', 'optimizeGames',
   'rumbleFeedback', 'mouseEmulation', 'mouseEmulationStick', 'selectHoldStreamMenu', 'flipABfaceButtons',
-  'flipXYfaceButtons', 'audioBackend', 'audioPlaybackMode', 'audioConfig', 'ac3AudioMode', 'audioSync',
+  'flipXYfaceButtons', 'audioPlaybackMode', 'audioConfig', 'ac3AudioMode', 'audioSync',
   'audioJitter', 'playHostAudio', 'decryptHostAudio', 'videoCodec', 'h264Level',
   'hdrMode', 'fullRange', 'gameMode', 'disableWarnings', 'performanceStats',
   'dolbyChannelLayout', 'streamingEngine', 'optimizeBitrate', 'showConfigSummaryBar', 'performanceStatsPosition', 'streamTransitionBackground', 'colorTheme', 'quitAppAfterDisconnect'
@@ -12011,11 +12008,6 @@ function applyPersistedPreferenceToSnapshot(key, value) {
 function refreshPersistedSettingDependencies() {
   var preferences = configSummarySnapshot && configSummarySnapshot.preferences;
   if (!preferences) return;
-
-  var engine = preferences.streamingEngine === 'WMP'
-    ? 'ESPLUSPLAYER' : String(preferences.streamingEngine || 'EMSS');
-  var dolbyValue = preferences.ac3AudioMode;
-  var dolbyEnabled = dolbyValue === true || dolbyValue === 'true' || dolbyValue === 1;
 
   if (typeof updateAudioPlaybackModeMenuAvailability === 'function') {
     updateAudioPlaybackModeMenuAvailability();
@@ -12049,7 +12041,7 @@ function readStreamingSettingsSnapshot() {
       resolution: '1280:720', frameRate: '60', bitrate: 10,
       framePacing: true, optimizeGames: true, rumbleFeedback: true,
       mouseEmulation: false, mouseEmulationStick: 'right', selectHoldStreamMenu: true, flipABfaceButtons: false,
-      flipXYfaceButtons: false, audioBackend: 'EMSS', audioPlaybackMode: 'EMSS_OPUS_HARDWARE', audioConfig: 'Stereo',
+      flipXYfaceButtons: false, audioPlaybackMode: 'EMSS_OPUS_HARDWARE', audioConfig: 'Stereo',
       ac3AudioMode: false, forceVideoTexture: false, audioSync: false, audioJitter: 100,
       playHostAudio: false, decryptHostAudio: false, videoCodec: 'H264',
       h264Level: 'Auto', hdrMode: false, fullRange: false, gameMode: gameModeDefault,
