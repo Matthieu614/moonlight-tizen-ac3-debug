@@ -309,20 +309,11 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
     return 0;
   }
 
-  const bool softwareDolbySelected = isDolbyStream &&
-    g_Instance->m_DolbyDecodingMode == "Software" &&
-    s_AudioBackend == AudioBackend::Emss;
-  g_Instance->m_DolbySoftwareDecode.store(softwareDolbySelected);
+  // Dolby passthrough uses the device-wide EMSS decoding policy.
+  // The legacy user-selected FFmpeg Dolby decoder is no longer selected.
+  g_Instance->m_DolbySoftwareDecode.store(false);
   s_DolbyDecoderInitialized = false;
   s_DolbyDecoderInitializationFailed = false;
-
-  if (softwareDolbySelected) {
-    if (!InitializeDolbySoftwareDecoder(g_Instance->m_AudioConfig,
-          g_Instance->m_DolbyChannelLayout, g_Instance->m_AudioSyncEnabled)) {
-      return -1;
-    }
-    return 0;
-  }
 
   // Initialize samples per frame (240 or 480), channels count (2, 6, 8) and sample rate (48000)
   s_samplesPerFrame = opusConfig->samplesPerFrame;
