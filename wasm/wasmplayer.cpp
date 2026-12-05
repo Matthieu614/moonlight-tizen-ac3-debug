@@ -1843,20 +1843,9 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
       CAPTURE_TIMING_INFO captureTimingInfo = {};
       const bool captureTimingSupported =
         LiGetCaptureTimingInfo(&captureTimingInfo) && captureTimingInfo.supported;
-      // This state is only needed by the overlay. Resolve it on the first
-      // requested snapshot rather than doing overlay-only work during setup.
-      const bool slowOpusDecoderActive =
-        instance->m_AudioBackend == AudioBackend::Emss &&
-        !LiIsAc3AudioNegotiated() &&
-        !LiIsEac3AudioNegotiated() &&
-        !instance->m_OpusToDolbyTranscode.load() &&
-        !instance->m_OpusPassthrough.load();
-      instance->m_SlowOpusDecoderActive.store(
-        slowOpusDecoderActive, std::memory_order_relaxed);
       const std::string sessionInfoMessage =
         std::string("StatsSessionInfoMsg: ") +
-        (captureTimingSupported ? "1" : "0") + "|" +
-        (slowOpusDecoderActive ? "1\n" : "0\n") +
+        (captureTimingSupported ? "1\n" : "0\n") +
         sessionInfo;
       if (!postIfCurrent(sessionInfoMessage)) continue;
       instance->m_PerformanceStatsSessionInfoSent.store(true, std::memory_order_relaxed);
