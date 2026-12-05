@@ -288,10 +288,6 @@ var myUniqueid;
 var api; // The `api` should only be set if we're in a host-specific screen, on the initial screen it should always be null
 var isInGame = false; // Flag indicating whether the game has started, initial value is false
 
-// Audio backend preferences hidden by the active streaming-engine / Dolby policy.
-// Keep the historical storage key audioBackendBeforeWmp when migrating saved preferences.
-var audioBackendBeforeESPlusPlayerPreference = null;
-var audioBackendBeforeAc3Preference = null;
 var audioBackendPolicyLoadState = { streamingEngine: false, ac3AudioMode: false };
 var audioPlaybackCapabilities = { hasEmss: false, hasDecodingMode: false };
 
@@ -10783,11 +10779,6 @@ function updateAudioPlaybackModeMenuAvailability() {
     .attr('aria-disabled', engine === 'ESPLUSPLAYER' ? 'true' : 'false');
 }
 
-function applyAudioBackendPolicy() {
-  updateAudioPlaybackModeMenuAvailability();
-  updateAudioBackendSettings();
-}
-
 function completeAudioBackendPolicyLoad() {
   var state = audioBackendPolicyLoadState;
   if (!state.streamingEngine || !state.ac3AudioMode || state.completed) return;
@@ -11344,15 +11335,11 @@ function restoreDefaultsSettingsValues() {
   const defaultAc3AudioMode = false;
   document.querySelector('#ac3AudioModeBtn').MaterialSwitch.off();
   storeData('ac3AudioMode', defaultAc3AudioMode, null);
-  audioBackendBeforeESPlusPlayerPreference = null;
-  audioBackendBeforeAc3Preference = null;
-  storeData('audioBackendBeforeWmp', null, null);
-  storeData('audioBackendBeforeAc3', null, null);
-
-  const defaultAudioBackend = 'EMSS';
-  $('#selectAudioBackend').text('EMSS').attr('data-value', defaultAudioBackend).data('value', defaultAudioBackend);
-  storeData('audioBackend', defaultAudioBackend, null);
-  updateAc3AudioModeUI(false, 'startup');
+  const defaultAudioPlaybackMode = 'EMSS_OPUS_HARDWARE';
+  setAudioSelectorValue('#selectAudioBackend', '.audioBackendMenu', defaultAudioPlaybackMode);
+  storeData('audioPlaybackMode', defaultAudioPlaybackMode, null);
+  storeData('audioBackend', 'EMSS', null);
+  updateAc3AudioModeUI(false);
 
   const defaultAudioConfig = 'Stereo';
   $('#selectAudio').text('Stereo').attr('data-value', defaultAudioConfig).data('value', defaultAudioConfig);
