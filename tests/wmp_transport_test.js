@@ -1005,13 +1005,17 @@ vm.runInNewContext(source, {
     'the native WMP request must forward the persisted frame-pacing argument');
   assert.ok(!indexSource.includes('function updateFramePacingAvailability()'),
     'frame pacing must not be disabled or re-enabled according to the selected streaming engine');
-  const basicSettingsStart = navigationSource.indexOf('  BasicSettings: {');
-  const basicSettingsEnd = navigationSource.indexOf('  SelectStreamingEngineMenu:', basicSettingsStart);
-  const basicSettingsNavigation = navigationSource.slice(basicSettingsStart, basicSettingsEnd);
-  assert.ok(basicSettingsStart >= 0 && basicSettingsEnd > basicSettingsStart &&
-    basicSettingsNavigation.includes("'framePacingBtn'") &&
-    !basicSettingsNavigation.includes("data('value') === 'EMSS'"),
-    'frame-pacing switch must remain in Basic Settings arrow navigation with every streaming engine');
+  const videoSettingsStart = navigationSource.indexOf('  VideoSettings: {');
+  const videoSettingsEnd = navigationSource.indexOf('  AdvancedSettings:', videoSettingsStart);
+  const videoSettingsNavigation = navigationSource.slice(videoSettingsStart, videoSettingsEnd);
+  assert.ok(videoSettingsStart >= 0 && videoSettingsEnd > videoSettingsStart &&
+    videoSettingsNavigation.includes("'framePacingBtn'") &&
+    videoSettingsNavigation.indexOf("'framePacingBtn'") < videoSettingsNavigation.indexOf("'hdrModeBtn'") &&
+    !navigationSource.slice(
+      navigationSource.indexOf('  BasicSettings: {'),
+      navigationSource.indexOf('  SelectStreamingEngineMenu:')
+    ).includes("'framePacingBtn'"),
+    'frame-pacing switch must remain in Video Settings arrow navigation before HDR');
   const saveStreamingEngineStart = indexSource.indexOf('function saveStreamingEngine()');
   const saveStreamingEngineEnd = indexSource.indexOf('\n}', saveStreamingEngineStart);
   const saveStreamingEngineBody = indexSource.slice(saveStreamingEngineStart, saveStreamingEngineEnd);
