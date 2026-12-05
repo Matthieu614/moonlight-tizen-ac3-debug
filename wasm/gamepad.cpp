@@ -482,8 +482,8 @@ void MoonlightInstance::PollGamepads() {
     // If the stream stops being ready (including when its closing transition
     // appears), stop local mouse mode before dispatching any further mouse input.
     if (mouseEmulationActive.load(std::memory_order_acquire) && !MAIN_THREAD_EM_ASM_INT({
-      return !!(window.isGamepadMouseEmulationReady &&
-                window.isGamepadMouseEmulationReady());
+      return !!(window['isGamepadMouseEmulationReady'] &&
+                window['isGamepadMouseEmulationReady']());
     })) {
       mouseEmulationActive.store(false, std::memory_order_release);
       PostToJs(std::string("mouseEmulationOff"));
@@ -507,8 +507,8 @@ void MoonlightInstance::PollGamepads() {
             mouseEmulationActive.store(false, std::memory_order_release);
             PostToJs(std::string("mouseEmulationOff"));
           } else if (MAIN_THREAD_EM_ASM_INT({
-            return !!(window.isGamepadMouseEmulationReady &&
-                      window.isGamepadMouseEmulationReady());
+            return !!(window['isGamepadMouseEmulationReady'] &&
+                      window['isGamepadMouseEmulationReady']());
           })) {
             mouseEmulationActive.store(true, std::memory_order_release);
             PostToJs(std::string("mouseEmulationOn"));
