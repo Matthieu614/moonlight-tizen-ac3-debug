@@ -767,7 +767,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
   }
   ClLogMessage("Closed\n");
 
-  // Select the audio path from Samsung's codec capability API before registering any track.
+  // Apply the explicitly selected audio route before registering any EMSS audio track.
   if (g_Instance->m_AudioBackend == AudioBackend::Emss) {
     const auto emssVersion = samsung::wasm::EmssVersionInfo::Create();
     const bool useHardwareFallback =
@@ -858,7 +858,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           }
         );
         if (!result) {
-          ClLogMessage("Failed to create the Samsung-supported %s audio track\n", codecName);
+          ClLogMessage("Failed to create the selected %s audio track\n", codecName);
           return -1;
         }
         g_Instance->m_AudioTrack = std::move(*result);
@@ -912,7 +912,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
             }
           );
           if (!result) {
-            ClLogMessage("Failed to create the Samsung-supported %s transcoding track\n", targetCodecName);
+            ClLogMessage("Failed to create the selected %s transcoding track\n", targetCodecName);
             return -1;
           }
           g_Instance->m_AudioTrack = std::move(*result);
