@@ -326,7 +326,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
     s_estimatedAudioEnd = 0s;
     s_hasFirstFrame = false;
     s_AudioSyncEnabled = g_Instance->m_AudioSyncEnabled;
-    ClLogMessage("Initialized native Dolby audio input (%s, %d output channels); FFmpeg decode=%s\\n",
+    ClLogMessage("Initialized native Dolby audio input (%s, %d output channels); FFmpeg decode=%s\n",
       LiIsEac3AudioNegotiated() ? "E-AC-3" : "AC-3",
       static_cast<int>(s_channelCount),
       g_Instance->m_DolbySoftwareDecode.load() ? "enabled" : "disabled");
