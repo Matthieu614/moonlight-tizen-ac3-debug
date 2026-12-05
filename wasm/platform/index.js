@@ -10738,8 +10738,11 @@ function saveDolbyChannelLayout() {
 
 function refreshAudioPlaybackModeAvailability() {
   try {
-    audioPlaybackCapabilities = Module && typeof Module.getAudioCapabilities === 'function'
-      ? Module.getAudioCapabilities() : { hasEmss: false, hasDecodingMode: false };
+    var capabilities = typeof Module !== 'undefined' &&
+      typeof Module.getAudioCapabilities === 'function'
+        ? Module.getAudioCapabilities() : null;
+    audioPlaybackCapabilities = capabilities && typeof capabilities === 'object'
+      ? capabilities : { hasEmss: false, hasDecodingMode: false };
   } catch (error) {
     console.warn('[audio] EMSS capability query failed:', error);
     audioPlaybackCapabilities = { hasEmss: false, hasDecodingMode: false };
