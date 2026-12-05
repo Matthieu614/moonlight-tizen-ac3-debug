@@ -66,6 +66,7 @@
   "All hosts have been deleted successfully.": "All hosts have been deleted successfully.",
   "All saved host entries will be removed from Moonlight. To use these hosts again, you may need to add and pair them again. The host PCs and their files will not be affected.": "All saved host entries will be removed from Moonlight. To use these hosts again, you may need to add and pair them again. The host PCs and their files will not be affected.",
   "Allow audio synchronization support for optimal sound output": "When enabled, it will try to keep the audio track synchronized with the video track to prevent them from drifting out of sync. It is recommended to leave it enabled.",
+  "Enable audio sync": "Enable audio sync",
   "Allow decrypting AES-CBC audio from Wolf and Punktfunk-style hosts": "Allow decrypting AES-CBC audio from Wolf and Punktfunk-style hosts",
   "Allow frame pacing to balance video latency and smoothness": "Allow frame pacing to balance video latency and smoothness",
   "Allow frame pacing to balance video latency and smoothness. It is recommended to keep this enabled.": "Allow frame pacing to balance video latency and smoothness. It is recommended to keep this enabled.",
