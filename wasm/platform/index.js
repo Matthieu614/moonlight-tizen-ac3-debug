@@ -288,7 +288,7 @@ var myUniqueid;
 var api; // The `api` should only be set if we're in a host-specific screen, on the initial screen it should always be null
 var isInGame = false; // Flag indicating whether the game has started, initial value is false
 
-var audioBackendPolicyLoadState = { streamingEngine: false, ac3AudioMode: false };
+var audioPlaybackSettingsLoadState = { streamingEngine: false, ac3AudioMode: false };
 var audioPlaybackCapabilities = { hasEmss: false, hasDecodingMode: false };
 
 // Per-operation limits prevent a stalled Tizen subsystem or host request from
@@ -10776,8 +10776,8 @@ function updateAudioPlaybackModeMenuAvailability() {
     .attr('aria-disabled', engine === 'ESPLUSPLAYER' ? 'true' : 'false');
 }
 
-function completeAudioBackendPolicyLoad() {
-  var state = audioBackendPolicyLoadState;
+function completeAudioPlaybackSettingsLoad() {
+  var state = audioPlaybackSettingsLoadState;
   if (!state.streamingEngine || !state.ac3AudioMode || state.completed) return;
   state.completed = true;
   readStreamingSettingsSnapshot().then(function(snapshot) {
@@ -12224,8 +12224,8 @@ function loadUserDataCb() {
       $('#selectStreamingEngine').text(option.text())
         .attr('data-value', engine).data('value', engine);
     }
-    audioBackendPolicyLoadState.streamingEngine = true;
-    completeAudioBackendPolicyLoad();
+    audioPlaybackSettingsLoadState.streamingEngine = true;
+    completeAudioPlaybackSettingsLoad();
   });
 
   console.log('%c[index.js, loadUserDataCb]', 'color: green;', 'Load stored automatic update check preference.');
@@ -12503,8 +12503,8 @@ function loadUserDataCb() {
     } else {
       document.querySelector('#ac3AudioModeBtn').MaterialSwitch.off();
     }
-    audioBackendPolicyLoadState.ac3AudioMode = true;
-    completeAudioBackendPolicyLoad();
+    audioPlaybackSettingsLoadState.ac3AudioMode = true;
+    completeAudioPlaybackSettingsLoad();
   });
 
   console.log('%c[index.js, loadUserDataCb]', 'color: green;', 'Load stored audioSync preferences.');
