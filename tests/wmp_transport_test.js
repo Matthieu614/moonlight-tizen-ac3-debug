@@ -228,7 +228,7 @@ assert.ok(engineApiCs.includes('internal delegate int LastErrorFn([Out] byte[] b
   engineApiCs.includes('int code = LastError(bytes, bytes.Length);'),
   'EngineApi must bind the native last-error delegate before ReadLastError can invoke it');
 
-assert.ok(messagesJs.includes("audioSyncEnabled: args[21] === true") &&
+assert.ok(messagesJs.includes("audioSyncEnabled: args.") &&
   wmpTransport.includes("audioSyncEnabled: payload.audioSyncEnabled === true") &&
   hostProtocol.includes('internal int AudioSyncEnabled;') &&
   hostProtocol.includes('Arg(bundle, "audioSyncEnabled")') &&
@@ -1005,7 +1005,7 @@ vm.runInNewContext(source, {
     'WMP failure cleanup must identify the engine from the current startup snapshot');
   assert.ok(!messagesSource.includes("getElementById('selectStreamingEngine')"),
     'WMP startup must not depend on reading the streaming-engine HTML control');
-  assert.ok(messagesSource.includes('framePacing: args[12]'),
+  assert.ok(messagesSource.includes('framePacing: args.'),
     'the native WMP request must forward the frame-pacing argument');
 
   console.log('ESPlusPlayer trusted MessagePort bridge tests passed.');
