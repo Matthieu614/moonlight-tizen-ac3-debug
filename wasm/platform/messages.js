@@ -146,7 +146,6 @@ const SyncFunctions = {
     // Use only the explicitly selected engine. An unknown/unavailable preference
     // must fail closed; it must never be interpreted as permission to use EMSS.
     const activeStreamingEngine = getSelectedStreamingEngine(args);
-    window._requestedGameMode = args[28] === true || args[28] === 1 || args[28] === 'true';
     window._ambilightStreamStartRequested = false;
     window._ambilightStartedForCurrentStream = false;
     window._ambilightStartPromise = null;
