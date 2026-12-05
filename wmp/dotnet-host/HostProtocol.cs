@@ -505,21 +505,7 @@ namespace MoonlightWmpHost
             else if (!TryBool(Arg(bundle, "fullRange"), out value.FullRange)) invalidField = "fullRange";
             else if (!TryBool(Arg(bundle, "opticalOutputEnabled"), out value.OpticalOutputEnabled))
                 invalidField = "opticalOutputEnabled";
-            else if (!TryBool(Arg(bundle, "performanceStats"), out value.PerformanceStats))
-                invalidField = "performanceStats";
-            else if (!TryBool(Arg(bundle, "gameMode"), out value.GameMode))
-                invalidField = "gameMode";
-            else if (value.Width <= 0) invalidField = "w";
-            else if (value.Height <= 0) invalidField = "h";
-            else if (value.Fps <= 0) invalidField = "fps";
-            else if (value.Bitrate <= 0) invalidField = "bitrate";
-            else if (value.CodecMode < 0) invalidField = "codecMode";
-            else if (value.VideoCodec != "H264" && value.VideoCodec != "HEVC" &&
-                     value.VideoCodec != "AV1") invalidField = "videoCodec";
-            else if (value.AudioConfig != "Stereo" && value.AudioConfig != "51Surround" &&
-                     value.AudioConfig != "71Surround") invalidField = "audioConfig";
-
-            if (invalidField == null)
+            else
             {
                 string playbackMode = Arg(bundle, "audioPlaybackMode");
                 if (String.IsNullOrEmpty(playbackMode) || playbackMode == "WMP_DIRECT")
@@ -533,6 +519,19 @@ namespace MoonlightWmpHost
                 }
                 else invalidField = "audioPlaybackMode";
             }
+            else if (!TryBool(Arg(bundle, "performanceStats"), out value.PerformanceStats))
+                invalidField = "performanceStats";
+            else if (!TryBool(Arg(bundle, "gameMode"), out value.GameMode))
+                invalidField = "gameMode";
+            else if (value.Width <= 0) invalidField = "w";
+            else if (value.Height <= 0) invalidField = "h";
+            else if (value.Fps <= 0) invalidField = "fps";
+            else if (value.Bitrate <= 0) invalidField = "bitrate";
+            else if (value.CodecMode < 0) invalidField = "codecMode";
+            else if (value.VideoCodec != "H264" && value.VideoCodec != "HEVC" &&
+                     value.VideoCodec != "AV1") invalidField = "videoCodec";
+            else if (value.AudioConfig != "Stereo" && value.AudioConfig != "51Surround" &&
+                     value.AudioConfig != "71Surround") invalidField = "audioConfig";
 
             // Optional for clients predating native audio-sync diagnostics.
             if (!TryBool(Arg(bundle, "audioSyncEnabled"), out value.AudioSyncEnabled))
@@ -1378,9 +1377,9 @@ namespace MoonlightWmpHost
                 return text.ToString();
             }
 
-            string audioCodec = stream.AudioCodec == 3 || stream.AudioCodec == 5 ? "E-AC-3" :
-                stream.AudioCodec == 2 ? "AC-3" : "OPUS";
-            string audioMode = stream.AudioCodec == 4 || stream.AudioCodec == 5 ? "[Software]" : "[Hardware]";
+            string audioCodec = stream.AudioCodec == 3 || stream.AudioCodec == 5 || stream.AudioCodec == 7 ? "E-AC-3" :
+                stream.AudioCodec == 2 || stream.AudioCodec == 6 ? "AC-3" : "OPUS";
+            string audioMode = stream.AudioCodec >= 4 ? "[Software]" : "[Hardware]";
             string layout = stream.AudioChannels == 2 ? "Stereo" :
                 stream.AudioChannels == 6 ? "5.1" :
                 stream.AudioChannels == 8 ? "7.1" : "-";
@@ -1395,6 +1394,10 @@ namespace MoonlightWmpHost
 
             if (stream.AudioCodec == 4 || stream.AudioCodec == 5)
                 text.Append("Audio input: OPUS\n");
+            else if (stream.AudioCodec == 6)
+                text.Append("Audio input: AC-3\n");
+            else if (stream.AudioCodec == 7)
+                text.Append("Audio input: E-AC-3\n");
             return text.ToString();
         }
 
@@ -1427,6 +1430,10 @@ namespace MoonlightWmpHost
 
                 if (stream.AudioCodec == 5)
                     text.Append("Audio transcode: ")
+                        .Append((stream.AudioTranscodeLatencyUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
+                        .Append(" ms avg\n");
+                else if ((stream.AudioCodec == 6 || stream.AudioCodec == 7) && stream.AudioTranscodeLatencyUs > 0)
+                    text.Append("Dolby decode: ")
                         .Append((stream.AudioTranscodeLatencyUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
                         .Append(" ms avg\n");
                 else if (stream.AudioCodec == 4 && opusSoftwareDecodeAverageUs > 0)

@@ -384,6 +384,18 @@ void mldiag_player(const char *what, int rc) { (void)what; (void)rc; }
 void mldiag_submit(int is_video, int ok, int status)
 { (void)is_video; (void)ok; (void)status; }
 void opus_eac3_transcoder_cleanup(void) {}
+int dolby_pcm_decoder_init(int eac3, int channels)
+{ (void)eac3; (void)channels; return -1; }
+int dolby_pcm_decoder_process(const uint8_t *data, int size, int stats,
+    const int16_t **pcm, int *samples)
+{
+    (void)data; (void)size; (void)stats;
+    if (pcm) *pcm = NULL;
+    if (samples) *samples = 0;
+    return -1;
+}
+uint32_t dolby_pcm_decoder_average_latency_us(void) { return 0; }
+void dolby_pcm_decoder_cleanup(void) {}
 void opus_multistream_decoder_destroy(OpusMSDecoder *st) { (void)st; }
 
 static void gate_reset(bool block)
