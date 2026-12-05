@@ -308,6 +308,31 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
     return 0;
   }
 
+  // Native Dolby packets do not use the Opus decoder configuration.
+  // Initialize their timing here and let FFmpeg decode only when Samsung reported
+  // the negotiated Dolby codec as unsupported.
+  if (s_AudioBackend == AudioBackend::Emss &&
+      (LiIsAc3AudioNegotiated() || LiIsEac3AudioNegotiated())) {
+    s_DolbyDecoderInitialized = false;
+    s_DolbyDecoderInitializationFailed = false;
+    s_DolbyPcm.clear();
+    s_DolbyDecodeErrors = 0;
+    s_channelCount = CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(g_Instance->m_AudioConfig);
+    if (!LiIsEac3AudioNegotiated() && s_channelCount == 8) {
+      s_channelCount = 6;
+    }
+    s_sampleRate = 48000;
+    s_frameDuration = kDolbyFrameDuration;
+    s_estimatedAudioEnd = 0s;
+    s_hasFirstFrame = false;
+    s_AudioSyncEnabled = g_Instance->m_AudioSyncEnabled;
+    ClLogMessage("Initialized native Dolby audio input (%s, %d output channels); FFmpeg decode=%s\\n",
+      LiIsEac3AudioNegotiated() ? "E-AC-3" : "AC-3",
+      static_cast<int>(s_channelCount),
+      g_Instance->m_DolbySoftwareDecode.load() ? "enabled" : "disabled");
+    return 0;
+  }
+
   // Preserve the per-session Dolby decision made before the EMSS track was registered.
   s_DolbyDecoderInitialized = false;
   s_DolbyDecoderInitializationFailed = false;
