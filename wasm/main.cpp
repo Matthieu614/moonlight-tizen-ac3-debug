@@ -139,12 +139,9 @@ void MoonlightInstance::StopPerformanceStatsThread() {
   }
 }
 
-void MoonlightInstance::SetDolbyAudioOptions(const std::string& channelLayout, const std::string& decodingMode) {
+void MoonlightInstance::SetDolbyChannelLayout(const std::string& channelLayout) {
   m_DolbyChannelLayout = channelLayout == "Normal" ? "Normal" : "Back";
-  m_DolbyDecodingMode = (decodingMode == "HardwareWithFallback" || decodingMode == "Software")
-    ? decodingMode : "Hardware";
   PostToJs("Setting Dolby channel layout to: " + m_DolbyChannelLayout);
-  PostToJs("Setting Dolby decoding mode to: " + m_DolbyDecodingMode);
 }
 
 void MoonlightInstance::OnConnectionStarted(uint32_t unused) {
@@ -940,9 +937,9 @@ MessageResult startStream(std::string host, int httpPort, std::string width, std
   audioJitterMs, playHostAudio, decryptHostAudio, videoCodec, hdrMode, fullRange, gameMode, disableWarnings, performanceStats, h264Level, selectHoldStreamMenu, mouseEmulationStick, forceSoftwareOpus, forceVideoTexture);
 }
 
-void setDolbyAudioOptions(std::string dolbyChannelLayout, std::string dolbyDecodingMode) {
+void setDolbyChannelLayout(std::string dolbyChannelLayout) {
   if (!g_Instance) return;
-  g_Instance->SetDolbyAudioOptions(dolbyChannelLayout, dolbyDecodingMode);
+  g_Instance->SetDolbyChannelLayout(dolbyChannelLayout);
 }
 
 MessageResult stopStream() {
@@ -956,10 +953,6 @@ MessageResult cancelRequest() {
 
 void toggleStats() {
   g_Instance->TogglePerformanceStats();
-}
-
-bool hasDecodingModeSupport() {
-  return samsung::wasm::EmssVersionInfo::Create().has_decoding_mode;
 }
 
 void stun(int callbackId) {
@@ -1022,10 +1015,9 @@ void PostPromiseMessage(int callbackId, const std::string& type, const std::vect
 EMSCRIPTEN_BINDINGS(handle_message) {
   emscripten::value_object<MessageResult>("MessageResult").field("type", &MessageResult::type).field("ret", &MessageResult::ret);
   emscripten::function("startStream", &startStream);
-  emscripten::function("setDolbyAudioOptions", &setDolbyAudioOptions);
+  emscripten::function("setDolbyChannelLayout", &setDolbyChannelLayout);
   emscripten::function("resetEncryptionStatus", &LiResetEncryptionStatus);
   emscripten::function("getEncryptionStatus", &LiGetEncryptionStatus);
-  emscripten::function("hasDecodingModeSupport", &hasDecodingModeSupport);
   emscripten::function("stopStream", &stopStream);
   emscripten::function("cancelRequest", &cancelRequest);
   emscripten::function("toggleStats", &toggleStats);
