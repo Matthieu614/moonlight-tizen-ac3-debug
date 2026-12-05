@@ -594,6 +594,13 @@ void MoonlightInstance::AudioTrackListener::OnTrackOpen() {
     m_Instance->m_OpusHardwareActive.store(emssHardwareActive);
     ClLogMessage("Opus passthrough: track opened; active decoder mode=%s\n",
       emssHardwareActive ? "Hardware" : "Software/unknown");
+    // HardwareWithFallback may successfully open with Samsung's software decoder.
+    // Learn the slow-decoder hint from the active mode, not merely AddTrack success.
+    if (activeMode) {
+      PostToJs(*activeMode == samsung::wasm::ElementaryMediaTrack::ActiveDecodingMode::kHardware
+        ? "SlowOpusDecoderLearned: 0"
+        : "SlowOpusDecoderLearned: 1");
+    }
   } else if (LiIsAc3AudioNegotiated() || LiIsEac3AudioNegotiated()) {
     const bool hardwareActive = !m_Instance->m_DolbySoftwareDecode.load() && emssHardwareActive;
     m_Instance->m_DolbyHardwareActive.store(hardwareActive);
@@ -912,14 +919,13 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           return -1;
       }
 
-      // Probe native Opus hardware support once per streaming session. The asynchronous
-      // AddTrack overload reports hardware-decoder unavailability; the legacy synchronous
-      // overload cannot report that failure.
+      // Probe whether EMSS accepts a compressed Opus track. The result-bearing asynchronous
+      // AddTrack overload is unavailable on legacy EMSS, where libopus + PCM remains the fallback.
       const bool forceSoftwareOpus = g_Instance->m_ForceSoftwareOpus;
       const bool firstProbe = !g_Instance->m_OpusProbeAttempted.exchange(true);
-      bool supportsHardwareOpusProbe = false;
+      bool supportsOpusTrackProbe = false;
       if (!forceSoftwareOpus) {
-        // Legacy EMSS lacks the AddTrack overload that reports unavailable hardware decoders.
+        // Legacy EMSS lacks the AddTrack overload that reports track-configuration failures.
         // On that API generation, retain the known-good libopus 1.6.1 software path.
         supportsHardwareOpusProbe = !emssVersion.has_legacy_emss;
       }
@@ -965,24 +971,23 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           // audio track. A real hardware-unavailable result is handled by the fallback below.
           return g_Instance->m_ConnectionCancelled
             ? -1
-            : MediaSetupWaitFailed("Opus hardware track negotiation");
+            : MediaSetupWaitFailed("Opus track negotiation");
         } else {
           useOpusPassthrough = g_Instance->m_OpusTrackAddSucceeded.load();
         }
 
         g_Instance->m_OpusPassthrough.store(useOpusPassthrough);
         if (useOpusPassthrough) {
-          ClLogMessage("Opus passthrough probe: EMSS accepted hardware Opus track configuration\n");
+          ClLogMessage("Opus passthrough probe: EMSS accepted compressed Opus track configuration\n");
         } else {
-          ClLogMessage("Opus passthrough probe: EMSS hardware Opus unavailable; using libopus 1.6.1 + PCM\n");
+          ClLogMessage("Opus passthrough probe: EMSS rejected compressed Opus track configuration; using libopus 1.6.1 + PCM\n");
         }
 
-        // Learn only from an actual hardware-Opus probe result. Legacy EMSS has no
-        // result-bearing overload, so its software fallback is not evidence of rejection.
-        if (firstProbe && supportsHardwareOpusProbe) {
-          PostToJs(useOpusPassthrough
-            ? "SlowOpusDecoderLearned: 0"
-            : "SlowOpusDecoderLearned: 1");
+        // A rejected compressed track selects libopus + PCM, which requires the
+        // slow-decoder host hint. Accepted tracks are classified in OnTrackOpen using
+        // Samsung's actual active decoding mode (hardware or software fallback).
+        if (firstProbe && supportsOpusTrackProbe && !useOpusPassthrough) {
+          PostToJs("SlowOpusDecoderLearned: 1");
         }
       }
 
