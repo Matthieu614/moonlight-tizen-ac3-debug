@@ -57,6 +57,8 @@ class VideoTextureRenderer {
   std::atomic<samsung::html::HTMLMediaElement*> m_MediaElement{nullptr};
 
   bool m_Initialized{false};
+  int m_StreamWidth{0};
+  int m_StreamHeight{0};
   bool m_SdlInitialized{false};
   SDL_Window* m_Window{nullptr};
   SDL_GLContext m_GlContext{nullptr};
