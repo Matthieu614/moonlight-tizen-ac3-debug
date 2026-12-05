@@ -2271,7 +2271,7 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     opacity: 0.82;
     text-align: left;
 }
-.settings-options .mdl-switch {
+#forceSoftwareOpusBtn {
     display: block;
     width: 100%;
     box-sizing: border-box;
