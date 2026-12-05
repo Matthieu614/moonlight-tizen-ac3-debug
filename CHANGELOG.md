@@ -7,6 +7,7 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 
 ### Added
 - **New ambient backgrounds:** Added several new ambient backgrounds to the available list in Moonlight settings.
+- **Configurable software audio decoding:** Added a *Decoder mode* setting to force software decoding of the audio stream before it is passed to the TV. The option is available when the EMSS streaming engine is active and Dolby Digital is disabled.
 
 ### Changed
 - **Moonlight Common C SDP parser const-correctness:** Applied the compatible upstream pointer-qualification fix to the unsigned SDP attribute parser while preserving the fork's stricter line-oriented integer parser.
