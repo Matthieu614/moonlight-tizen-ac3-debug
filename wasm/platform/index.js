@@ -4586,7 +4586,6 @@ function showSettings() {
     // capabilities while it remains on screen, then apply them before showing Settings.
     refreshPanelResolutionCapabilities();
     refreshHdrCapability();
-    refreshAudioPlaybackModeAvailability();
     updateVideoResolutionAvailability();
     updateHdrControlState();
 
@@ -4840,6 +4839,7 @@ function handleSettingsView(category, sourceEvent) {
       navigateSettingsView(Views.InputSettings);
       break;
     case 'audioSettings': // Navigate to the AudioSettings view
+      refreshAudioPlaybackModeAvailability();
       navigateSettingsView(Views.AudioSettings);
       break;
     case 'videoSettings': // Navigate to the VideoSettings view
