@@ -713,5 +713,8 @@
   "Decoder mode": "Decoder mode",
   "When enabled, Moonlight will force software decoding of the audio stream before passing it to the TV.": "When enabled, Moonlight will force software decoding of the audio stream before passing it to the TV.",
   "Speakers setup": "Speakers setup",
-  "Force software": "Force software"
+  "Force software": "Force software",
+  "Force WebGL video renderer": "Force WebGL video renderer",
+  "For testing only. Forces the experimental WebGL VideoTexture renderer when the TV supports Low latency with VideoTexture. UltraLow sessions always use MediaElement.": "For testing only. Forces the experimental WebGL VideoTexture renderer when the TV supports Low latency with VideoTexture. UltraLow sessions always use MediaElement.",
+  "Force experimental WebGL VideoTexture rendering": "Force experimental WebGL VideoTexture rendering"
 }
