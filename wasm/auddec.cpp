@@ -271,7 +271,6 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
   g_Instance->m_AudioBytesReceived.store(0, std::memory_order_relaxed);
   g_Instance->m_AudioBytesOutput.store(0, std::memory_order_relaxed);
 
-  const bool isDolbyStream = LiIsAc3AudioNegotiated() || LiIsEac3AudioNegotiated();
   if (g_Instance->m_OpusToDolbyTranscode.load() &&
       s_AudioBackend == AudioBackend::Emss) {
     const int outputChannels = CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(g_Instance->m_AudioConfig);
