@@ -459,9 +459,11 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   m_VideoTextureStartRequested.store(false, std::memory_order_release);
   m_InputThread = 0;
 
-  // Reset codec-route state for the new streaming session.
+  // Reset codec-route and decoder telemetry state for the new streaming session.
   m_OpusPassthrough.store(false);
   m_OpusHardwareActive.store(false);
+  m_DolbyHardwareActive.store(false);
+  m_DolbySoftwareDecode.store(false);
   m_OpusToDolbyTranscode.store(false);
   m_OpusDolbyTranscodeLatencyMs.store(0.0, std::memory_order_relaxed);
 
