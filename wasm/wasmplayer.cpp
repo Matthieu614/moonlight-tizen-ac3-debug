@@ -932,7 +932,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
                  g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE_FALLBACK" ||
                  g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_TV") {
         ClLogMessage("Attempting compressed Opus passthrough (decoding=%s)\n",
-          useHardwareFallback ? "HardwareWithFallback" : "Hardware");
+          compressedDecodingModeName);
         auto result = g_Instance->m_Source->AddTrack(
           samsung::wasm::ElementaryAudioTrackConfig {
             "audio/webm; codecs=\"opus\"",
