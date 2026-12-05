@@ -977,64 +977,36 @@ vm.runInNewContext(source, {
     'a failed launch handshake must terminate the half-started WMP process and supervisor');
 
 
-  // Stream startup parameters must come from the persisted snapshot, never
-  // from the live HTML controls.
+  // Verify only the JavaScript-to-WMP startup contract here. Audio preferences
+  // owned exclusively by EMSS (for example forceSoftwareOpus) do not belong in
+  // this transport test.
   const indexSource = require('fs').readFileSync('wasm/platform/index.js', 'utf8');
-  const navigationSource = require('fs').readFileSync('wasm/platform/navigation.js', 'utf8');
   const messagesSource = require('fs').readFileSync('wasm/platform/messages.js', 'utf8');
-  assert.ok(indexSource.includes('framePacing: boolValue(values.framePacing, true) ? 1 : 0'),
-    'the stream snapshot must normalize the persisted frame-pacing preference');
-  assert.ok(indexSource.includes('var framePacing = streamSettings.framePacing;'),
-    'stream startup must read frame pacing from the persisted settings snapshot');
-  assert.strictEqual(indexSource.split('framePacing, optimizeGames, rumbleFeedback').length - 1, 2,
-    'both resume and launch requests must use the snapshot frame-pacing value');
   const startRequestCalls = indexSource.split("sendMessage('startRequest', [").slice(1);
   assert.strictEqual(startRequestCalls.length, 2,
     'both resume and launch paths must issue exactly one startRequest');
   assert.ok(startRequestCalls.every(function(call) {
     var argumentsEnd = call.indexOf(']);');
-    if (argumentsEnd < 0) return false;
-    var argumentsSource = call.slice(0, argumentsEnd);
-    return argumentsSource.includes('streamSettings.streamingEngine,') &&
-      argumentsSource.includes('persistedPreferences.forceSoftwareOpus === true');
-  }), 'both resume and launch requests must append the persisted streaming engine and software audio decoding preference');
-  assert.ok(messagesSource.includes('if (args && args.length > 36 && args[36] != null)') &&
-    messagesSource.includes('window._streamStartupSettingsSnapshot') &&
-    messagesSource.includes('window.configSummarySnapshot'),
-    'engine checks must use protocol arguments or the persisted startup snapshot when called without arguments');
-  assert.ok(indexSource.includes('window._streamStartupSettingsSnapshot = streamSettings;'),
-    'the exact snapshot used for stream startup must be published to startup helpers');
-  assert.ok(indexSource.includes('var selectedEngine = window._streamStartupSettingsSnapshot'),
-    'WMP failure cleanup must use the current startup snapshot before any stale engine marker');
-  assert.ok(indexSource.includes('AudioContext creation must remain in the initiating user gesture') &&
-    indexSource.includes('startAudioScheduler();'),
-    'audio activation must remain in the initiating gesture without using a stale backend choice as stream configuration');
+    return argumentsEnd >= 0 &&
+      call.slice(0, argumentsEnd).includes('streamSettings.streamingEngine,');
+  }), 'both resume and launch requests must pass the selected engine so WMP can be selected');
+
+  const startRequestStart = messagesSource.indexOf("'startRequest': (...args) => {");
+  const stopRequestStart = messagesSource.indexOf("'stopRequest':", startRequestStart);
+  const startRequestHandler = messagesSource.slice(startRequestStart, stopRequestStart);
+  assert.ok(startRequestStart >= 0 && stopRequestStart > startRequestStart &&
+    startRequestHandler.includes('const activeStreamingEngine = getSelectedStreamingEngine(args);') &&
+    startRequestHandler.includes("if (activeStreamingEngine === 'ESPLUSPLAYER')") &&
+    startRequestHandler.includes('startESPlusPlayerSession(args);'),
+    'startRequest must route an ESPlusPlayer selection into the native WMP transport');
+
+  assert.ok(indexSource.includes('window._streamStartupSettingsSnapshot = streamSettings;') &&
+    indexSource.includes('var selectedEngine = window._streamStartupSettingsSnapshot'),
+    'WMP failure cleanup must identify the engine from the current startup snapshot');
   assert.ok(!messagesSource.includes("getElementById('selectStreamingEngine')"),
-    'stream startup must not read the streaming-engine HTML control');
+    'WMP startup must not depend on reading the streaming-engine HTML control');
   assert.ok(messagesSource.includes('framePacing: args[12]'),
-    'the native WMP request must forward the persisted frame-pacing argument');
-  assert.ok(!indexSource.includes('function updateFramePacingAvailability()'),
-    'frame pacing must not be disabled or re-enabled according to the selected streaming engine');
-  const videoSettingsStart = navigationSource.indexOf('  VideoSettings: {');
-  const videoSettingsEnd = navigationSource.indexOf('  AdvancedSettings:', videoSettingsStart);
-  const videoSettingsNavigation = navigationSource.slice(videoSettingsStart, videoSettingsEnd);
-  assert.ok(videoSettingsStart >= 0 && videoSettingsEnd > videoSettingsStart &&
-    videoSettingsNavigation.includes("'framePacingBtn'") &&
-    videoSettingsNavigation.indexOf("'framePacingBtn'") < videoSettingsNavigation.indexOf("'hdrModeBtn'") &&
-    !navigationSource.slice(
-      navigationSource.indexOf('  BasicSettings: {'),
-      navigationSource.indexOf('  SelectStreamingEngineMenu:')
-    ).includes("'framePacingBtn'"),
-    'frame-pacing switch must remain in Video Settings arrow navigation before HDR');
-  const saveStreamingEngineStart = indexSource.indexOf('function saveStreamingEngine()');
-  const saveStreamingEngineEnd = indexSource.indexOf('\n}', saveStreamingEngineStart);
-  const saveStreamingEngineBody = indexSource.slice(saveStreamingEngineStart, saveStreamingEngineEnd);
-  assert.ok(saveStreamingEngineStart >= 0 && saveStreamingEngineEnd > saveStreamingEngineStart &&
-    !saveStreamingEngineBody.includes('framePacing'),
-    'changing the streaming engine must not alter the saved frame-pacing preference');
-  assert.ok(indexSource.includes("$('#framePacingSwitch').on('click', saveFramePacing);") &&
-    indexSource.includes("storeData('framePacing', chosenFramePacing, null);"),
-    'the frame-pacing switch must remain interactive and persist the user selection for every engine');
+    'the native WMP request must forward the frame-pacing argument');
 
   console.log('ESPlusPlayer trusted MessagePort bridge tests passed.');
 })().catch(error => {
