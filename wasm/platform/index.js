@@ -10683,6 +10683,7 @@ function saveAudioConfiguration() {
   console.log('%c[index.js, saveAudioConfiguration]', 'color: green;', 'Saving audioConfig value: ' + chosenAudioConfig);
   storeData('audioConfig', chosenAudioConfig, null).then(function() {
     updateDolbyAudioAdvancedSettings();
+    updateAudioPlaybackModeMenuAvailability();
   }).catch(function(error) {
     console.error('%c[index.js, saveAudioConfiguration]', 'color: red;', 'Could not persist the audio layout:', error);
   });
