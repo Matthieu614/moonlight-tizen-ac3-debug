@@ -10682,6 +10682,9 @@ function saveAudioConfiguration() {
   setAudioSelectorValue('#selectAudio', '.audioConfigMenu', chosenAudioConfig);
   console.log('%c[index.js, saveAudioConfiguration]', 'color: green;', 'Saving audioConfig value: ' + chosenAudioConfig);
   storeData('audioConfig', chosenAudioConfig, null).then(function() {
+    if (configSummarySnapshot && configSummarySnapshot.preferences) {
+      configSummarySnapshot.preferences.audioConfig = chosenAudioConfig;
+    }
     updateDolbyAudioAdvancedSettings();
     updateAudioPlaybackModeMenuAvailability();
   }).catch(function(error) {
