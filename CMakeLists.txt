@@ -307,7 +307,6 @@ target_compile_features(moonlight-wasm PUBLIC cxx_std_17)
 # Keep RTTI enabled because Emscripten Embind requires it for unbound type names.
 target_compile_options(moonlight-wasm PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>"
-    "$<$<COMPILE_LANGUAGE:CXX>:-sUSE_SDL=2>"
 )
 set_target_properties(moonlight-wasm
     PROPERTIES
