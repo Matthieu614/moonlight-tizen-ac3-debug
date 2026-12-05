@@ -176,10 +176,11 @@ const SyncFunctions = {
     const selectHoldStreamMenu = !!args[34];
     const mouseEmulationStick = args[35] === 'left' ? 'left' : 'right';
     const forceSoftwareOpus = args[37] === true || args[37] === 1 || args[37] === 'true';
+    const forceVideoTexture = args[38] === true || args[38] === 1 || args[38] === 'true';
     if (typeof Module.setDolbyAudioOptions === 'function') {
       Module.setDolbyAudioOptions(dolbyChannelLayout, dolbyDecodingMode);
     }
-    return Module.startStream(...args.slice(0, 31), h264Level, selectHoldStreamMenu, mouseEmulationStick, forceSoftwareOpus);
+    return Module.startStream(...args.slice(0, 31), h264Level, selectHoldStreamMenu, mouseEmulationStick, forceSoftwareOpus, forceVideoTexture);
   },
   // no parameters
   'stopRequest': (...args) => {
