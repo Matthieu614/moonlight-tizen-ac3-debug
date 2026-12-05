@@ -636,6 +636,7 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
 
   // Query capabilities only when the EMSS engine is actually starting.
   // Samsung exposes both the current and legacy EMSS implementations.
+  m_UseVideoTexture = false;
   const auto emssVersionInfo = samsung::wasm::EmssVersionInfo::Create();
   const bool hasEmss = emssVersionInfo.has_emss || emssVersionInfo.has_legacy_emss;
   if (!hasEmss) {
