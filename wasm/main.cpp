@@ -670,15 +670,15 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   PostToJs(std::string("GameModeStatus: ") + (gameModeActive ? "1" : "0"));
 
   if (forceVideoTexture && useUltraLowLatency) {
-    ClLogMessage("Forced WebGL VideoTexture ignored because UltraLow requires MediaElement\\n");
+    ClLogMessage("Forced WebGL VideoTexture ignored because UltraLow requires MediaElement\n");
     PostToJs("WebGL VideoTexture override is ignored in UltraLow mode; using MediaElement.");
   } else if (forceVideoTexture && !hasSafeLowVideoTexture) {
-    ClLogMessage("Forced WebGL VideoTexture requested, but this TV does not support Low + VideoTexture; using MediaElement\\n");
+    ClLogMessage("Forced WebGL VideoTexture requested, but this TV does not support Low + VideoTexture; using MediaElement\n");
     PostToJs("WebGL VideoTexture is not supported by this TV in Low latency mode. Using MediaElement.");
   }
 
   if (m_UseVideoTexture) {
-    ClLogMessage("Experimental WebGL VideoTexture renderer explicitly requested; initializing surface\\n");
+    ClLogMessage("Experimental WebGL VideoTexture renderer explicitly requested; initializing surface\n");
     if (!InitializeRenderingSurface(m_StreamConfig.width, m_StreamConfig.height)) {
       m_UseVideoTexture = false;
     }
