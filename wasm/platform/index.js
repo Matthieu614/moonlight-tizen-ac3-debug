@@ -1312,6 +1312,7 @@ function attachListeners() {
   $('.audioConfigMenu li').on('click', saveAudioConfiguration);
   $('#ac3AudioModeSwitch').on('click', saveAc3AudioMode);
   $('#forceSoftwareOpusSwitch').on('click', saveForceSoftwareOpus);
+  $('#forceVideoTextureSwitch').on('click', saveForceVideoTexture);
   $('.dolbyChannelLayoutMenu li').on('click', saveDolbyChannelLayout);
   $('.dolbyDecodingModeMenu li').on('click', saveDolbyDecodingMode);
   $('#audioSyncSwitch').on('click', saveAudioSync);
@@ -1504,6 +1505,7 @@ function loadConfigSummarySettings(callback) {
   applySwitch('hdrMode', '#hdrModeBtn', false);
   applySwitch('ac3AudioMode', '#ac3AudioModeBtn', false);
   applySwitch('forceSoftwareOpus', '#forceSoftwareOpusBtn', false);
+  applySwitch('forceVideoTexture', '#forceVideoTextureBtn', false);
   applySwitch('gameMode', '#gameModeBtn',
     parseFloat(platformVer) < 9.0 && parseFloat(platformVer) !== 5.5);
 }
@@ -8335,7 +8337,8 @@ function startGame(host, appID) {
             selectHoldStreamMenu,
             mouseEmulationStick,
             streamSettings.streamingEngine,
-            persistedPreferences.forceSoftwareOpus === true || persistedPreferences.forceSoftwareOpus === 'true' || persistedPreferences.forceSoftwareOpus === 1
+            persistedPreferences.forceSoftwareOpus === true || persistedPreferences.forceSoftwareOpus === 'true' || persistedPreferences.forceSoftwareOpus === 1,
+            persistedPreferences.forceVideoTexture === true || persistedPreferences.forceVideoTexture === 'true' || persistedPreferences.forceVideoTexture === 1
           ]);
         }, async function(failedResumeApp) {
           await abortPreparedNativeService();
@@ -8418,7 +8421,8 @@ function startGame(host, appID) {
           selectHoldStreamMenu,
           mouseEmulationStick,
           streamSettings.streamingEngine,
-          persistedPreferences.forceSoftwareOpus === true || persistedPreferences.forceSoftwareOpus === 'true' || persistedPreferences.forceSoftwareOpus === 1
+          persistedPreferences.forceSoftwareOpus === true || persistedPreferences.forceSoftwareOpus === 'true' || persistedPreferences.forceSoftwareOpus === 1,
+            persistedPreferences.forceVideoTexture === true || persistedPreferences.forceVideoTexture === 'true' || persistedPreferences.forceVideoTexture === 1
         ]);
       }, async function(failedLaunchApp) {
         await abortPreparedNativeService();
@@ -10946,6 +10950,14 @@ function saveForceSoftwareOpus() {
   }, 100);
 }
 
+function saveForceVideoTexture() {
+  setTimeout(function() {
+    var enabled = $('#forceVideoTextureSwitch').prop('checked');
+    console.log('%c[index.js, saveForceVideoTexture]', 'color: green;', 'Saving forced WebGL VideoTexture state: ' + enabled);
+    storeData('forceVideoTexture', enabled, null);
+  }, 100);
+}
+
 function saveAudioSync() {
   setTimeout(() => {
     const chosenAudioSync = $('#audioSyncSwitch').prop('checked');
@@ -12170,7 +12182,7 @@ function readStreamingSettingsSnapshot() {
       framePacing: true, optimizeGames: true, rumbleFeedback: true,
       mouseEmulation: false, mouseEmulationStick: 'right', selectHoldStreamMenu: true, flipABfaceButtons: false,
       flipXYfaceButtons: false, audioBackend: 'EMSS', audioConfig: 'Stereo',
-      ac3AudioMode: false, forceSoftwareOpus: false, audioSync: false, audioJitter: 100,
+      ac3AudioMode: false, forceSoftwareOpus: false, forceVideoTexture: false, audioSync: false, audioJitter: 100;
       playHostAudio: false, decryptHostAudio: false, videoCodec: 'H264',
       h264Level: 'Auto', hdrMode: false, fullRange: false, gameMode: gameModeDefault,
       disableWarnings: false, performanceStats: false,
