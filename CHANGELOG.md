@@ -7,7 +7,7 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 
 ### Added
 - **New ambient backgrounds:** Added several new ambient backgrounds to the available list in Moonlight settings.
-- **Configurable software audio decoding:** Added a *Decoder mode* setting to force software decoding of the audio stream before it is passed to the TV. The option is available when the EMSS streaming engine is active and Dolby Digital is disabled.
+- **Configurable software audio decoding:** Added a *Decoder mode* setting to force software decoding of the audio stream before it is passed to the TV. This should resolve the issue on some TV models that produce no sound when the Opus audio stream is passed directly to the TV firmware. In those cases, users can enable this option to force the legacy Moonlight decoding method, which always decoded audio in software unconditionally. The option is available when the EMSS streaming engine is active and Dolby Digital is disabled.
 
 ### Changed
 - **Moonlight Common C SDP parser const-correctness:** Applied the compatible upstream pointer-qualification fix to the unsigned SDP attribute parser while preserving the fork's stricter line-oriented integer parser.
