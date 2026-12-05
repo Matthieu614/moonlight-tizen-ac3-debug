@@ -770,6 +770,15 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
   // Web Audio renders decoded PCM in platform/audio.js. EMSS can submit the negotiated
   // AC-3/E-AC-3 bitstream directly to Tizen's native audio renderer.
   if (g_Instance->m_AudioBackend == AudioBackend::Emss) {
+    // Select one decoding policy for every EMSS audio track, independent of codec.
+    const auto emssVersion = samsung::wasm::EmssVersionInfo::Create();
+    const auto audioDecodingMode = emssVersion.has_decoding_mode
+      ? samsung::wasm::DecodingMode::kHardwareWithFallback
+      : samsung::wasm::DecodingMode::kHardware;
+    ClLogMessage("EMSS audio decoding mode: %s (has_decoding_mode=%s)\n",
+      emssVersion.has_decoding_mode ? "HardwareWithFallback" : "Hardware",
+      emssVersion.has_decoding_mode ? "true" : "false");
+
     if (LiIsAc3AudioNegotiated() || LiIsEac3AudioNegotiated()) {
       const bool isEac3 = LiIsEac3AudioNegotiated();
       auto effectiveAudioConfig = g_Instance->m_AudioConfig;
@@ -802,33 +811,22 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           return -1;
       }
 
-      const bool useSoftwareDecoder = g_Instance->m_DolbyDecodingMode == "Software";
-      const char* mimeType = useSoftwareDecoder
-        ? "audio/webm; codecs=\"pcm\""
-        : (isEac3 ? "audio/mp4; codecs=\"ec-3\"" : "audio/mp4; codecs=\"ac-3\"");
-      const auto sampleFormat = useSoftwareDecoder
-        ? samsung::wasm::SampleFormat::kS16
-        : (isEac3
-          ? samsung::wasm::SampleFormat::kEac3
-          : samsung::wasm::SampleFormat::kAc3);
-      auto decodingMode = samsung::wasm::DecodingMode::kHardware;
-      const bool hasDecodingMode = samsung::wasm::EmssVersionInfo::Create().has_decoding_mode;
-      g_Instance->m_DolbySoftwareDecode.store(useSoftwareDecoder);
-      if (!useSoftwareDecoder && hasDecodingMode &&
-          g_Instance->m_DolbyDecodingMode == "HardwareWithFallback") {
-        decodingMode = samsung::wasm::DecodingMode::kHardwareWithFallback;
-      }
+      const char* mimeType = isEac3
+        ? "audio/mp4; codecs=\"ec-3\"" : "audio/mp4; codecs=\"ac-3\"";
+      const auto sampleFormat = isEac3
+        ? samsung::wasm::SampleFormat::kEac3
+        : samsung::wasm::SampleFormat::kAc3;
+      g_Instance->m_DolbySoftwareDecode.store(false);
       ClLogMessage("Configuring the EMSS track for %s (%d channels, layout=%s, decoding=%s)\n",
         isEac3 ? "E-AC-3" : "AC-3", channelCount,
         g_Instance->m_DolbyChannelLayout.c_str(),
-        useSoftwareDecoder ? "Software (FFmpeg)" :
-          (hasDecodingMode ? g_Instance->m_DolbyDecodingMode.c_str() : "Hardware"));
+        emssVersion.has_decoding_mode ? "HardwareWithFallback" : "Hardware");
 
       auto add_track_result = g_Instance->m_Source->AddTrack(
         samsung::wasm::ElementaryAudioTrackConfig {
           mimeType, // Compressed Dolby bitstream or decoded PCM
           {}, // Extradata: Empty
-          decodingMode, // Dolby decoding mode selected by the user when supported
+          audioDecodingMode, // Device-supported EMSS audio decoding mode
           sampleFormat, // Compressed Dolby or signed 16-bit PCM
           channelLayout,
           kSampleRate, // Sample Rate: 48 kHz (48000 Hz)
@@ -879,7 +877,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         samsung::wasm::ElementaryAudioTrackConfig {
           fallbackMimeType,
           {},
-          samsung::wasm::DecodingMode::kHardware,
+          audioDecodingMode,
           fallbackSampleFormat,
           channelLayout,
           kSampleRate,
@@ -921,7 +919,6 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       const bool firstProbe = !g_Instance->m_OpusProbeAttempted.exchange(true);
       bool supportsHardwareOpusProbe = false;
       if (!forceSoftwareOpus) {
-        const auto emssVersion = samsung::wasm::EmssVersionInfo::Create();
         // Legacy EMSS lacks the AddTrack overload that reports unavailable hardware decoders.
         // On that API generation, retain the known-good libopus 1.6.1 software path.
         supportsHardwareOpusProbe = !emssVersion.has_legacy_emss;
@@ -942,7 +939,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           samsung::wasm::ElementaryAudioTrackConfig {
             "audio/webm; codecs=\"opus\"",
             {},
-            samsung::wasm::DecodingMode::kHardware,
+            audioDecodingMode,
             samsung::wasm::SampleFormat::kPlanarF32,
             channelLayout,
             kSampleRate,
@@ -996,7 +993,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           samsung::wasm::ElementaryAudioTrackConfig {
             "audio/webm; codecs=\"pcm\"", // PCM produced by libopus 1.6.1
             {},
-            samsung::wasm::DecodingMode::kHardware,
+            audioDecodingMode,
             samsung::wasm::SampleFormat::kS16,
             channelLayout,
             kSampleRate,
