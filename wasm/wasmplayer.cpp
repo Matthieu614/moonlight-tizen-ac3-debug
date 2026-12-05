@@ -1,4 +1,5 @@
 #include "moonlight_wasm.hpp"
+#include "video_texture_renderer.hpp"
 
 #include <cmath>
 
@@ -630,9 +631,18 @@ MoonlightInstance::VideoTrackListener::VideoTrackListener(
 
 void MoonlightInstance::VideoTrackListener::OnTrackOpen() {
   ClLogMessage("VIDEO ElementaryMediaTrack::OnTrackOpen\n");
-  std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
-  m_Instance->m_VideoStarted = true;
-  m_Instance->m_EmssVideoStateChanged.notify_all();
+  {
+    std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
+    m_Instance->m_VideoStarted = true;
+    m_Instance->m_EmssVideoStateChanged.notify_all();
+  }
+
+  if (m_Instance->m_UseVideoTexture && m_Instance->m_VideoTextureRenderer) {
+    m_Instance->m_VideoTextureRenderer->Start(
+      &m_Instance->m_VideoTrack,
+      &m_Instance->m_MediaElement
+    );
+  }
   LiRequestIdrFrame();
 }
 
@@ -653,6 +663,9 @@ void MoonlightInstance::VideoTrackListener::OnTrackClosed(EmssTrackCloseReason r
   {
     std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
     m_Instance->m_VideoStarted = false;
+  }
+  if (m_Instance->m_VideoTextureRenderer) {
+    m_Instance->m_VideoTextureRenderer->Stop();
   }
   if (reason == EmssTrackCloseReason::kSourceError) {
     PostToJs("VideoTrackCloseErrorMsg: The media source closed because of an error.");
@@ -698,6 +711,26 @@ void MoonlightInstance::DidChangeFocus(bool got_focus) {
 }
 
 bool MoonlightInstance::InitializeRenderingSurface(int width, int height) {
+  if (!m_UseVideoTexture) {
+    return true;
+  }
+
+  if (!m_VideoTextureRenderer) {
+    m_VideoTextureRenderer = std::make_unique<VideoTextureRenderer>();
+  }
+
+  if (m_VideoTextureRenderer->InitializeSurface(width, height)) {
+    ClLogMessage("VideoTexture rendering surface initialized; selecting WebGL rendering\n");
+    PostToJs("VideoTexture renderer: WebGL");
+    return true;
+  }
+
+  // A graphics-context or external-texture failure must not prevent streaming.
+  // Keep the existing HTMLMediaElement path as the per-session fallback.
+  m_VideoTextureRenderer.reset();
+  m_UseVideoTexture = false;
+  ClLogMessage("VideoTexture initialization failed; falling back to MediaElement rendering\n");
+  PostToJs("VideoTexture unavailable; falling back to MediaElement");
   return true;
 }
 
