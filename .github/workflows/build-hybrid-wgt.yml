@@ -209,6 +209,16 @@ jobs:
           restore-keys: |
             emscripten-${{ runner.os }}-emsdk-6.1-v5-${{ matrix.variant }}-
             emscripten-${{ runner.os }}-emsdk-6.1-v5-
+      - name: Apply Embind heap-safety patch to shared Emscripten SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/moonlight-tizen-build-env:6.1-v5"
+          docker run --rm --user root \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            "$image" node tools/patch-embind-string.js /opt/emscripten-release-bundle/emsdk/fastcomp/emscripten/src/embind/embind.js
+
       - name: Build the ${{ matrix.variant }} Moonlight Web payload inside optimized v5 image
         shell: bash
         run: |
