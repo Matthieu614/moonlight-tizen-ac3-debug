@@ -10764,10 +10764,9 @@ function updateAudioPlaybackModeMenuAvailability() {
       }
     } else {
       if (audioPlaybackCapabilities.hasEmss) {
-        allowed.push('EMSS_OPUS_HARDWARE', 'EMSS_OPUS_SOFTWARE');
+        allowed.push('EMSS_OPUS_HARDWARE', 'EMSS_OPUS_SOFTWARE', 'WEBAUDIO');
         if (audioPlaybackCapabilities.hasDecodingMode) allowed.push('EMSS_OPUS_HARDWARE_FALLBACK');
       }
-      allowed.push('WEBAUDIO');
     }
   }
   $('.audioBackendMenu li').each(function() {
