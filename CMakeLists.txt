@@ -9,7 +9,7 @@ else()
     set(MOONLIGHT_DEBUG_VALUE 0)
 endif()
 
-add_compile_options(-w -s WASM=1 -fno-ident -Os -flto -DSAMSUNG_WRT -DOS_WASM -DNDEBUG)
+add_compile_options(-w -s WASM=1 -fno-ident -O3 -flto -DSAMSUNG_WRT -DOS_WASM -DNDEBUG)
 
 add_library(moonlight-rs STATIC
     moonlight-common-c/nanors/rs.c
@@ -307,7 +307,7 @@ set_target_properties(moonlight-wasm
         LINK_FLAGS
             "--bind \
              -pthread \
-             -Os \
+             -O3 \
              -flto \
              -s TOTAL_MEMORY=134217728 \
              -s TOTAL_STACK=16777216 \
