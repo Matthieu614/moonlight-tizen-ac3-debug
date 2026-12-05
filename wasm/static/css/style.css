@@ -105,6 +105,22 @@ body {
     z-index: 0;
     background: transparent;
 }
+#canvas {
+    position: fixed;
+    inset: 0;
+    display: none;
+    width: 100vw;
+    height: 100vh;
+    z-index: 1;
+    background: #000;
+    pointer-events: none;
+}
+html.video-texture-active #canvas {
+    display: block;
+}
+html.video-texture-active #wasm_module {
+    opacity: 0;
+}
 #main-ui-layer,
 #stream-transition-layer,
 #stream-diagnostics-layer,
