@@ -12,6 +12,20 @@ LOG_SHOW_PRIVATE_DATA="${LOG_SHOW_PRIVATE_DATA:-false}"
 
 FORCE_GAME_MODE="${FORCE_GAME_MODE:-false}"
 
+# Verify the shared image contains the patched Embind source before any build setup or compilation.
+command -v node >/dev/null || { echo "::error::Node.js is missing; the Tizen build image is incomplete." >&2; exit 1; }
+embind_source="$EMSDK/fastcomp/emscripten/src/embind/embind.js"
+if [[ ! -s "$embind_source" ]]; then
+  echo "::error::Emscripten Embind source is missing from the selected build image: $embind_source" >&2
+  echo "::error::Rebuild and republish moonlight-tizen-build-env:6.1-v5 with the Embind heap-safety patch." >&2
+  exit 1
+fi
+if ! node "$ROOT/tools/patch-embind-string.js" --check "$embind_source"; then
+  echo "::error::The selected Tizen build image does not contain the required Embind std::string heap-safety patch." >&2
+  echo "::error::No build was started. Rebuild and republish moonlight-tizen-build-env:6.1-v5, then retry." >&2
+  exit 1
+fi
+
 if [[ "$DEBUG_MODE" != "true" && "$DEBUG_MODE" != "false" ]]; then
   echo "DEBUG_MODE must be true or false." >&2
   exit 1
@@ -90,7 +104,6 @@ test -s "$widget/moonlight-wasm.js"
 test -s "$widget/moonlight-wasm.wasm"
 test -s "$widget/service/service.js"
 cp "$ROOT/res/icon.png" "$widget/"
-node "$ROOT/tools/patch-embind-string.js" "$widget/moonlight-wasm.js"
 if [[ "$FORCE_GAME_MODE" == "true" ]]; then
   sed -i 's|<tizen:metadata key="http://samsung.com/tv/metadata/use.voiceguide"|<tizen:metadata key="http://samsung.com/tv/metadata/use.game.mode" value="true"/>\n    <tizen:metadata key="http://samsung.com/tv/metadata/use.voiceguide"|' "$widget/config.xml"
   grep -q 'use.game.mode' "$widget/config.xml"
