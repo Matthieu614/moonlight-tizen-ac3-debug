@@ -772,7 +772,8 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
     const auto emssVersion = samsung::wasm::EmssVersionInfo::Create();
     const bool useHardwareFallback =
       g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE_FALLBACK" ||
-      g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE_FALLBACK";
+      g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE_FALLBACK" ||
+      g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_TO_DOLBY_FALLBACK";
     if (useHardwareFallback && !emssVersion.has_decoding_mode) {
       ClLogMessage("Selected hardware-with-fallback audio mode is unavailable on this EMSS version\n");
       return -1;
@@ -891,7 +892,8 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       }
 
       if (g_Instance->m_OpticalOutputEnabled &&
-          g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_TO_DOLBY") {
+          (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_TO_DOLBY" ||
+           g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_TO_DOLBY_FALLBACK")) {
         const char* targetCodecName = kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3";
         {
           const char* targetMimeType = kOpusDolbyTranscodeEac3
