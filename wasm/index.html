@@ -599,9 +599,9 @@
           </div>
           <div id="audioSettings" class="settings-options">
             <div class="setting-option">
-              <label data-i18n="Audio playback mode">Audio playback mode</label>
-              <span class="mdl-list__item-text-body" data-i18n="Choose the audio playback path to test on this TV. Unsupported paths may fail to start or produce no sound.">
-                Choose the audio playback path to test on this TV. Unsupported paths may fail to start or produce no sound.
+              <label data-i18n="Audio processing mode">Audio processing mode</label>
+              <span class="mdl-list__item-text-body" data-i18n="Select how audio received from the host is processed before it is played through the speakers. Direct mode is preferred because it introduces the least latency. However, the best setting for the desired result depends on your TV model and the capabilities of the connected hardware.">
+                Select how audio received from the host is processed before it is played through the speakers. Direct mode is preferred because it introduces the least latency. However, the best setting for the desired result depends on your TV model and the capabilities of the connected hardware.
               </span>
               <div id="audioBackendMenu">
                 <button type="button" id="selectAudioBackend" class="mdl-button mdl-js-button mdl-js-ripple-effect" data-value="EMSS_OPUS_HARDWARE" data-i18n="Direct mode">Direct mode</button>
@@ -609,15 +609,15 @@
               <ul class="audioBackendMenu mdl-menu mdl-menu--bottom-left mdl-js-menu mdl-js-ripple-effect" for="selectAudioBackend">
                 <li class="mdl-menu__item" data-value="EMSS_OPUS_HARDWARE" data-i18n="Direct mode">Direct mode</li>
                 <li class="mdl-menu__item" data-value="EMSS_OPUS_HARDWARE_FALLBACK" data-i18n="Compatibility mode">Compatibility mode</li>
-                <li class="mdl-menu__item" data-value="EMSS_OPUS_TV" data-i18n="TV processing">TV processing</li>
-                <li class="mdl-menu__item" data-value="EMSS_OPUS_SOFTWARE" data-i18n="Moonlight processing">Moonlight processing</li>
+                <li class="mdl-menu__item" data-value="EMSS_OPUS_TV" data-i18n="Process on the TV">Process on the TV</li>
+                <li class="mdl-menu__item" data-value="EMSS_OPUS_SOFTWARE" data-i18n="Process in Moonlight">Process in Moonlight</li>
                 <li class="mdl-menu__item" data-value="EMSS_DOLBY_HARDWARE" data-i18n="Direct mode">Direct mode</li>
                 <li class="mdl-menu__item" data-value="EMSS_DOLBY_HARDWARE_FALLBACK" data-i18n="Compatibility mode">Compatibility mode</li>
-                <li class="mdl-menu__item" data-value="EMSS_DOLBY_TV" data-i18n="TV processing">TV processing</li>
-                <li class="mdl-menu__item" data-value="EMSS_DOLBY_SOFTWARE" data-i18n="Moonlight processing">Moonlight processing</li>
-                <li class="mdl-menu__item" data-value="WEBAUDIO" data-i18n="Web Audio">Web Audio</li>
+                <li class="mdl-menu__item" data-value="EMSS_DOLBY_TV" data-i18n="Process on the TV">Process on the TV</li>
+                <li class="mdl-menu__item" data-value="EMSS_DOLBY_SOFTWARE" data-i18n="Process in Moonlight">Process in Moonlight</li>
+                <li class="mdl-menu__item" data-value="WEBAUDIO" data-i18n="Play using WebAudio">Play using WebAudio</li>
                 <li class="mdl-menu__item" data-value="WMP_DIRECT" data-i18n="Direct mode">Direct mode</li>
-                <li class="mdl-menu__item" data-value="WMP_MOONLIGHT_PCM" data-i18n="Moonlight processing">Moonlight processing</li>
+                <li class="mdl-menu__item" data-value="WMP_MOONLIGHT_PCM" data-i18n="Process in Moonlight">Process in Moonlight</li>
                 <li class="mdl-menu__item" data-value="DISABLED" data-i18n="Disabled">Disabled</li>
               </ul>
             </div>
