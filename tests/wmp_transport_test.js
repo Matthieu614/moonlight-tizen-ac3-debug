@@ -228,10 +228,26 @@ assert.ok(engineApiCs.includes('internal delegate int LastErrorFn([Out] byte[] b
   engineApiCs.includes('int code = LastError(bytes, bytes.Length);'),
   'EngineApi must bind the native last-error delegate before ReadLastError can invoke it');
 
-assert.ok(messagesJs.includes("audioSyncEnabled: args.") &&
-  wmpTransport.includes("audioSyncEnabled: payload.audioSyncEnabled === true") &&
-  hostProtocol.includes('internal int AudioSyncEnabled;') &&
+// WMP's startup contract is expressed through named properties. Do not
+// couple this test to the positional layout of Moonlight's startRequest array.
+const wmpStartupProperties = [
+  'host', 'w', 'h', 'fps', 'bitrate', 'rikey', 'rikeyid', 'appVer',
+  'gfeVer', 'rtspUrl', 'codecMode', 'framePacing', 'debugMode',
+  'audioEnabled', 'audioConfig', 'opticalOutputEnabled', 'audioSyncEnabled',
+  'videoCodec', 'hdr', 'fullRange', 'gameMode', 'disableWarnings',
+  'performanceStats'
+];
+wmpStartupProperties.forEach(function(name) {
+  assert.ok(new RegExp('\\\\b' + name + '\\\\s*:').test(messagesJs),
+    'messages.js must provide the WMP startup property "' + name + '"');
+});
+assert.ok(wmpTransport.includes('requestParameters[key] = parameters[key]') &&
+  wmpTransport.includes("return request('start_session', requestParameters)") &&
+  wmpTransport.includes("if (key !== 'mouseEmulationStick')"),
+  'the WMP transport must forward named startup properties while keeping mouseEmulationStick WebApp-local');
+assert.ok(hostProtocol.includes('internal int AudioSyncEnabled;') &&
   hostProtocol.includes('Arg(bundle, "audioSyncEnabled")') &&
+  hostProtocol.includes('TryBool(Arg(bundle, "audioSyncEnabled"), out value.AudioSyncEnabled)') &&
   hostProtocol.includes('nativeConfig.AudioSyncEnabled = request.AudioSyncEnabled;') &&
   hostProtocol.includes('_engine.StartConfiguredSession(ref nativeConfig)') &&
   engineApi.includes('ml_engine_start_session_config(const ml_engine_session_config *config)') &&
@@ -242,7 +258,7 @@ assert.ok(messagesJs.includes("audioSyncEnabled: args.") &&
   hostProtocol.includes('audio sync policy: ') &&
   hostProtocol.includes('audio sync diagnostics: ') &&
   !hostProtocol.includes('enabled (observe-only)'),
-  'the saved audio-sync preference must enable native policy and keep diagnostics separately gated');
+  'WMP must parse the named audio-sync preference and apply native policy with diagnostics separately gated');
 
 assert.ok(settingsJs.includes("$('#audioSyncOption').show();") &&
   settingsJs.includes("$('#audioSyncNativeNote').show();") &&
@@ -524,6 +540,7 @@ vm.runInNewContext(source, {
     rtspUrl: 'rtsp://host/session',
     codecMode: 1,
     framePacing: true,
+    audioSyncEnabled: true,
     audioEnabled: false,
     disableWarnings: true,
     mouseEmulation: true,
@@ -546,6 +563,8 @@ vm.runInNewContext(source, {
   assert.strictEqual(startMessage.arg_framePacing, 'true',
     'the saved frame-pacing preference must reach the native WMP service');
   assert.strictEqual(startMessage.arg_audioEnabled, 'false');
+  assert.strictEqual(startMessage.arg_audioSyncEnabled, 'true',
+    'the saved audio-sync preference must reach the native WMP service by name');
   assert.strictEqual(startMessage.arg_disableWarnings, 'true',
     'the native service must receive the saved connection-warning preference');
   assert.strictEqual(startMessage.arg_debugMode, 'true',
@@ -1005,8 +1024,8 @@ vm.runInNewContext(source, {
     'WMP failure cleanup must identify the engine from the current startup snapshot');
   assert.ok(!messagesSource.includes("getElementById('selectStreamingEngine')"),
     'WMP startup must not depend on reading the streaming-engine HTML control');
-  assert.ok(messagesSource.includes('framePacing: args.'),
-    'the native WMP request must forward the frame-pacing argument');
+  assert.ok(/\\bframePacing\\s*:/.test(messagesSource),
+    'the native WMP request must provide frame pacing by its contract property name');
 
   console.log('ESPlusPlayer trusted MessagePort bridge tests passed.');
 })().catch(error => {
