@@ -844,9 +844,9 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         const auto sampleFormat = isEac3
           ? samsung::wasm::SampleFormat::kEac3
           : samsung::wasm::SampleFormat::kAc3;
-        ClLogMessage("Samsung reports %s support; configuring compressed EMSS passthrough (%d channels, decoding=%s)\n",
+        ClLogMessage("Attempting compressed EMSS %s passthrough (%d channels, decoding=%s)\n",
           codecName, channelCount,
-          emssVersion.has_decoding_mode ? "HardwareWithFallback" : "Hardware");
+          useHardwareFallback ? "HardwareWithFallback" : "Hardware");
         auto result = g_Instance->m_Source->AddTrack(
           samsung::wasm::ElementaryAudioTrackConfig {
             mimeType,
@@ -890,7 +890,8 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           return -1;
       }
 
-      if (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_TO_DOLBY") {
+      if (g_Instance->m_OpticalOutputEnabled &&
+          g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_TO_DOLBY") {
         const char* targetCodecName = kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3";
         {
           const char* targetMimeType = kOpusDolbyTranscodeEac3
@@ -921,7 +922,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       } else if (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE" ||
                  g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE_FALLBACK") {
         ClLogMessage("Attempting compressed Opus passthrough (decoding=%s)\n",
-          emssVersion.has_decoding_mode ? "HardwareWithFallback" : "Hardware");
+          useHardwareFallback ? "HardwareWithFallback" : "Hardware");
         auto result = g_Instance->m_Source->AddTrack(
           samsung::wasm::ElementaryAudioTrackConfig {
             "audio/webm; codecs=\"opus\"",
