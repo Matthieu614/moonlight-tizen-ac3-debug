@@ -637,12 +637,7 @@ void MoonlightInstance::VideoTrackListener::OnTrackOpen() {
     m_Instance->m_EmssVideoStateChanged.notify_all();
   }
 
-  if (m_Instance->m_UseVideoTexture && m_Instance->m_VideoTextureRenderer) {
-    m_Instance->m_VideoTextureRenderer->Start(
-      &m_Instance->m_VideoTrack,
-      &m_Instance->m_MediaElement
-    );
-  }
+  m_Instance->StartVideoTextureIfReady();
   LiRequestIdrFrame();
 }
 
@@ -664,6 +659,7 @@ void MoonlightInstance::VideoTrackListener::OnTrackClosed(EmssTrackCloseReason r
     std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
     m_Instance->m_VideoStarted = false;
   }
+  m_Instance->m_VideoTextureStartRequested.store(false, std::memory_order_release);
   if (m_Instance->m_VideoTextureRenderer) {
     m_Instance->m_VideoTextureRenderer->Stop();
   }
@@ -675,6 +671,12 @@ void MoonlightInstance::VideoTrackListener::OnTrackClosed(EmssTrackCloseReason r
 MoonlightInstance::MediaElementListener::MediaElementListener(
   MoonlightInstance* instance
 ) : m_Instance(instance) {}
+
+void MoonlightInstance::MediaElementListener::OnCanPlay() {
+  ClLogMessage("HTMLMediaElement::OnCanPlay\n");
+  m_Instance->m_MediaCanPlay.store(true, std::memory_order_release);
+  m_Instance->StartVideoTextureIfReady();
+}
 
 void MoonlightInstance::MediaElementListener::OnError(
   samsung::html::MediaError errorCode, const char* errorMessage
@@ -708,6 +710,22 @@ void MoonlightInstance::DidChangeFocus(bool got_focus) {
   if (got_focus) {
     LiRequestIdrFrame();
   }
+}
+
+void MoonlightInstance::StartVideoTextureIfReady() {
+  if (!m_UseVideoTexture || !m_VideoTextureRenderer ||
+      !m_VideoStarted.load(std::memory_order_acquire) ||
+      !m_MediaCanPlay.load(std::memory_order_acquire)) {
+    return;
+  }
+
+  bool expected = false;
+  if (!m_VideoTextureStartRequested.compare_exchange_strong(
+        expected, true, std::memory_order_acq_rel)) {
+    return;
+  }
+
+  m_VideoTextureRenderer->Start(&m_VideoTrack, &m_MediaElement);
 }
 
 bool MoonlightInstance::InitializeRenderingSurface(int width, int height) {
