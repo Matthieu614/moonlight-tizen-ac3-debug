@@ -505,20 +505,6 @@ namespace MoonlightWmpHost
             else if (!TryBool(Arg(bundle, "fullRange"), out value.FullRange)) invalidField = "fullRange";
             else if (!TryBool(Arg(bundle, "opticalOutputEnabled"), out value.OpticalOutputEnabled))
                 invalidField = "opticalOutputEnabled";
-            else
-            {
-                string playbackMode = Arg(bundle, "audioPlaybackMode");
-                if (String.IsNullOrEmpty(playbackMode) || playbackMode == "WMP_DIRECT")
-                    value.AudioPlaybackMode = 0;
-                else if (playbackMode == "WMP_MOONLIGHT_PCM")
-                    value.AudioPlaybackMode = 1;
-                else if (playbackMode == "DISABLED")
-                {
-                    value.AudioPlaybackMode = 2;
-                    value.AudioEnabled = 0;
-                }
-                else invalidField = "audioPlaybackMode";
-            }
             else if (!TryBool(Arg(bundle, "performanceStats"), out value.PerformanceStats))
                 invalidField = "performanceStats";
             else if (!TryBool(Arg(bundle, "gameMode"), out value.GameMode))
@@ -532,6 +518,21 @@ namespace MoonlightWmpHost
                      value.VideoCodec != "AV1") invalidField = "videoCodec";
             else if (value.AudioConfig != "Stereo" && value.AudioConfig != "51Surround" &&
                      value.AudioConfig != "71Surround") invalidField = "audioConfig";
+
+            if (invalidField == null)
+            {
+                string playbackMode = Arg(bundle, "audioPlaybackMode");
+                if (String.IsNullOrEmpty(playbackMode) || playbackMode == "WMP_DIRECT")
+                    value.AudioPlaybackMode = 0;
+                else if (playbackMode == "WMP_MOONLIGHT_PCM")
+                    value.AudioPlaybackMode = 1;
+                else if (playbackMode == "DISABLED")
+                {
+                    value.AudioPlaybackMode = 2;
+                    value.AudioEnabled = 0;
+                }
+                else invalidField = "audioPlaybackMode";
+            }
 
             // Optional for clients predating native audio-sync diagnostics.
             if (!TryBool(Arg(bundle, "audioSyncEnabled"), out value.AudioSyncEnabled))

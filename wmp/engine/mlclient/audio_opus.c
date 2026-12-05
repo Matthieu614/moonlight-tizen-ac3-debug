@@ -1308,7 +1308,8 @@ static void ar_decodePlay(char *data, int len)
         if (__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
             __atomic_store_n(&esplus_stats.audio_transcode_latency_us,
                 dolby_pcm_decoder_average_latency_us(), __ATOMIC_RELAXED);
-        audio_submit_or_queue(&packet, 6);
+        audio_submit_or_queue(&packet,
+            s_dolby_mime == WMP_ESPLUS_AUDIO_MIME_EAC3 ? 7 : 6);
         goto producer_done;
     }
 
