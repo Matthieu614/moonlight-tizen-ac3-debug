@@ -707,5 +707,8 @@
     "A stream is already active or starting. Close it before launching another app.": "È già in corso una sessione di streaming o il suo avvio. Chiudila prima di avviare un'altra applicazione.",
     "Close the current dialog before launching another app.": "Chiudi la finestra di dialogo corrente prima di avviare un'altra applicazione.",
     "Cells": "Cellule",
-    "Ground": "Terra"
+    "Ground": "Terra",
+    "Decoder mode": "Modalità decoder",
+    "When enabled, Moonlight will force software decoding of the audio stream before passing it to the TV.": "Se attivata, Moonlight forza la decodifica software del flusso audio prima di inviarlo al televisore.",
+    "Speakers setup": "Configurazione degli altoparlanti"
 }
