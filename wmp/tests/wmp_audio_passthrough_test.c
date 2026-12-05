@@ -499,7 +499,7 @@ static void test_opus_software_fallback(const audio_test_layout_t *layout)
     callbacks.cleanup();
 }
 
-static void test_opus_to_eac3_unsupported_layout_keeps_native_opus(void)
+static void test_opus_to_eac3_unsupported_layout_rejects_audio(void)
 {
     AUDIO_RENDERER_CALLBACKS callbacks;
     OPUS_MULTISTREAM_CONFIGURATION opus;
@@ -509,15 +509,18 @@ static void test_opus_to_eac3_unsupported_layout_keeps_native_opus(void)
     make_opus_config(&opus, layout->channels);
     g_ac3 = 0;
     g_eac3 = 0;
+    /* The production transcoder rejects layouts other than stereo and 5.1. */
+    g_transcoder_init_result = -1;
     AudEsplus_SetDolbyPassthroughEnabled(1);
     AudEsplus_FillCallbacks(&callbacks);
-    assert(callbacks.init(layout->audio_configuration, &opus, NULL, 0) == 0);
-    /* The production transcoder intentionally supports only stereo and 5.1. */
-    assert(g_transcoder_init_calls == 0);
-    assert(g_transcoder_init_channels == 0);
-    assert(g_audio_info.mime_type == WMP_ESPLUS_AUDIO_MIME_OPUS);
-    assert(g_audio_info.channels == 8);
-    callbacks.cleanup();
+    assert(callbacks.init(layout->audio_configuration, &opus, NULL, 0) == -1);
+    assert(g_transcoder_init_calls == 1);
+    assert(g_transcoder_init_channels == 8);
+    /* Dolby was requested: never register native Opus as an implicit fallback. */
+    assert(!g_audio_registered);
+    assert(g_audio_info.mime_type == 0);
+    assert(g_submit_count == 0);
+    assert(AudEsplus_GetActiveAudioCodec() == 0);
 }
 
 int main(void)
@@ -554,7 +557,7 @@ int main(void)
         if (layout->channels == 2 || layout->channels == 6)
             test_opus_to_eac3_when_dd_is_requested(layout);
     }
-    test_opus_to_eac3_unsupported_layout_keeps_native_opus();
+    test_opus_to_eac3_unsupported_layout_rejects_audio();
     puts("WMP audio passthrough tests passed (stereo, 5.1, 7.1).");
     return 0;
 }
