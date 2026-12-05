@@ -1,6 +1,5 @@
 #include "video_texture_renderer.hpp"
 
-#include <cstring>
 #include <string>
 
 #include <emscripten.h>
@@ -146,18 +145,7 @@ bool VideoTextureRenderer::InitializeSurface(int width, int height) {
     return false;
   }
 
-  const char* extensions = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
-  if (!extensions || std::strstr(extensions, "GL_OES_EGL_image_external") == nullptr) {
-    emscripten_log(EM_LOG_ERROR,
-      "[VideoTexture] GL_OES_EGL_image_external is not exposed by this WebGL context");
-    SDL_GL_DeleteContext(m_GlContext);
-    m_GlContext = nullptr;
-    SDL_DestroyWindow(m_Window);
-    m_Window = nullptr;
-    SDL_QuitSubSystem(SDL_INIT_VIDEO);
-    m_SdlInitialized = false;
-    return false;
-  }
+  // The fragment shader's required extension is the authoritative capability check.
 
   glViewport(0, 0, width, height);
   glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
