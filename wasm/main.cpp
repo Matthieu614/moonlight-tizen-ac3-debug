@@ -619,10 +619,21 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   // Manage gamepad input states based on selected settings
   HandleGamepadInputState(rumbleFeedback, mouseEmulation, mouseEmulationStick == "left", selectHoldStreamMenu, flipABfaceButtons, flipXYfaceButtons);
 
-  // Apply the desired latency mode ​based on the toggle switch state
-  EmssLatencyMode selectedLatencyMode = gameMode ? EmssLatencyMode::kUltraLow : EmssLatencyMode::kLow;
-  PostToJs(gameMode ? "Selecting the latency mode to: LATENCY_MODE_ULTRA_LOW" : "Selecting the latency mode to: LATENCY_MODE_LOW");
-  // Create the media source with the selected latency and rendering modes
+  // Query EMSS capabilities only when starting an EMSS streaming session.
+  // Game Mode is effective only when the device supports Ultra Low Latency.
+  const auto emssVersionInfo = samsung::wasm::EmssVersionInfo::Create();
+  const bool useUltraLowLatency = gameMode && emssVersionInfo.has_ultra_low_latency;
+  const EmssLatencyMode selectedLatencyMode = useUltraLowLatency
+    ? EmssLatencyMode::kUltraLow
+    : EmssLatencyMode::kLow;
+  PostToJs(useUltraLowLatency
+    ? "Selecting the latency mode to: LATENCY_MODE_ULTRA_LOW"
+    : "Selecting the latency mode to: LATENCY_MODE_LOW");
+  // Report the effective mode, not merely the user's requested preference.
+  PostToJs(std::string("GameModeStatus: ") + (useUltraLowLatency ? "1" : "0"));
+
+  // Keep MediaElement rendering until the VideoTexture OpenGL rendering loop
+  // (FillTextureWithNextFrame/RecycleTexture) is implemented.
   m_Source = std::make_unique<samsung::wasm::ElementaryMediaStreamSource>(
     selectedLatencyMode,
     EmssRenderingMode::kMediaElement
