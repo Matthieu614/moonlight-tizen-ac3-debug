@@ -5,6 +5,8 @@ on:
     paths:
       - "wmp/engine/mlclient/**"
       - "wmp/tests/**"
+      - ".github/workflows/wmp-frame-pacer-harness-infra.yml"
+      - ".github/workflows/wmp-frame-pacer-harness-infra.yml"
       - "moonlight-common-c/src/VideoPtsOrigin.h"
       - ".github/workflows/wmp-frame-pacer-harness-infra.yml"
   pull_request:
@@ -51,6 +53,11 @@ jobs:
         run: |
           set -eu
           bash wmp/tests/wmp_frame_pacer_test.sh
+      - name: Run native NUDGE unit tests
+        run: |
+          set -eu
+          bash wmp/tests/wmp_nudge_test.sh
+
       - name: Run audio lifecycle barrier regression tests
         run: |
           set -eu
