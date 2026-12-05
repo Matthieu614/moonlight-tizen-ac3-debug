@@ -10,6 +10,7 @@
   var gl = null;
   var program = null;
   var vertexBuffer = null;
+  var vertexArray = null;
   var texture = null;
   var frameHandle = 0;
   var paused = false;
@@ -240,14 +241,7 @@
     gl.uniform1i(samplerLocation, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertexData, 0, count * 36);
-    gl.enableVertexAttribArray(positionLocation);
-    gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 24, 0);
-    gl.enableVertexAttribArray(uvLocation);
-    gl.vertexAttribPointer(uvLocation, 2, gl.FLOAT, false, 24, 8);
-    gl.enableVertexAttribArray(alphaLocation);
-    gl.vertexAttribPointer(alphaLocation, 1, gl.FLOAT, false, 24, 16);
-    gl.enableVertexAttribArray(blurLocation);
-    gl.vertexAttribPointer(blurLocation, 1, gl.FLOAT, false, 24, 20);
+    gl.bindVertexArray(vertexArray);
     gl.drawArrays(gl.TRIANGLES, 0, count * 6);
     frameHandle = requestAnimationFrame(draw);
   }
@@ -260,6 +254,7 @@
     frameHandle = 0;
     if (canvas) canvas.removeEventListener('webglcontextlost', handleContextLost, false);
     if (gl && !contextLost) {
+      if (vertexArray) gl.deleteVertexArray(vertexArray);
       if (vertexBuffer) gl.deleteBuffer(vertexBuffer);
       if (texture) gl.deleteTexture(texture);
       if (program) gl.deleteProgram(program);
@@ -268,6 +263,7 @@
         if (extension) extension.loseContext();
       }
     }
+    vertexArray = null;
     vertexBuffer = null;
     texture = null;
     program = null;
@@ -328,8 +324,23 @@
         release(true);
         return false;
       }
+      vertexArray = gl.createVertexArray();
+      if (!vertexArray) {
+        release(true);
+        return false;
+      }
+      gl.bindVertexArray(vertexArray);
       gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, vertexData.byteLength, gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(positionLocation);
+      gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 24, 0);
+      gl.enableVertexAttribArray(uvLocation);
+      gl.vertexAttribPointer(uvLocation, 2, gl.FLOAT, false, 24, 8);
+      gl.enableVertexAttribArray(alphaLocation);
+      gl.vertexAttribPointer(alphaLocation, 1, gl.FLOAT, false, 24, 16);
+      gl.enableVertexAttribArray(blurLocation);
+      gl.vertexAttribPointer(blurLocation, 1, gl.FLOAT, false, 24, 20);
+      gl.bindVertexArray(null);
       gl.disable(gl.DEPTH_TEST);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
