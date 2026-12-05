@@ -8,6 +8,7 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 ### Added
 - **New ambient backgrounds:** Added several new ambient backgrounds to the available list in Moonlight settings.
 - **Native WMP frame pacing:** Implemented frame pacing in Moonlight's native WMP engine to improve video presentation and bring it in line with the comparable frame-pacing capabilities already available in Moonlight's classic EMSS engine.
+- **Native WMP audio sync:** Added an optional *Audio sync* setting to the native WMP engine, analogous to the existing EMSS setting. When enabled, it attempts to keep the audio track synchronized with the video track throughout the streaming session.
 - **Configurable software audio decoding:** Added a *Decoder mode* setting to force software decoding of the audio stream before it is passed to the TV. This should resolve the issue on some TV models that produce no sound when the Opus audio stream is passed directly to the TV firmware. In those cases, users can enable this option to force the legacy Moonlight decoding method, which always decoded audio in software unconditionally. The option is available when the EMSS streaming engine is active and Dolby Digital is disabled.
 
 ### Changed
