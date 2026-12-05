@@ -90,6 +90,8 @@ bool VideoTextureRenderer::InitializeSurface(int width, int height) {
     return false;
   }
 
+  m_StreamWidth = width;
+  m_StreamHeight = height;
   emscripten_set_canvas_element_size("#canvas", width, height);
 
   if (SDL_Init(SDL_INIT_VIDEO) != 0) {
@@ -284,7 +286,7 @@ void VideoTextureRenderer::Start(
     return;
   }
 
-  const uint32_t generation = m_Generation.fetch_add(1, std::memory_order_acq_rel) + 1;
+  m_Generation.fetch_add(1, std::memory_order_acq_rel);
   m_Track.store(track, std::memory_order_release);
   m_MediaElement.store(mediaElement, std::memory_order_release);
   m_Active.store(true, std::memory_order_release);
@@ -298,7 +300,6 @@ void VideoTextureRenderer::Start(
       static_cast<int>(reinterpret_cast<intptr_t>(this))
     );
   }
-  (void)generation;
 }
 
 void VideoTextureRenderer::StartOnMainThread(int rendererPointer) {
