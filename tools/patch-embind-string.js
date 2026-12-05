@@ -5,7 +5,7 @@
 // That byte can overlap allocator metadata and corrupt the heap when pthreads are active.
 // UTF8ToString in this Emscripten version accepts an explicit byte count, so no terminator is needed.
 //
-// Usage: node tools/patch-embind-string.js <emscripten>/src/embind/embind.js
+// Usage: node tools/patch-embind-string.js [--check] <emscripten>/src/embind/embind.js
 // Runs on the Node 12 that ships with the Samsung Emscripten SDK.
 
 const fs = require('fs');
@@ -95,15 +95,21 @@ function patchEmbindString(source) {
 module.exports = { patchEmbindString, ORIGINAL, PATCHED };
 
 if (require.main === module) {
-  const file = process.argv[2];
+  const checkOnly = process.argv[2] === '--check';
+  const file = process.argv[checkOnly ? 3 : 2];
   if (!file) {
-    console.error('Usage: node patch-embind-string.js <emscripten>/src/embind/embind.js');
+    console.error('Usage: node patch-embind-string.js [--check] <emscripten>/src/embind/embind.js');
     process.exit(2);
   }
   try {
     const source = fs.readFileSync(file, 'utf8');
     const patched = patchEmbindString(source);
-    if (patched !== source) {
+    if (checkOnly) {
+      if (patched !== source) {
+        throw new Error('the source is not patched; rebuild the Emscripten image');
+      }
+      console.log('[patch-embind-string.js] Verified patched Embind std::string conversion in ' + file);
+    } else if (patched !== source) {
       fs.writeFileSync(file, patched);
       console.log('[patch-embind-string.js] Patched Embind std::string conversion in ' + file);
     } else {
