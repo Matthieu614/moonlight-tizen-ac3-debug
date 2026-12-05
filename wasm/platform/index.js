@@ -10765,10 +10765,10 @@ function updateAudioPlaybackModeMenuAvailability() {
     allowed.push('WMP_DIRECT', 'WMP_MOONLIGHT_PCM');
   } else if (audioPlaybackCapabilities.hasEmss) {
     if (dolby) {
-      allowed.push('EMSS_DOLBY_HARDWARE', 'EMSS_DOLBY_SOFTWARE', 'EMSS_DOLBY_MOONLIGHT_PCM');
+      allowed.push('EMSS_DOLBY_HARDWARE', 'EMSS_DOLBY_TV', 'EMSS_DOLBY_SOFTWARE');
       if (audioPlaybackCapabilities.hasDecodingMode) allowed.push('EMSS_DOLBY_HARDWARE_FALLBACK');
     } else {
-      allowed.push('EMSS_OPUS_HARDWARE', 'EMSS_OPUS_SOFTWARE', 'EMSS_OPUS_MOONLIGHT_PCM');
+      allowed.push('EMSS_OPUS_HARDWARE', 'EMSS_OPUS_TV', 'EMSS_OPUS_SOFTWARE');
       if (audioPlaybackCapabilities.hasDecodingMode) allowed.push('EMSS_OPUS_HARDWARE_FALLBACK');
       if (stereo) allowed.push('WEBAUDIO');
     }
