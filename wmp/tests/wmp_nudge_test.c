@@ -107,7 +107,7 @@ static void test_reference_four_samples(void)
     nudge(30, 103);
     assert(s_base_n == 3 && s_base_min == 30 && s_lead0 == 0);
     assert(s_corr_us == 0);
-    nudge(60, 104);
+    nudge(60, 2100);
     assert(s_base_n == 4 && s_lead0 == 30);
     /* The fourth sample immediately runs correction: +40 ms, capped at 10 ms. */
     assert(s_corr_us == 10000);
