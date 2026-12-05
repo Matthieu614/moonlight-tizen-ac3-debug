@@ -705,22 +705,8 @@
                 </div>
               </div>
             </div>
-            <div id="forceSoftwareOpusOption" class="setting-option" style="display:none">
-              <label data-i18n="Force software Opus decoding">Force software Opus decoding</label>
-              <span class="mdl-list__item-text-body" data-i18n="Decode Opus with libopus in software instead of first attempting direct hardware decoding by the TV.">
-                Decode Opus with libopus in software instead of first attempting direct hardware decoding by the TV.
-              </span>
-              <div id="forceSoftwareOpusMenu">
-                <label id="forceSoftwareOpusBtn" class="mdl-switch mdl-js-switch mdl-js-ripple-effect" for="forceSoftwareOpusSwitch">
-                  <input type="checkbox" id="forceSoftwareOpusSwitch" class="mdl-switch__input">
-                  <span class="mdl-switch__label" data-i18n="Force software Opus decoding">
-                    Force software Opus decoding
-                  </span>
-                </label>
-              </div>
-            </div>
             <div id="audioConfigOption" class="setting-option">
-              <label><span data-i18n="Audio configuration">Audio configuration</span>
+              <label><span data-i18n="Speakers setup">Speakers setup</span>
               </label>
               <span class="mdl-list__item-text-body" data-i18n="- Choose 5.1 or 7.1 surround sound for home-theater systems or use Stereo for general audio compatibility.">
                 - Choose 5.1 or 7.1 surround sound for home-theater systems or use Stereo for general audio compatibility.
@@ -733,6 +719,18 @@
                 <li class="mdl-menu__item" data-value="51Surround" data-i18n="5.1 Surround Sound">5.1 Surround Sound</li>
                 <li class="mdl-menu__item" data-value="71Surround" data-optical-incompatible="true" data-i18n="7.1 Surround Sound">7.1 Surround Sound</li>
               </ul>
+            </div>
+            <div id="forceSoftwareOpusOption" class="setting-option" style="display:none">
+              <label data-i18n="Decoder mode">Decoder mode</label>
+              <span class="mdl-list__item-text-body" data-i18n="When enabled, Moonlight will force software decoding of the audio stream before passing it to the TV.">
+                When enabled, Moonlight will force software decoding of the audio stream before passing it to the TV.
+              </span>
+              <div id="forceSoftwareOpusMenu">
+                <label id="forceSoftwareOpusBtn" class="mdl-switch mdl-js-switch mdl-js-ripple-effect" for="forceSoftwareOpusSwitch">
+                  <input type="checkbox" id="forceSoftwareOpusSwitch" class="mdl-switch__input">
+                  <span class="mdl-switch__label" data-i18n="Software">Software</span>
+                </label>
+              </div>
             </div>
             <div id="audioSyncOption" class="setting-option">
               <label data-i18n="Audio synchronization">Audio synchronization</label>
