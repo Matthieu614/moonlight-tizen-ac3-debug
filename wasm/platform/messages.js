@@ -781,6 +781,34 @@ function updatePerformanceStatsNetworkPills(onComplete) {
     finish();
   }
 }
+function updatePerformanceStatsAudioCodecLabel(codec) {
+  var displayCodec = codec === 'AC3' ? 'AC-3' :
+    (codec === 'EAC3' ? 'E-AC-3' : codec);
+  if (!displayCodec || !/^(OPUS|AC-3|E-AC-3|PCM)$/.test(displayCodec)) return;
+
+  // Keep the cached session metadata authoritative for subsequent overlay reveals.
+  if (typeof performanceStatsSessionInfoText === 'string') {
+    performanceStatsSessionInfoText = performanceStatsSessionInfoText.replace(
+      /(^Audio stream:\\s*)\\S+/m,
+      function(match, prefix) { return prefix + displayCodec; }
+    );
+  }
+
+  // The WMP codec can change after startup (for example, OPUS fallback to PCM).
+  // Update the existing audio row without rebuilding or changing the overlay layout.
+  var elements = performanceStatsOverlayElements;
+  if (!elements || !elements.textRows) return;
+  for (var i = 0; i < elements.textRows.length; i++) {
+    var slot = elements.textRows[i];
+    if (slot.kind !== 'audio' || !slot.prefixText) continue;
+    var currentPrefix = slot.prefixText.nodeValue || '';
+    setPerformanceStatsTextNode(
+      slot.prefixText,
+      currentPrefix.replace(/^\\S+/, displayCodec)
+    );
+    break;
+  }
+}
 function updatePerformanceStatsPillsFromNegotiatedAudio(message) {
   var values = String(message || '').split('|');
   var codec = values[0];
@@ -792,6 +820,7 @@ function updatePerformanceStatsPillsFromNegotiatedAudio(message) {
       (window._esplusActiveAudioCodec === 'E-AC-3' ? 'EAC3' :
         window._esplusActiveAudioCodec);
   }
+  updatePerformanceStatsAudioCodecLabel(codec);
   var channels = Number(values[1]);
   setPerformanceStatsPill('opus', codec === 'OPUS');
   setPerformanceStatsPill('dd', codec === 'AC3');
