@@ -1457,6 +1457,9 @@ function loadConfigSummarySettings(callback) {
         }
       }
       if (key === 'optimizeBitrate') setBitrateOptimizationAvailability(enabled);
+      if (key === 'gameMode' || key === 'forceVideoTexture') {
+        updateForceVideoTextureControlState();
+      }
       completeOne();
     });
   }
@@ -10893,10 +10896,45 @@ function saveAc3AudioMode() {
 
 function saveForceVideoTexture() {
   setTimeout(function() {
-    var enabled = $('#forceVideoTextureSwitch').prop('checked');
+    var input = document.getElementById('forceVideoTextureSwitch');
+    var gameModeInput = document.getElementById('gameModeSwitch');
+    if (!input || !gameModeInput) return;
+
+    if (gameModeInput.checked && input.checked) {
+      if (input.MaterialSwitch) input.MaterialSwitch.off();
+      else input.checked = false;
+    }
+
+    var enabled = input.checked;
     console.log('%c[index.js, saveForceVideoTexture]', 'color: green;', 'Saving forced WebGL VideoTexture state: ' + enabled);
     storeData('forceVideoTexture', enabled, null);
+    updateForceVideoTextureControlState();
   }, 100);
+}
+
+function updateForceVideoTextureControlState() {
+  var input = document.getElementById('forceVideoTextureSwitch');
+  var switchElement = document.getElementById('forceVideoTextureBtn');
+  var gameModeInput = document.getElementById('gameModeSwitch');
+  if (!input || !switchElement || !gameModeInput) return;
+
+  var gameModeEnabled = gameModeInput.checked;
+  if (gameModeEnabled && input.checked) {
+    if (input.MaterialSwitch) input.MaterialSwitch.off();
+    else input.checked = false;
+    storeData('forceVideoTexture', false, null).catch(function(error) {
+      console.error('[index.js, updateForceVideoTextureControlState] Could not disable WebGL VideoTexture while Game Mode is enabled:', error);
+    });
+  }
+
+  input.disabled = gameModeEnabled;
+  if (switchElement.MaterialSwitch) {
+    if (gameModeEnabled) switchElement.MaterialSwitch.disable();
+    else switchElement.MaterialSwitch.enable();
+  }
+  switchElement.setAttribute('aria-disabled', String(gameModeEnabled));
+  switchElement.classList.toggle('is-disabled', gameModeEnabled);
+  syncDisabledSwitchAppearance(input);
 }
 
 function saveAudioSync() {
@@ -11091,6 +11129,7 @@ function saveGameMode() {
     const chosenGameMode = document.getElementById('gameModeSwitch').checked;
     console.log('%c[index.js, saveGameMode]', 'color: green;', 'Saving game mode state: ' + chosenGameMode);
     storeData('gameMode', chosenGameMode, null);
+    updateForceVideoTextureControlState();
 
     // Check if the Tizen version is 9.0 or higher and the Game Mode is turned on
     if (parseFloat(platformVer) >= 9.0 && chosenGameMode) {
