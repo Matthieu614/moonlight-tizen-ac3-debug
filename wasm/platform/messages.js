@@ -324,6 +324,8 @@ window._slowOpusDecoderActive = false;
 var h264TrackRejectionClosingMessage = null;
 var videoTrackNotSupportedClosingMessage = null;
 var audioTrackNotSupportedClosingMessage = null;
+var videoTrackAddApiMessage = null;
+var audioTrackAddApiMessage = null;
 var pendingStreamDialogMessage = null;
 var pendingStreamApiMessage = null;
 var pendingMediaPipelineErrorMessage = null;
@@ -2099,6 +2101,8 @@ function handleMessage(msg) {
     var streamH264TrackRejectionMessage = h264TrackRejectionClosingMessage;
     var streamVideoTrackNotSupportedMessage = videoTrackNotSupportedClosingMessage;
     var streamAudioTrackNotSupportedMessage = audioTrackNotSupportedClosingMessage;
+    var streamVideoTrackAddApiMessage = videoTrackAddApiMessage;
+    var streamAudioTrackAddApiMessage = audioTrackAddApiMessage;
     var streamDialogMessage = pendingStreamDialogMessage;
     var streamApiMessage = pendingStreamApiMessage;
     var streamMediaPipelineErrorMessage = pendingMediaPipelineErrorMessage;
@@ -2109,6 +2113,8 @@ function handleMessage(msg) {
     h264TrackRejectionClosingMessage = null;
     videoTrackNotSupportedClosingMessage = null;
     audioTrackNotSupportedClosingMessage = null;
+    videoTrackAddApiMessage = null;
+    audioTrackAddApiMessage = null;
     pendingStreamDialogMessage = null;
     pendingStreamApiMessage = null;
     pendingMediaPipelineErrorMessage = null;
@@ -2406,8 +2412,8 @@ function handleMessage(msg) {
         ? t('The connection was interrupted because no video packets were received from the host during startup.')
         : (errorCode === -101
           ? t('The connection was interrupted because a keyframe was lost during reception. Video packets had arrived, but the client could not assemble a complete keyframe (IDR frame).')          : transitionStatusMessage));
-    var streamErrorApiMessage = streamMediaPipelineApiMessage ||
-      streamApiMessage || streamVideoTrackCloseApiMessage || null;
+    var streamErrorApiMessage = streamVideoTrackAddApiMessage || streamAudioTrackAddApiMessage ||
+      streamMediaPipelineApiMessage || streamApiMessage || streamVideoTrackCloseApiMessage || null;
     // Keep the ESPlusPlayer engine and failing startup stage identifiable in the dialog,
     // while leaving the full ML-ERROR record exclusively in DEBUG_MODE logs.
     streamErrorApiMessage = formatESPlusPlayerStartupDiagnostic(streamErrorApiMessage);
@@ -2840,81 +2846,44 @@ function handleMessage(msg) {
   } else if (msg.indexOf('AudioTrackNotSupportedMsg: ') === 0) {
     if (window._streamStartupFailureHandled) return;
     var audioTrackDetails = msg.replace('AudioTrackNotSupportedMsg: ', '').split('|');
+    audioTrackNotSupportedClosingMessage = t('Failed to create the audio track for streaming.');
     if (audioTrackDetails.length === 5 &&
         audioTrackDetails.every(function(value) { return value.trim() !== ''; })) {
-      var audioTrackCodec = audioTrackDetails[0].trim();
-      var audioTrackEmssMode = audioTrackDetails[1].trim();
-      var audioStreamCodec = audioTrackDetails[2].trim();
-      var audioSelectedMode = audioTrackDetails[3].trim();
-      var audioTrackOperationResult = audioTrackDetails[4].trim();
-      if (audioSelectedMode === 'Hardware') {
-        audioTrackNotSupportedClosingMessage = t(
-          'EMSS rejected the %1$s track (EMSS decoding mode: %2$s) for the %3$s stream requested in %4$s mode (OperationResult: %5$s). The TV does not support the requested hardware decoding configuration. Change the audio decoding mode in Settings and try another option.',
-          audioTrackCodec, audioTrackEmssMode, audioStreamCodec, audioSelectedMode, audioTrackOperationResult);
-      } else {
-        audioTrackNotSupportedClosingMessage = t(
-          'EMSS rejected the %1$s track (EMSS decoding mode: %2$s) for the %3$s stream requested in %4$s mode (OperationResult: %5$s). This audio-track configuration is not supported by EMSS on this TV. Change the audio decoding mode in Settings and try another option.',
-          audioTrackCodec, audioTrackEmssMode, audioStreamCodec, audioSelectedMode, audioTrackOperationResult);
-      }
-      $('#loadingSpinnerMessage').text(audioTrackNotSupportedClosingMessage);
+      audioTrackAddApiMessage = 'EMSS AddTrack(audio) returned kNotSupported (' + audioTrackDetails[4].trim() +
+        '); track: ' + audioTrackDetails[0].trim() + '; EMSS decoding mode: ' +
+        audioTrackDetails[1].trim() + '; stream codec: ' + audioTrackDetails[2].trim() +
+        '; selected decoding mode: ' + audioTrackDetails[3].trim() + '.';
     } else {
-      audioTrackNotSupportedClosingMessage = t('EMSS rejected the selected audio-track configuration.');
-      $('#loadingSpinnerMessage').text(audioTrackNotSupportedClosingMessage);
+      audioTrackAddApiMessage = 'EMSS AddTrack(audio) returned kNotSupported.';
     }
+    $('#loadingSpinnerMessage').text(audioTrackNotSupportedClosingMessage);
   } else if (msg.indexOf('VideoTrackNotSupportedMsg: ') === 0) {
     if (window._streamStartupFailureHandled) return;
     var videoTrackDetails = msg.replace('VideoTrackNotSupportedMsg: ', '').split('|');
+    videoTrackNotSupportedClosingMessage = t('Failed to create the video track for streaming.');
     if (videoTrackDetails.length === 6 &&
         videoTrackDetails.every(function(value) { return value.trim() !== ''; })) {
-      var videoTrackCodec = videoTrackDetails[0].trim();
-      var videoTrackMimeType = videoTrackDetails[1].trim();
-      var videoTrackWidth = videoTrackDetails[2].trim();
-      var videoTrackHeight = videoTrackDetails[3].trim();
-      var videoTrackFrameRate = videoTrackDetails[4].trim();
-      var videoTrackOperationResult = videoTrackDetails[5].trim();
-      videoTrackNotSupportedClosingMessage = t(
-        'The TV does not support the requested video-track configuration (codec: %1$s; MIME/profile: %2$s; resolution: %3$s×%4$s; frame rate: %5$s FPS; decoding mode: Hardware; EMSS: kNotSupported, %6$s). The result does not identify which configuration parameter is unsupported.',
-        videoTrackCodec, videoTrackMimeType, videoTrackWidth, videoTrackHeight,
-        videoTrackFrameRate, videoTrackOperationResult);
+      videoTrackAddApiMessage = 'EMSS AddTrack(video) returned kNotSupported (' + videoTrackDetails[5].trim() +
+        '); codec: ' + videoTrackDetails[0].trim() + '; MIME/profile: ' + videoTrackDetails[1].trim() +
+        '; resolution: ' + videoTrackDetails[2].trim() + 'x' + videoTrackDetails[3].trim() +
+        '; frame rate: ' + videoTrackDetails[4].trim() + ' FPS; decoding mode: Hardware.';
     } else {
-      videoTrackNotSupportedClosingMessage = t('Failed to create the video track in the player (EMSS: kNotSupported).');
+      videoTrackAddApiMessage = 'EMSS AddTrack(video) returned kNotSupported.';
     }
     $('#loadingSpinnerMessage').text(videoTrackNotSupportedClosingMessage);
   } else if (msg.indexOf('VideoTrackConfigInvalidMsg: ') === 0) {
     if (window._streamStartupFailureHandled) return;
     var invalidVideoConfig = msg.replace('VideoTrackConfigInvalidMsg: ', '').split('|');
+    videoTrackNotSupportedClosingMessage = t('Failed to create the video track for streaming.');
     if (invalidVideoConfig.length === 7 &&
         invalidVideoConfig.every(function(value) { return value.trim() !== ''; })) {
-      var invalidVideoConfigReason = invalidVideoConfig[0].trim();
-      var invalidVideoConfigCodec = invalidVideoConfig[1].trim();
-      var invalidVideoConfigMime = invalidVideoConfig[2].trim();
-      var invalidVideoConfigWidth = invalidVideoConfig[3].trim();
-      var invalidVideoConfigHeight = invalidVideoConfig[4].trim();
-      var invalidVideoConfigFps = invalidVideoConfig[5].trim();
-      var invalidVideoConfigResult = invalidVideoConfig[6].trim();
-      var invalidVideoConfigDetails = t(
-        'Requested video-track configuration: codec %1$s; MIME/profile %2$s; resolution %3$s×%4$s; frame rate %5$s FPS; decoding mode Hardware; OperationResult %6$s.',
-        invalidVideoConfigCodec, invalidVideoConfigMime, invalidVideoConfigWidth,
-        invalidVideoConfigHeight, invalidVideoConfigFps, invalidVideoConfigResult);
-      switch (invalidVideoConfigReason) {
-        case 'kConfigInvalidCodec':
-          videoTrackNotSupportedClosingMessage = t('EMSS reports that the requested video codec configuration is invalid. %1$s', invalidVideoConfigDetails);
-          break;
-        case 'kConfigInvalidFramerate':
-          videoTrackNotSupportedClosingMessage = t('EMSS reports that the requested video frame rate is invalid. %1$s', invalidVideoConfigDetails);
-          break;
-        case 'kConfigInvalidResolution':
-          videoTrackNotSupportedClosingMessage = t('EMSS reports that the requested video resolution is invalid. %1$s', invalidVideoConfigDetails);
-          break;
-        case 'kConfigInvalidMimeType':
-          videoTrackNotSupportedClosingMessage = t('EMSS reports that the requested video MIME type is invalid. %1$s', invalidVideoConfigDetails);
-          break;
-        default:
-          videoTrackNotSupportedClosingMessage = t('EMSS reports that the requested video-track configuration is invalid, but does not identify the parameter. %1$s', invalidVideoConfigDetails);
-          break;
-      }
+      videoTrackAddApiMessage = 'EMSS AddTrack(video) returned ' + invalidVideoConfig[0].trim() +
+        ' (' + invalidVideoConfig[6].trim() + '); codec: ' + invalidVideoConfig[1].trim() +
+        '; MIME/profile: ' + invalidVideoConfig[2].trim() + '; resolution: ' +
+        invalidVideoConfig[3].trim() + 'x' + invalidVideoConfig[4].trim() +
+        '; frame rate: ' + invalidVideoConfig[5].trim() + ' FPS; decoding mode: Hardware.';
     } else {
-      videoTrackNotSupportedClosingMessage = t('Failed to create the video track in the player.');
+      videoTrackAddApiMessage = 'EMSS AddTrack(video) reported an invalid track configuration.';
     }
     $('#loadingSpinnerMessage').text(videoTrackNotSupportedClosingMessage);
   } else if (msg.indexOf('H264TrackRejectedMsg: ') === 0) {
