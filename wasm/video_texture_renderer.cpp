@@ -255,17 +255,19 @@ bool VideoTextureRenderer::CreateProgram() {
   glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
 
   glUseProgram(m_Program);
-  glUniform1i(glGetUniformLocation(m_Program, "s_texture"), 0);
+  const GLint textureLocation = glGetUniformLocation(m_Program, "s_texture");
   m_TexcoordScaleLocation = glGetUniformLocation(m_Program, "v_scale");
 
   const GLint positionLocation = glGetAttribLocation(m_Program, "a_position");
   const GLint texcoordLocation = glGetAttribLocation(m_Program, "a_texCoord");
-  if (!m_VertexBuffer || positionLocation < 0 || texcoordLocation < 0 ||
-      m_TexcoordScaleLocation < 0 || glGetError() != GL_NO_ERROR) {
+  if (!m_VertexBuffer || textureLocation < 0 || positionLocation < 0 ||
+      texcoordLocation < 0 || m_TexcoordScaleLocation < 0 ||
+      glGetError() != GL_NO_ERROR) {
     emscripten_log(EM_LOG_ERROR, "[VideoTexture] Failed to initialize shader attributes or vertex buffer");
     glUseProgram(0);
     return false;
   }
+  glUniform1i(textureLocation, 0);
 
   glEnableVertexAttribArray(static_cast<GLuint>(positionLocation));
   glVertexAttribPointer(static_cast<GLuint>(positionLocation), 2, GL_FLOAT, GL_FALSE, 0, nullptr);
