@@ -331,8 +331,9 @@ class MoonlightInstance {
   STREAM_CONFIGURATION m_StreamConfig;
   bool m_Running;
 
-  pthread_t m_ConnectionThread;
-  pthread_t m_InputThread;
+  // A startup failure can request teardown before the connection worker exists.
+  pthread_t m_ConnectionThread{0};
+  pthread_t m_InputThread{0};
 
   OpusMSDecoder* m_OpusDecoder;
 
