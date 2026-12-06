@@ -10877,7 +10877,7 @@ function saveForceVideoTexture() {
     if (!input || !switchElement || !gameModeInput) return;
 
     var selectedEngine = $('#selectStreamingEngine').attr('data-value') || 'EMSS';
-    if ((gameModeInput.checked || selectedEngine !== 'EMSS') && input.checked) {
+    if (selectedEngine !== 'EMSS' && input.checked) {
       if (switchElement.MaterialSwitch) switchElement.MaterialSwitch.off();
       else input.checked = false;
     }
@@ -10893,30 +10893,46 @@ function updateForceVideoTextureControlState() {
   var input = document.getElementById('forceVideoTextureSwitch');
   var switchElement = document.getElementById('forceVideoTextureBtn');
   var gameModeInput = document.getElementById('gameModeSwitch');
-  if (!input || !switchElement || !gameModeInput) return;
+  var gameModeSwitchElement = document.getElementById('gameModeBtn');
+  if (!input || !switchElement || !gameModeInput || !gameModeSwitchElement) return;
 
+  var forceVideoTextureEnabled = input.checked;
   var gameModeEnabled = gameModeInput.checked;
   var engineValue = $('#selectStreamingEngine').attr('data-value');
   var engineKnown = audioPlaybackSettingsLoadState.streamingEngine === true;
   var emssSelected = engineKnown && engineValue === 'EMSS';
-  var controlDisabled = gameModeEnabled || !emssSelected;
 
-  if (gameModeEnabled && input.checked) {
-    if (switchElement.MaterialSwitch) switchElement.MaterialSwitch.off();
-    else input.checked = false;
-    storeData('forceVideoTexture', false, null).catch(function(error) {
-      console.error('[index.js, updateForceVideoTextureControlState] Could not disable WebGL VideoTexture while Game Mode is enabled:', error);
+  // VideoTexture requires Game Mode to be off. Resolve conflicting restored
+  // preferences in favor of the explicitly enabled experimental renderer.
+  if (forceVideoTextureEnabled && gameModeEnabled) {
+    if (gameModeSwitchElement.MaterialSwitch) gameModeSwitchElement.MaterialSwitch.off();
+    else gameModeInput.checked = false;
+    gameModeEnabled = false;
+    storeData('gameMode', false, null).catch(function(error) {
+      console.error('[index.js, updateForceVideoTextureControlState] Could not disable Game Mode while WebGL VideoTexture is enabled:', error);
     });
   }
 
-  input.disabled = controlDisabled;
+  var forceVideoTextureDisabled = gameModeEnabled || !emssSelected;
+  var gameModeDisabled = forceVideoTextureEnabled;
+
+  input.disabled = forceVideoTextureDisabled;
   if (switchElement.MaterialSwitch) {
-    if (controlDisabled) switchElement.MaterialSwitch.disable();
+    if (forceVideoTextureDisabled) switchElement.MaterialSwitch.disable();
     else switchElement.MaterialSwitch.enable();
   }
-  switchElement.setAttribute('aria-disabled', String(controlDisabled));
-  switchElement.classList.toggle('is-disabled', controlDisabled);
+  switchElement.setAttribute('aria-disabled', String(forceVideoTextureDisabled));
+  switchElement.classList.toggle('is-disabled', forceVideoTextureDisabled);
   syncDisabledSwitchAppearance(input);
+
+  gameModeInput.disabled = gameModeDisabled;
+  if (gameModeSwitchElement.MaterialSwitch) {
+    if (gameModeDisabled) gameModeSwitchElement.MaterialSwitch.disable();
+    else gameModeSwitchElement.MaterialSwitch.enable();
+  }
+  gameModeSwitchElement.setAttribute('aria-disabled', String(gameModeDisabled));
+  gameModeSwitchElement.classList.toggle('is-disabled', gameModeDisabled);
+  syncDisabledSwitchAppearance(gameModeInput);
 
   // WebGL VideoTexture is currently tested only at 30 FPS.
   updateH264FramerateConstraint();
