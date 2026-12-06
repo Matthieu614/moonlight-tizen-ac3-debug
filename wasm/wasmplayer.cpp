@@ -785,16 +785,27 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
   }
   ClLogMessage("Closed\n");
 
-  // Resolve legacy WMP labels to the equivalent EMSS route. The selector's
-  // Direct / Process in Moonlight choices are shared by both streaming engines,
-  // while EMSS needs the codec-specific route identifier.
-  // The Samsung WASM headers bundled with the current Tizen build environment
-  // do not declare GetAvailableApis(). Do not infer AddTrack callback availability
-  // from EmssVersionInfo feature flags: they describe separate capabilities, not
-  // the WASM Player version. Until a supported runtime version query is available,
-  // use the synchronous overload, which remains available on legacy devices.
-  constexpr bool supportsAsyncAddTrack = false;
-  ClLogMessage("WASM Player runtime version query unavailable; using synchronous AddTrack\n");
+  // AddTrack(callback) was introduced in WASM Player API level 3.
+  // Query the runtime API information instead of inferring this from Tizen or
+  // from unrelated EmssVersionInfo feature flags.
+  const auto availableApis = samsung::wasm::GetAvailableApis();
+  const auto emssApi = std::find_if(
+    availableApis.begin(), availableApis.end(),
+    [](const samsung::wasm::TizenTVApiInfo& api) {
+      return api.name == "ElementaryMediaStreamSource";
+    });
+  const bool supportsAsyncAddTrack = emssApi != availableApis.end() &&
+    std::any_of(emssApi->api_levels.begin(), emssApi->api_levels.end(),
+      [](uint32_t apiLevel) { return apiLevel >= 3; });
+
+  if (emssApi != availableApis.end()) {
+    ClLogMessage(
+      "WASM Player runtime version: %s; asynchronous AddTrack %s (API level 3)\\n",
+      emssApi->version.c_str(), supportsAsyncAddTrack ? "available" : "unavailable");
+  } else {
+    ClLogMessage(
+      "WASM Player runtime version information unavailable; using synchronous AddTrack\\n");
+  }
 
   if (g_Instance->m_AudioBackend == AudioBackend::Emss) {
     if (g_Instance->m_AudioPlaybackMode == "WMP_DIRECT") {
