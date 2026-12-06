@@ -13,24 +13,27 @@
 namespace {
 
 constexpr char kVertexShader[] =
-  "varying vec2 v_texCoord;               \n"
-  "attribute vec4 a_position;             \n"
-  "attribute vec2 a_texCoord;             \n"
-  "uniform vec2 v_scale;                  \n"
-  "void main()                            \n"
-  "{                                      \n"
-  "    v_texCoord = v_scale * a_texCoord; \n"
-  "    gl_Position = a_position;          \n"
+  "#version 300 es                          \n"
+  "in vec4 a_position;                       \n"
+  "in vec2 a_texCoord;                       \n"
+  "out vec2 v_texCoord;                      \n"
+  "uniform vec2 v_scale;                     \n"
+  "void main()                               \n"
+  "{                                         \n"
+  "    v_texCoord = v_scale * a_texCoord;    \n"
+  "    gl_Position = a_position;             \n"
   "}";
 
 constexpr char kFragmentShaderExternal[] =
-  "#extension GL_OES_EGL_image_external : require       \n"
-  "precision mediump float;                             \n"
-  "varying vec2 v_texCoord;                             \n"
-  "uniform samplerExternalOES s_texture;                \n"
-  "void main()                                          \n"
-  "{                                                    \n"
-  "    gl_FragColor = texture2D(s_texture, v_texCoord); \n"
+  "#version 300 es                                           \n"
+  "#extension GL_OES_EGL_image_external_essl3 : require      \n"
+  "precision mediump float;                                  \n"
+  "in vec2 v_texCoord;                                       \n"
+  "uniform samplerExternalOES s_texture;                     \n"
+  "out vec4 fragColor;                                       \n"
+  "void main()                                               \n"
+  "{                                                         \n"
+  "    fragColor = texture(s_texture, v_texCoord);           \n"
   "}";
 
 GLuint CompileShader(GLenum type, const char* source) {
@@ -109,7 +112,7 @@ bool VideoTextureRenderer::InitializeSurface(int width, int height) {
   }
   m_SdlInitialized = true;
 
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
   SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
@@ -177,7 +180,7 @@ bool VideoTextureRenderer::InitializeSurface(int width, int height) {
 
   m_Initialized = true;
   SetCanvasVisible(true);
-  emscripten_log(EM_LOG_CONSOLE, "[VideoTexture] SDL2/WebGL 1 rendering surface initialized (%dx%d)", width, height);
+  emscripten_log(EM_LOG_CONSOLE, "[VideoTexture] SDL2/WebGL 2 rendering surface initialized (%dx%d)", width, height);
   return true;
 }
 
