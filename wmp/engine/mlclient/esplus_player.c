@@ -2138,16 +2138,16 @@ int esplus_set_video_info(const wmp_esplus_video_info_t *info)
     if (info) {
         uint32_t registered_format = 0;
         switch (info->mime_type) {
-        case WMP_ESPLUS_VIDEO_MIME_H264: registered_format = VIDEO_FORMAT_H264; break;
-        case WMP_ESPLUS_VIDEO_MIME_HEVC: registered_format = VIDEO_FORMAT_H265; break;
-        case WMP_ESPLUS_VIDEO_MIME_AV1: registered_format = VIDEO_FORMAT_AV1; break;
+        case WMP_ESPLUS_VIDEO_MIME_H264: registered_format = VIDEO_FORMAT_MASK_H264; break;
+        case WMP_ESPLUS_VIDEO_MIME_HEVC: registered_format = VIDEO_FORMAT_MASK_H265; break;
+        case WMP_ESPLUS_VIDEO_MIME_AV1: registered_format = VIDEO_FORMAT_MASK_AV1; break;
         default: registered_format = 0; break;
         }
         __atomic_store_n(&esplus_stats.video_format, registered_format, __ATOMIC_RELAXED);
         __atomic_store_n(&esplus_stats.video_width, info->width, __ATOMIC_RELAXED);
         __atomic_store_n(&esplus_stats.video_height, info->height, __ATOMIC_RELAXED);
         __atomic_store_n(&esplus_stats.video_fps,
-            info->frame_rate ? info->frame_rate : info->frame_rate_num, __ATOMIC_RELAXED);
+            info->frame_rate ? info->frame_rate : (info->frame_rate_den ? info->frame_rate_num / info->frame_rate_den : info->frame_rate_num), __ATOMIC_RELAXED);
         void *codec_copy = NULL;
         if (info->codec_data && info->codec_data_size) {
             codec_copy = malloc(info->codec_data_size);
@@ -3013,6 +3013,10 @@ int esplus_recover_opus_as_pcm(const wmp_esplus_audio_info_t *pcm_info)
         return -1;
     }
     VidEsplus_ResetAfterPlayerRebuild();
+    /* The failed OPUS registration is not the replacement track's metadata. */
+    __atomic_store_n(&esplus_stats.audio_codec, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&esplus_stats.audio_channels, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&esplus_stats.audio_sample_rate, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&s_need_idr, 1, __ATOMIC_RELEASE);
     if (esplus_set_window(width, height) != 0) {
         MLT("OPUS fallback: video window recreation failed");
