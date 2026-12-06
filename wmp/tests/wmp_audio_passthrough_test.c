@@ -255,6 +255,7 @@ static void test_dolby_passthrough(int eac3, const audio_test_layout_t *layout)
     submit_audio_sample(&callbacks, (char *)frame, sizeof(frame));
     assert(g_submit_count == 1);
     assert(__atomic_load_n(&esplus_stats.audio_codec, __ATOMIC_RELAXED) == (eac3 ? 3u : 2u));
+    assert(__atomic_load_n(&esplus_stats.audio_input_codec, __ATOMIC_RELAXED) == (eac3 ? 3u : 2u));
     assert(g_last_packet.type == WMP_ESPLUS_STREAM_AUDIO);
     assert(g_last_packet.data == frame && g_last_packet.size == sizeof(frame));
     assert(g_last_packet.pts_ns == 123456789ull);
@@ -285,6 +286,7 @@ static void test_dolby_to_pcm_when_moonlight_processing_is_selected(int eac3,
     assert(g_dolby_decoder_channels == layout->channels);
     assert(g_audio_info.mime_type == WMP_ESPLUS_AUDIO_MIME_PCM_S16LE);
     assert(__atomic_load_n(&esplus_stats.audio_codec, __ATOMIC_RELAXED) == 4u);
+    assert(__atomic_load_n(&esplus_stats.audio_input_codec, __ATOMIC_RELAXED) == (eac3 ? 3u : 2u));
     assert(g_audio_info.channels == (uint32_t)layout->channels);
     assert(g_audio_info.sample_rate == 48000);
 
@@ -384,6 +386,7 @@ static void test_opus_passthrough(const audio_test_layout_t *layout)
     assert(g_last_packet.pts_ns == 987654321ull);
     assert(g_last_packet.duration_ns == 10000000ull);
     assert(AudEsplus_GetActiveAudioCodec() == 1);
+    assert(__atomic_load_n(&esplus_stats.audio_input_codec, __ATOMIC_RELAXED) == 1u);
     callbacks.cleanup();
 }
 
@@ -422,6 +425,7 @@ static void test_opus_to_eac3_when_dd_is_requested(const audio_test_layout_t *la
     assert(g_last_packet.duration_ns == 32000000ull);
     assert(g_last_packet.pts_ns == 765432100ull);
     assert(AudEsplus_GetActiveAudioCodec() == 5);
+    assert(__atomic_load_n(&esplus_stats.audio_input_codec, __ATOMIC_RELAXED) == 1u);
     assert(esplus_stats.audio_input_channels == (uint32_t)layout->channels);
     assert(esplus_stats.audio_transcode_latency_us == 2300);
     callbacks.cleanup();
@@ -498,6 +502,7 @@ static void test_opus_software_fallback(const audio_test_layout_t *layout)
     assert(g_last_packet.duration_ns == 10000000ull);
     assert(g_last_packet.pts_ns == 20000000ull);
     assert(AudEsplus_GetActiveAudioCodec() == 4);
+    assert(__atomic_load_n(&esplus_stats.audio_input_codec, __ATOMIC_RELAXED) == 1u);
 
     callbacks.cleanup();
 }
