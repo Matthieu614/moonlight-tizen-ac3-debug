@@ -1134,14 +1134,14 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
         opus_software_decoder_init(config);
 
     __atomic_store_n(&s_audio_codec_candidate,
-        s_dolby_software_active ? (s_dolby_mime == WMP_ESPLUS_AUDIO_MIME_EAC3 ? 7 : 6) : (s_opus_software_active ? 4 :
+        (s_dolby_software_active || s_opus_software_active) ? 4 :
             (s_dolby ? (s_dolby_mime == WMP_ESPLUS_AUDIO_MIME_EAC3 ? 3 : 2)
-                     : (s_opus_eac3_transcoding ? 5 : 1))),
+                     : (s_opus_eac3_transcoding ? 5 : 1)),
         __ATOMIC_RELEASE);
     __atomic_store_n(&esplus_stats.audio_codec,
-        s_dolby_software_active ? (s_dolby_mime == WMP_ESPLUS_AUDIO_MIME_EAC3 ? 7u : 6u) : (s_opus_software_active ? 4u :
+        (s_dolby_software_active || s_opus_software_active) ? 4u :
             (s_dolby ? (s_dolby_mime == WMP_ESPLUS_AUDIO_MIME_EAC3 ? 3u : 2u)
-                     : (s_opus_eac3_transcoding ? 5u : 1u))),
+                     : (s_opus_eac3_transcoding ? 5u : 1u)),
         __ATOMIC_RELAXED);
     __atomic_store_n(&esplus_stats.audio_channels, (uint32_t)s_channel_count, __ATOMIC_RELAXED);
     __atomic_store_n(&esplus_stats.audio_sample_rate,
@@ -1305,8 +1305,7 @@ static void ar_decodePlay(char *data, int len)
         if (__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
             __atomic_store_n(&esplus_stats.audio_transcode_latency_us,
                 dolby_pcm_decoder_average_latency_us(), __ATOMIC_RELAXED);
-        audio_submit_or_queue(&packet,
-            s_dolby_mime == WMP_ESPLUS_AUDIO_MIME_EAC3 ? 7 : 6);
+        audio_submit_or_queue(&packet, 4);
         goto producer_done;
     }
 
