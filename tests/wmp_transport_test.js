@@ -29,6 +29,14 @@ assert.ok(commonJs.includes("const canvas = document.getElementById('canvas')") 
   commonJs.includes("typeof canvas.getContext !== 'function'") &&
   commonJs.includes('canvas: canvas,'),
   'Emscripten SDL/WebGL must receive the existing HTML canvas explicitly through Module.canvas');
+const emssStopWorkerThreadJoin = emssStopWorker.slice(
+  emssStopWorker.indexOf('// We must join the connection thread first'),
+  emssStopWorker.indexOf('// Force raise all modifier keys')
+);
+assert.ok(emssStopWorkerThreadJoin.includes('if (g_Instance->m_ConnectionThread != 0)') &&
+  emssStopWorkerThreadJoin.includes('pthread_join(g_Instance->m_ConnectionThread, NULL)') &&
+  emssStopWorkerThreadJoin.includes('g_Instance->m_ConnectionThread = 0'),
+  'EMSS startup teardown must skip pthread_join when no connection worker was created');
 const avocInvestigation = fs.readFileSync(path.join(__dirname, '../wmp/AVOC-TIZEN60-INVESTIGATION.md'), 'utf8');
 // EMSS terminal notification is a teardown-complete signal, not a stop request.
 const emssStopHandler = emssMain.slice(
