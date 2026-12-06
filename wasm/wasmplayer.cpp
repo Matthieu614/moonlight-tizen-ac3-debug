@@ -2,6 +2,7 @@
 #include "video_texture_renderer.hpp"
 
 #include <cmath>
+#include <algorithm>
 
 #include <condition_variable>
 #include <chrono>
@@ -26,6 +27,7 @@
 #include "samsung/wasm/elementary_video_track_config.h"
 #include "samsung/html/html_media_element_listener.h"
 #include "samsung/wasm/operation_result.h"
+#include "samsung/wasm/tizen_tv_api_info.h"
 
 #define INITIAL_DECODE_BUFFER_LEN 1024 * 1024
 #define MAX_SPS_EXTRA_SIZE 32
@@ -1091,10 +1093,28 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       1, // Framerate: Denominator
     };
 
-    // The callback overload was introduced with WASM Player API level 3. On
-    // older EMSS implementations, retain the synchronous overload for compatibility.
-    const auto videoEmssVersion = samsung::wasm::EmssVersionInfo::Create();
-    if (videoEmssVersion.has_decoding_mode) {
+    // The callback AddTrack overload is available from ElementaryMediaStreamSource
+    // API level 3. Detect that API level directly; has_decoding_mode is a separate
+    // capability flag and must not be used as a proxy for API version.
+    const auto availableApis = samsung::wasm::GetAvailableApis();
+    const auto emssApi = std::find_if(
+      availableApis.begin(), availableApis.end(),
+      [](const samsung::wasm::TizenTVApiInfo& api) {
+        return api.name == "ElementaryMediaStreamSource";
+      }
+    );
+    const bool supportsAsyncAddTrack =
+      emssApi != availableApis.end() &&
+      std::find(emssApi->api_levels.begin(), emssApi->api_levels.end(), 3u) != emssApi->api_levels.end();
+
+    if (emssApi != availableApis.end()) {
+      ClLogMessage("ElementaryMediaStreamSource API version %s; asynchronous AddTrack %s\\n",
+        emssApi->version.c_str(), supportsAsyncAddTrack ? "available" : "unavailable");
+    } else {
+      ClLogMessage("ElementaryMediaStreamSource API version unavailable; using synchronous AddTrack\\n");
+    }
+
+    if (supportsAsyncAddTrack) {
       {
         std::lock_guard<std::mutex> lock(g_Instance->m_Mutex);
         g_Instance->m_VideoTrackAddCompleted = false;
