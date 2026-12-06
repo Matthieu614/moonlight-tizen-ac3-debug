@@ -1190,6 +1190,40 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       (videoFormat & VIDEO_FORMAT_H264) ? "H.264" :
       (videoFormat & (VIDEO_FORMAT_H265 | VIDEO_FORMAT_H265_MAIN10)) ? "HEVC" :
       (videoFormat & (VIDEO_FORMAT_AV1_MAIN8 | VIDEO_FORMAT_AV1_MAIN10)) ? "AV1" : "unknown";
+
+    auto reportVideoTrackAddFailure = [&](EmssOperationResult result) -> int {
+      const int operationResult = static_cast<int>(result);
+      if (result == EmssOperationResult::kNotSupported) {
+        PostToJs(std::string("VideoTrackNotSupportedMsg: ") + videoCodecName + "|" +
+          mimetype + "|" + std::to_string(width) + "|" + std::to_string(height) + "|" +
+          std::to_string(redrawRate) + "|" + std::to_string(operationResult));
+        return ERROR_VIDEO_TRACK_NOT_SUPPORTED;
+      }
+
+      const char* invalidConfigResult = nullptr;
+      switch (result) {
+        case EmssOperationResult::kConfigInvalidCodec:
+        case EmssOperationResult::kConfigInvalidFramerate:
+        case EmssOperationResult::kConfigInvalidResolution:
+        case EmssOperationResult::kConfigInvalidMimeType:
+        case EmssOperationResult::kConfigInvalid:
+          invalidConfigResult = result == EmssOperationResult::kConfigInvalidCodec ? "kConfigInvalidCodec" :
+            result == EmssOperationResult::kConfigInvalidFramerate ? "kConfigInvalidFramerate" :
+            result == EmssOperationResult::kConfigInvalidResolution ? "kConfigInvalidResolution" :
+            result == EmssOperationResult::kConfigInvalidMimeType ? "kConfigInvalidMimeType" :
+            "kConfigInvalid";
+          break;
+        default:
+          break;
+      }
+      if (invalidConfigResult) {
+        PostToJs(std::string("VideoTrackConfigInvalidMsg: ") + invalidConfigResult + "|" +
+          videoCodecName + "|" + mimetype + "|" + std::to_string(width) + "|" +
+          std::to_string(height) + "|" + std::to_string(redrawRate) + "|" +
+          std::to_string(operationResult));
+      }
+      return ERROR_VIDEO_TRACK_ADD_FAILED;
+    };
     const samsung::wasm::ElementaryVideoTrackConfig videoTrackConfig {
       mimetype, // MIME-type: Selected Video Format
       {}, // Extradata: Empty
@@ -1234,13 +1268,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           "EMSS rejected the asynchronous video track registration request "
           "(OperationResult=%d; %s, %dx%d at %d FPS)\n",
           operationResult, mimetype, width, height, redrawRate);
-        if (add_track_request.operation_result == EmssOperationResult::kNotSupported) {
-          PostToJs(std::string("VideoTrackNotSupportedMsg: ") + videoCodecName + "|" +
-            mimetype + "|" + std::to_string(width) + "|" + std::to_string(height) + "|" +
-            std::to_string(redrawRate) + "|" + std::to_string(operationResult));
-          return ERROR_VIDEO_TRACK_NOT_SUPPORTED;
-        }
-        return ERROR_VIDEO_TRACK_ADD_FAILED;
+        return reportVideoTrackAddFailure(add_track_request.operation_result);
       }
 
       if (!g_Instance->WaitFor(&g_Instance->m_EmssVideoTrackAdded, [] {
@@ -1258,13 +1286,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         ClLogMessage(
           "EMSS rejected the asynchronous video track (OperationResult=%d; %s, %dx%d at %d FPS)\n",
           operationResult, mimetype, width, height, redrawRate);
-        if (operationResult == static_cast<int>(EmssOperationResult::kNotSupported)) {
-          PostToJs(std::string("VideoTrackNotSupportedMsg: ") + videoCodecName + "|" +
-            mimetype + "|" + std::to_string(width) + "|" + std::to_string(height) + "|" +
-            std::to_string(redrawRate) + "|" + std::to_string(operationResult));
-          return ERROR_VIDEO_TRACK_NOT_SUPPORTED;
-        }
-        return ERROR_VIDEO_TRACK_ADD_FAILED;
+        return reportVideoTrackAddFailure(static_cast<EmssOperationResult>(operationResult));
       }
     } else {
       ClLogMessage(
