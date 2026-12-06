@@ -1,6 +1,7 @@
 #include "video_texture_renderer.hpp"
 
 #include <string>
+#include <cstring>
 
 #include <emscripten.h>
 #include <emscripten/html5.h>
@@ -65,8 +66,9 @@ GLuint CompileShader(GLenum type, const char* source) {
 VideoTextureRenderer::~VideoTextureRenderer() {
   Stop();
   if (m_Initialized && emscripten_is_main_runtime_thread()) {
-    SDL_GL_MakeCurrent(m_Window, m_GlContext);
-    DestroyGlResources();
+    if (SDL_GL_MakeCurrent(m_Window, m_GlContext) == 0) {
+      DestroyGlResources();
+    }
     if (m_GlContext) {
       SDL_GL_DeleteContext(m_GlContext);
       m_GlContext = nullptr;
@@ -112,12 +114,19 @@ bool VideoTextureRenderer::InitializeSurface(int width, int height) {
   }
   m_SdlInitialized = true;
 
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-  SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-  SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
-  SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
-  SDL_GL_SetSwapInterval(1);
+  if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3) != 0 ||
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0) != 0 ||
+      SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1) != 0 ||
+      SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0) != 0 ||
+      SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0) != 0) {
+    emscripten_log(EM_LOG_ERROR, "[VideoTexture] Could not configure the GLES 3 context: %s", SDL_GetError());
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    m_SdlInitialized = false;
+    return false;
+  }
+  if (SDL_GL_SetSwapInterval(1) != 0) {
+    emscripten_log(EM_LOG_WARN, "[VideoTexture] Could not enable the swap interval: %s", SDL_GetError());
+  }
 
   m_Window = SDL_CreateWindow(
     "Moonlight VideoTexture",
@@ -148,7 +157,25 @@ bool VideoTextureRenderer::InitializeSurface(int width, int height) {
     return false;
   }
 
-  // The fragment shader's required extension is the authoritative capability check.
+  GLint glMajorVersion = 0;
+  glGetIntegerv(GL_MAJOR_VERSION, &glMajorVersion);
+  const GLubyte* glVersion = glGetString(GL_VERSION);
+  const GLenum versionQueryError = glGetError();
+  if (versionQueryError != GL_NO_ERROR || glMajorVersion < 3) {
+    emscripten_log(EM_LOG_ERROR,
+      "[VideoTexture] WebGL 2 / GLES 3 is required (GL_VERSION=%s, major=%d, error=0x%x)",
+      glVersion ? reinterpret_cast<const char*>(glVersion) : "unavailable",
+      glMajorVersion, versionQueryError);
+    SDL_GL_DeleteContext(m_GlContext);
+    m_GlContext = nullptr;
+    SDL_DestroyWindow(m_Window);
+    m_Window = nullptr;
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    m_SdlInitialized = false;
+    return false;
+  }
+  emscripten_log(EM_LOG_CONSOLE, "[VideoTexture] OpenGL context: %s",
+    glVersion ? reinterpret_cast<const char*>(glVersion) : "unknown");
 
   glViewport(0, 0, width, height);
   glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
