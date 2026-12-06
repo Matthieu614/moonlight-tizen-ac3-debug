@@ -1227,10 +1227,11 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           videoCodecName + "|" + mimetype + "|" + std::to_string(width) + "|" +
           std::to_string(height) + "|" + std::to_string(redrawRate) + "|" +
           std::to_string(operationResult));
+      } else {
+        PostToJs(std::string("VideoTrackAddFailedMsg: ") + videoCodecName + "|" +
+          mimetype + "|" + std::to_string(width) + "|" + std::to_string(height) + "|" +
+          std::to_string(redrawRate) + "|" + std::to_string(operationResult));
       }
-      PostToJs(std::string("VideoTrackAddFailedMsg: ") + videoCodecName + "|" +
-        mimetype + "|" + std::to_string(width) + "|" + std::to_string(height) + "|" +
-        std::to_string(redrawRate) + "|" + std::to_string(operationResult));
       return ERROR_VIDEO_TRACK_ADD_FAILED;
     };
     const samsung::wasm::ElementaryVideoTrackConfig videoTrackConfig {
