@@ -1390,10 +1390,9 @@ namespace MoonlightWmpHost
                 stream.AudioCodec == 2 ? "AC-3" :
                 stream.AudioCodec == 1 ? "OPUS" :
                 stream.AudioCodec == 4 || stream.AudioCodec == 6 || stream.AudioCodec == 7 ? "PCM" : "UNKNOWN";
-            // The indicator describes the selected playback route, not the negotiated codec.
-            // Direct mode remains hardware delivery even when Opus was transcoded to E-AC-3.
-            // The active codec identifies software processing paths even when the
-            // selected mode was Direct: Opus->E-AC-3 and PCM fallbacks are software.
+            // The codec label above comes from the output format registered with ESPlusPlayer.
+            // Keep the decoding mode separate: a direct route may still register E-AC-3
+            // after software Opus transcoding, while a software decoder registers PCM.
             bool audioWasSoftwareProcessed =
                 stream.AudioCodec == 4 || stream.AudioCodec == 5 ||
                 stream.AudioCodec == 6 || stream.AudioCodec == 7;
