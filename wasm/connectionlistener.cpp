@@ -27,14 +27,14 @@ void MoonlightInstance::ClConnectionStarted(void) {
   emscripten_sync_run_in_main_runtime_thread(EM_FUNC_SIG_V, onConnectionStarted);
 }
 
-void onUserRequestedStop();
+void onStopStreamRequested();
 
 void MoonlightInstance::ClConnectionTerminated(int errorCode) {
   // A graceful host termination is the same user action as selecting Stop Stream
   // or pressing the stop shortcut. Reuse that exact path so teardown ordering,
   // media cleanup, and the UI notification are identical.
   if (errorCode == ML_ERROR_GRACEFUL_TERMINATION) {
-    emscripten_sync_run_in_main_runtime_thread(EM_FUNC_SIG_V, onUserRequestedStop);
+    emscripten_sync_run_in_main_runtime_thread(EM_FUNC_SIG_V, onStopStreamRequested);
     return;
   }
 
@@ -70,7 +70,7 @@ void onConnectionStopped(int errorCode) {
   g_Instance->OnConnectionStopped(errorCode);
 }
 
-void onUserRequestedStop() {
+void onStopStreamRequested() {
   g_Instance->StopConnection();
 }
 
