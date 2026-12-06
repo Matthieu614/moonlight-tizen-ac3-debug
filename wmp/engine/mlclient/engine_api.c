@@ -474,8 +474,8 @@ int ml_engine_get_stream_info(ml_engine_stream_info *out) {
   out->video_height = __atomic_load_n(&esplus_stats.video_height, __ATOMIC_RELAXED);
   out->video_fps = __atomic_load_n(&esplus_stats.video_fps, __ATOMIC_RELAXED);
   out->h264_level_idc = __atomic_load_n(&esplus_stats.h264_level_idc, __ATOMIC_RELAXED);
-  /* Report the codec of packets actually submitted to ESPlusPlayer, not the registration candidate. */
-  out->audio_codec = (uint32_t)AudEsplus_GetActiveAudioCodec();
+  /* Report the output format successfully registered with ESPlusPlayer. */
+  out->audio_codec = __atomic_load_n(&esplus_stats.audio_codec, __ATOMIC_RELAXED);
   out->audio_channels = __atomic_load_n(&esplus_stats.audio_channels, __ATOMIC_RELAXED);
   out->audio_sample_rate = __atomic_load_n(&esplus_stats.audio_sample_rate, __ATOMIC_RELAXED);
   out->audio_input_channels = __atomic_load_n(&esplus_stats.audio_input_channels, __ATOMIC_RELAXED);
