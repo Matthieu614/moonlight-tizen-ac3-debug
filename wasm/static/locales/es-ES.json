@@ -723,19 +723,7 @@
   "Process on the TV": "Procesar en el televisor",
   "Process in Moonlight": "Procesar en Moonlight",
   "Play using WebAudio": "Reproducir mediante WebAudio",
-  "EMSS rejected the %1$s track (EMSS decoding mode: %2$s) for the %3$s stream requested in %4$s mode (OperationResult: %5$s). The TV does not support the requested hardware decoding configuration. Change the audio decoding mode in Settings and try another option.": "EMSS ha rechazado la pista %1$s (modo de decodificación EMSS: %2$s) para el flujo %3$s solicitado en modo %4$s (OperationResult: %5$s). El televisor no admite la configuración de decodificación por hardware solicitada. Cambie el modo de decodificación de audio en Ajustes y pruebe otra opción.",
-  "EMSS rejected the %1$s track (EMSS decoding mode: %2$s) for the %3$s stream requested in %4$s mode (OperationResult: %5$s). This audio-track configuration is not supported by EMSS on this TV. Change the audio decoding mode in Settings and try another option.": "EMSS ha rechazado la pista %1$s (modo de decodificación EMSS: %2$s) para el flujo %3$s solicitado en modo %4$s (OperationResult: %5$s). EMSS no admite esta configuración de pista de audio en este televisor. Cambie el modo de decodificación de audio en Ajustes y pruebe otra opción.",
-  "EMSS does not support the selected %1$s video format (%2$s, %3$s×%4$s at %5$s FPS; OperationResult: %6$s). Select another video format in Settings and try again.": "EMSS no admite el formato de vídeo %1$s seleccionado (%2$s, %3$s×%4$s a %5$s FPS; OperationResult: %6$s). Seleccione otro formato de vídeo en Ajustes y vuelva a intentarlo.",
-  "EMSS does not support the selected video format.": "EMSS no admite el formato de vídeo seleccionado.",
-  "Failed to create the audio track.": "No se pudo crear la pista de audio.",
-  "Failed to create the video track.": "No se pudo crear la pista de vídeo.",
-  "The TV does not support the requested video-track configuration (codec: %1$s; MIME/profile: %2$s; resolution: %3$s×%4$s; frame rate: %5$s FPS; decoding mode: Hardware; EMSS: kNotSupported, %6$s). The result does not identify which configuration parameter is unsupported.": "El televisor no admite la configuración solicitada para la pista de vídeo (códec: %1$s; MIME/perfil: %2$s; resolución: %3$s×%4$s; frecuencia de imagen: %5$s FPS; modo de decodificación: Hardware; EMSS: kNotSupported, %6$s). El resultado no identifica qué parámetro de la configuración no es compatible.",
-  "Failed to create the video track in the player (EMSS: kNotSupported).": "No se pudo crear la pista de vídeo en el reproductor (EMSS: kNotSupported).",
-  "Requested video-track configuration: codec %1$s; MIME/profile %2$s; resolution %3$s×%4$s; frame rate %5$s FPS; decoding mode Hardware; OperationResult %6$s.": "Configuración solicitada de la pista de vídeo: códec %1$s; MIME/perfil %2$s; resolución %3$s×%4$s; frecuencia de imagen %5$s FPS; modo de decodificación Hardware; OperationResult %6$s.",
-  "EMSS reports that the requested video codec configuration is invalid. %1$s": "EMSS indica que la configuración del códec de vídeo solicitado no es válida. %1$s",
-  "EMSS reports that the requested video frame rate is invalid. %1$s": "EMSS indica que la frecuencia de imagen de vídeo solicitada no es válida. %1$s",
-  "EMSS reports that the requested video resolution is invalid. %1$s": "EMSS indica que la resolución de vídeo solicitada no es válida. %1$s",
   "EMSS reports that the requested video MIME type is invalid. %1$s": "EMSS indica que el tipo MIME de vídeo solicitado no es válido. %1$s",
-  "EMSS reports that the requested video-track configuration is invalid, but does not identify the parameter. %1$s": "EMSS indica que la configuración solicitada de la pista de vídeo no es válida, pero no identifica el parámetro. %1$s",
-  "Failed to create the video track in the player.": "No se pudo crear la pista de vídeo en el reproductor."
+  "An error occurred while creating the audio track for streaming.": "Se produjo un error al crear la pista de audio para la retransmisión.",
+  "An error occurred while creating the video track for streaming.": "Se produjo un error al crear la pista de vídeo para la retransmisión."
 }
