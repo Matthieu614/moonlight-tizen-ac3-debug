@@ -498,6 +498,17 @@ void VideoTextureRenderer::OnDrawCompleted(uint32_t generation) {
   RequestNewVideoTexture(generation);
 }
 
+void VideoTextureRenderer::CancelPendingFrameCallback() {
+  if (m_AnimationFrameId >= 0) {
+    emscripten_cancel_animation_frame(static_cast<int>(m_AnimationFrameId));
+    m_AnimationFrameId = -1;
+  }
+  if (m_PendingFrameCallback) {
+    delete m_PendingFrameCallback;
+    m_PendingFrameCallback = nullptr;
+  }
+}
+
 void VideoTextureRenderer::Stop() {
   m_Active.store(false, std::memory_order_release);
   const uint32_t generation = m_Generation.fetch_add(1, std::memory_order_acq_rel) + 1;
@@ -505,6 +516,7 @@ void VideoTextureRenderer::Stop() {
   m_MediaElement.store(nullptr, std::memory_order_release);
 
   if (emscripten_is_main_runtime_thread()) {
+    CancelPendingFrameCallback();
     SetCanvasVisible(false);
   } else {
     emscripten_async_run_in_main_runtime_thread(
