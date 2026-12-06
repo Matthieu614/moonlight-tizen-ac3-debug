@@ -283,6 +283,7 @@ static void test_dolby_to_pcm_when_moonlight_processing_is_selected(int eac3,
     assert(g_dolby_decoder_eac3 == eac3);
     assert(g_dolby_decoder_channels == layout->channels);
     assert(g_audio_info.mime_type == WMP_ESPLUS_AUDIO_MIME_PCM_S16LE);
+    assert(__atomic_load_n(&esplus_stats.audio_codec, __ATOMIC_RELAXED) == 4u);
     assert(g_audio_info.channels == (uint32_t)layout->channels);
     assert(g_audio_info.sample_rate == 48000);
 
@@ -480,6 +481,7 @@ static void test_opus_software_fallback(const audio_test_layout_t *layout)
     }
     assert(g_audio_registered);
     assert(g_audio_info.mime_type == WMP_ESPLUS_AUDIO_MIME_PCM_S16LE);
+    assert(__atomic_load_n(&esplus_stats.audio_codec, __ATOMIC_RELAXED) == 4u);
     assert(g_audio_info.codec_data == NULL && g_audio_info.codec_data_size == 0);
     assert(g_audio_info.channels == (uint32_t)layout->channels);
     assert(g_audio_info.sample_rate == 48000);
