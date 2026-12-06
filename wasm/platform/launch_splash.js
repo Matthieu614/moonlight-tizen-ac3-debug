@@ -189,9 +189,7 @@
     var stage = document.getElementById('html-launch-splash-stage');
     var canvas = document.getElementById('html-launch-splash-stars');
     var svg = document.getElementById('html-launch-splash-logo');
-    var context = canvas && canvas.getContext ? canvas.getContext('2d') : null;
-
-    if (!overlay || !stage || !canvas || !context || !svg) {
+    if (!overlay || !stage || !canvas || !svg) {
       if (typeof onComplete === 'function') onComplete();
       return false;
     }
@@ -220,19 +218,12 @@
     window.addEventListener('resize', resizeStage);
 
     var starField = createStarField();
-    context.lineCap = 'round';
-    context.lineJoin = 'round';
 
     // Declare the renderer before initialization. initializeSplashWebGL()
     // assigns it; declaring it after the call would reset it to null and leave
     // the WebGL canvas visible but never draw into it.
     var splashWebGL = null;
     initializeSplashWebGL();
-
-    var opacityBuckets = [];
-    for (var bucketIndex = 0; bucketIndex < 16; bucketIndex++) {
-      opacityBuckets.push({ alpha: bucketIndex / 15, stars: [] });
-    }
 
     function initializeSplashWebGL() {
       if (!window.WebGL2RenderingContext) return false;
@@ -377,11 +368,9 @@
             renderer.canvas.height = 0;
             renderer.canvas.parentNode.removeChild(renderer.canvas);
           }
-          canvas.width = FRAME_WIDTH;
-          canvas.height = FRAME_HEIGHT;
-          context.lineCap = 'round';
-          context.lineJoin = 'round';
-          canvas.style.visibility = '';
+          canvas.width = 0;
+          canvas.height = 0;
+          canvas.style.visibility = 'hidden';
         }, false);
         stage.appendChild(glCanvas);
         canvas.width = 0;
@@ -513,92 +502,8 @@
       canvas.style.visibility = '';
     }
 
-    function drawStarFieldCanvas(speed) {
-      context.clearRect(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
-      var speedRatio = Math.min(1.0, Math.max(0.0, speed / STAR_SPEED_PEAK));
-      var drawTrails = speed >= STAR_TRAIL_MIN_SPEED;
-      var trailOpacity = drawTrails ? STAR_TRAIL_MAX_OPACITY * Math.pow(speedRatio, 1.25) : 0;
-      var strokeWidth = 0.60 + 0.35 * speedRatio;
-      for (var resetBucketIndex = 0; resetBucketIndex < opacityBuckets.length; resetBucketIndex++) {
-        opacityBuckets[resetBucketIndex].stars.length = 0;
-      }
-
-      for (var i = 0; i < starField.stars.length; i++) {
-        var star = starField.stars[i];
-        if (star.z <= 0.0) continue;
-
-        var x = ((star.x / star.z) * FRAME_WIDTH) / 2.0 + LOGO_CENTER_X;
-        var y = ((star.y / star.z) * FRAME_HEIGHT) / 2.0 + LOGO_CENTER_Y;
-        var radius = (1.0 - star.z / MAX_STAR_DEPTH) * star.size * 3.0;
-
-        if (radius <= 0.02 || x + radius < 0 || x - radius > FRAME_WIDTH ||
-            y + radius < 0 || y - radius > FRAME_HEIGHT) {
-          continue;
-        }
-
-        var depthRatio = 1.0 - star.z / MAX_STAR_DEPTH;
-        var starOpacity = STAR_MIN_OPACITY + (1.0 - STAR_MIN_OPACITY) *
-          Math.pow(depthRatio, STAR_DEPTH_OPACITY_POWER);
-        var opacityBucket = Math.max(0, Math.min(15, Math.round(starOpacity * 15)));
-        var bucketStars = opacityBuckets[opacityBucket].stars;
-        bucketStars.push(x, y, radius);
-      }
-
-      // Preserve depth-based opacity while batching thousands of individual
-      // draw calls into at most 16 strokes and 16 fills on the TV's Canvas 2D.
-      if (drawTrails) {
-        for (var trailBucketIndex = 0; trailBucketIndex < opacityBuckets.length; trailBucketIndex++) {
-          var trailBucket = opacityBuckets[trailBucketIndex];
-          if (!trailBucket.stars.length) continue;
-
-          context.beginPath();
-          for (var trailIndex = 0; trailIndex < trailBucket.stars.length; trailIndex += 3) {
-            var trailX = trailBucket.stars[trailIndex];
-            var trailY = trailBucket.stars[trailIndex + 1];
-            var dx = trailX - LOGO_CENTER_X;
-            var dy = trailY - LOGO_CENTER_Y;
-            var radialDistance = Math.sqrt(dx * dx + dy * dy);
-            var trailLength = Math.min(
-              STAR_TRAIL_MAX_LENGTH,
-              radialDistance * STAR_TRAIL_RADIAL_FRACTION
-            ) * speedRatio;
-
-            if (radialDistance > 1.0 && trailLength >= 0.65) {
-              var tailX = trailX - (dx / radialDistance) * trailLength;
-              var tailY = trailY - (dy / radialDistance) * trailLength;
-              context.moveTo(tailX, tailY);
-              context.lineTo(trailX, trailY);
-            }
-          }
-          context.globalAlpha = trailOpacity * trailBucket.alpha;
-          context.strokeStyle = '#ffffff';
-          context.lineWidth = strokeWidth;
-          context.stroke();
-        }
-      }
-
-      for (var pointBucketIndex = 0; pointBucketIndex < opacityBuckets.length; pointBucketIndex++) {
-        var pointBucket = opacityBuckets[pointBucketIndex];
-        if (!pointBucket.stars.length) continue;
-
-        context.beginPath();
-        for (var pointIndex = 0; pointIndex < pointBucket.stars.length; pointIndex += 3) {
-          var pointX = pointBucket.stars[pointIndex];
-          var pointY = pointBucket.stars[pointIndex + 1];
-          var pointRadius = pointBucket.stars[pointIndex + 2];
-          context.moveTo(pointX + pointRadius, pointY);
-          context.arc(pointX, pointY, pointRadius, 0, Math.PI * 2, false);
-        }
-        context.globalAlpha = pointBucket.alpha;
-        context.fillStyle = '#ffffff';
-        context.fill();
-      }
-      context.globalAlpha = 1.0;
-    }
-
     function drawStarField(speed) {
       if (splashWebGL) splashWebGL.draw(speed);
-      else drawStarFieldCanvas(speed);
     }
 
     function drawLogoFrame(frameNumber) {
@@ -659,8 +564,7 @@
       drawMaxMs: 0,
       logoTotalMs: 0,
       logoMaxMs: 0,
-      webgl2Frames: 0,
-      canvas2dFrames: 0
+      webgl2Frames: 0
     };
 
     function recordSplashPhase(totalKey, maxKey, duration) {
@@ -681,9 +585,7 @@
         ? metrics.totalFrameIntervalMs / intervalCount : 0;
       var averageUpdateMs = metrics.updateSamples > 0
         ? metrics.updateTotalMs / metrics.updateSamples : 0;
-      var renderer = metrics.webgl2Frames && metrics.canvas2dFrames
-        ? 'webgl2+canvas2d'
-        : metrics.webgl2Frames ? 'webgl2' : 'canvas2d';
+      var renderer = metrics.webgl2Frames ? 'webgl2' : 'webgl2-unavailable';
 
       console.log(
         '[launch_splash.js] Performance:' +
@@ -704,8 +606,7 @@
         ' avgLogoMs=' + (metrics.renderedFrames
           ? metrics.logoTotalMs / metrics.renderedFrames : 0).toFixed(3) +
         ' maxLogoMs=' + metrics.logoMaxMs.toFixed(3) +
-        ' webgl2Frames=' + metrics.webgl2Frames +
-        ' canvas2dFrames=' + metrics.canvas2dFrames
+        ' webgl2Frames=' + metrics.webgl2Frames
       );
     }
 
@@ -749,7 +650,6 @@
       drawStarField(currentSpeed);
       recordSplashPhase('drawTotalMs', 'drawMaxMs', nowMilliseconds() - drawStartedAt);
       if (splashWebGL) splashPerformance.webgl2Frames++;
-      else splashPerformance.canvas2dFrames++;
 
       var logoStartedAt = nowMilliseconds();
       drawLogoFrame(targetFrame);
