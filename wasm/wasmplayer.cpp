@@ -27,7 +27,6 @@
 #include "samsung/wasm/elementary_video_track_config.h"
 #include "samsung/html/html_media_element_listener.h"
 #include "samsung/wasm/operation_result.h"
-#include "samsung/wasm/tizen_tv_api_info.h"
 
 #define INITIAL_DECODE_BUFFER_LEN 1024 * 1024
 #define MAX_SPS_EXTRA_SIZE 32
@@ -788,26 +787,13 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
   // Resolve legacy WMP labels to the equivalent EMSS route. The selector's
   // Direct / Process in Moonlight choices are shared by both streaming engines,
   // while EMSS needs the codec-specific route identifier.
-  // The callback AddTrack overload is available from ElementaryMediaStreamSource
-    // API level 3. Detect that API level directly; has_decoding_mode is a separate
-    // capability flag and must not be used as a proxy for API version.
-    const auto availableApis = samsung::wasm::GetAvailableApis();
-    const auto emssApi = std::find_if(
-      availableApis.begin(), availableApis.end(),
-      [](const samsung::wasm::TizenTVApiInfo& api) {
-        return api.name == "ElementaryMediaStreamSource";
-      }
-    );
-    const bool supportsAsyncAddTrack =
-      emssApi != availableApis.end() &&
-      std::find(emssApi->api_levels.begin(), emssApi->api_levels.end(), 3u) != emssApi->api_levels.end();
-
-    if (emssApi != availableApis.end()) {
-      ClLogMessage("ElementaryMediaStreamSource API version %s; asynchronous AddTrack %s\n",
-        emssApi->version.c_str(), supportsAsyncAddTrack ? "available" : "unavailable");
-    } else {
-      ClLogMessage("ElementaryMediaStreamSource API version unavailable; using synchronous AddTrack\n");
-    }
+  // The Samsung WASM headers bundled with the current Tizen build environment
+  // do not declare GetAvailableApis(). Do not infer AddTrack callback availability
+  // from EmssVersionInfo feature flags: they describe separate capabilities, not
+  // the WASM Player version. Until a supported runtime version query is available,
+  // use the synchronous overload, which remains available on legacy devices.
+  constexpr bool supportsAsyncAddTrack = false;
+  ClLogMessage("WASM Player runtime version query unavailable; using synchronous AddTrack\n");
 
   if (g_Instance->m_AudioBackend == AudioBackend::Emss) {
     if (g_Instance->m_AudioPlaybackMode == "WMP_DIRECT") {
