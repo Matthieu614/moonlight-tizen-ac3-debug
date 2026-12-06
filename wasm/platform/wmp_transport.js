@@ -567,6 +567,19 @@
         // the final error dialog for both ESPlusPlayer and EMSS.
         return;
       }
+      var audioInputCodecEvent = message.event && String(message.event).match(
+        /^wmpAudioInputCodec: (OPUS|AC-3|E-AC-3)$/
+      );
+      if (audioInputCodecEvent) {
+        global._esplusActiveAudioInputCodec = audioInputCodecEvent[1];
+        if (global._esplusActiveAudioCodec &&
+            typeof global.updatePerformanceStatsAudioInputLabel === 'function') {
+          global.updatePerformanceStatsAudioInputLabel(
+            global._esplusActiveAudioInputCodec,
+            global._esplusActiveAudioCodec
+          );
+        }
+      }
       var audioCodecEvent = message.event && String(message.event).match(
         /^wmpAudioCodec: (PENDING|OPUS|AC-3|E-AC-3|PCM)(?:\|([01]))?$/
       );
