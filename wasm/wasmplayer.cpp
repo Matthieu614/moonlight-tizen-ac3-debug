@@ -573,6 +573,8 @@ void MoonlightInstance::SourceListener::OnSourceClosed() {
   ClLogMessage("EMSS::OnClosed\n");
   std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
   m_Instance->m_EmssReadyState = EmssReadyState::kClosed;
+  m_Instance->m_SourceClosed.store(true, std::memory_order_release);
+  m_Instance->m_SourceClosedCV.notify_all();
   m_Instance->m_EmssStateChanged.notify_all();
 }
 
