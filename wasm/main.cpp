@@ -415,13 +415,14 @@ void* MoonlightInstance::ConnectionThreadFunc(void* context) {
     LiSetPerformanceStatsEnabled(false);
     me->StopPerformanceStatsThread();
 
-    // Failed setup can still leave an allocated or attached EMSS source.
-    // Always complete its teardown before publishing the terminal event.
-    me->CloseMediaSource();
-
-    // Cancellation is an intentional stop; preserve real startup errors.
-    PostToJs(std::string(MSG_STREAM_TERMINATED) +
-      std::to_string(me->m_ConnectionCancelled ? 0 : err));
+    // A user/host stop already owns teardown through StopThreadFunc, which
+    // is waiting for this connection thread to return. Do not close EMSS twice
+    // or publish an early terminal event from this thread.
+    if (!me->m_ConnectionCancelled) {
+      // A failed setup can leave an allocated or attached EMSS source.
+      me->CloseMediaSource();
+      PostToJs(std::string(MSG_STREAM_TERMINATED) + std::to_string(err));
+    }
     return NULL;
   }
 
