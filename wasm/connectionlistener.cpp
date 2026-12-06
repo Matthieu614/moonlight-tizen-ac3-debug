@@ -15,7 +15,7 @@ void MoonlightInstance::ClStageFailed(int stage, int errorCode) {
   if (g_Instance && g_Instance->m_ConnectionCancelled) {
     return;
   }
-  // The stream termination message already explains dedicated media setup failures.
+  // Dedicated media setup errors are rendered by the stream termination transition.
   if (errorCode == ERROR_AUDIO_TRACK_NOT_SUPPORTED ||
       errorCode == ERROR_AUDIO_TRACK_ADD_FAILED ||
       errorCode == ERROR_VIDEO_TRACK_ADD_FAILED ||
