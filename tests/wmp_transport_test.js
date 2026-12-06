@@ -20,8 +20,36 @@ const messagesJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/messag
 const audioOpus = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/audio_opus.c'), 'utf8');
 const settingsJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
 const wmpTransport = fs.readFileSync(path.join(__dirname, '../wasm/platform/wmp_transport.js'), 'utf8');
+const emssMain = fs.readFileSync(path.join(__dirname, '../wasm/main.cpp'), 'utf8');
 const supervisor = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/WmpSupervisor.cs'), 'utf8');
 const avocInvestigation = fs.readFileSync(path.join(__dirname, '../wmp/AVOC-TIZEN60-INVESTIGATION.md'), 'utf8');
+// EMSS terminal notification is a teardown-complete signal, not a stop request.
+const emssStopHandler = emssMain.slice(
+  emssMain.indexOf('void MoonlightInstance::OnConnectionStopped'),
+  emssMain.indexOf('void MoonlightInstance::CancelPendingSetup')
+);
+const emssStopWorker = emssMain.slice(
+  emssMain.indexOf('void* MoonlightInstance::StopThreadFunc'),
+  emssMain.indexOf('void MoonlightInstance::CloseMediaSource')
+);
+const emssCloseSource = emssMain.slice(
+  emssMain.indexOf('void MoonlightInstance::CloseMediaSource'),
+  emssMain.indexOf('void* MoonlightInstance::InputThreadFunc')
+);
+assert.ok(!emssStopHandler.includes('MSG_STREAM_TERMINATED') &&
+  emssStopHandler.includes('m_TerminationError'),
+  'EMSS must not notify the UI from the stop-request callback');
+assert.ok(emssStopWorker.indexOf('LiStopConnection()') <
+  emssStopWorker.indexOf('CloseMediaSource()') &&
+  emssStopWorker.indexOf('CloseMediaSource()') <
+  emssStopWorker.indexOf('MSG_STREAM_TERMINATED'),
+  'EMSS terminal notification must follow connection and media-source teardown');
+assert.ok(emssCloseSource.includes('m_SourceClosedCV.wait(') &&
+  !emssCloseSource.includes('wait_for(') &&
+  emssCloseSource.includes('m_MediaElement.SetSrc(nullptr)') &&
+  emssCloseSource.includes('m_Source.reset()'),
+  'EMSS teardown must wait for close completion, detach the source, and destroy it without timeout success');
+
 assert.ok(/typedef int \(\*avoc_set_cloud_game_mode_fn\)\(int onoff\)/.test(engineAvoc) &&
   engineAvoc.includes('s_set_cloud_game_mode(enabled)') &&
   engineAvoc.includes('ml_avoc_set_cloud_game_mode_with_retry(int on, int max_retries)'),
