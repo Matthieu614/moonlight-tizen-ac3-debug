@@ -871,6 +871,9 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           std::to_string(operationResult));
         return ERROR_AUDIO_TRACK_NOT_SUPPORTED;
       }
+      PostToJs(std::string("AudioTrackAddFailedMsg: ") + description + "|" +
+        emssModeName + "|" + streamCodecName + "|" + selectedModeName + "|" +
+        std::to_string(operationResult));
       return ERROR_AUDIO_TRACK_ADD_FAILED;
     };
 
@@ -934,6 +937,9 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           ClLogMessage(
             "Synchronous %s track creation failed (OperationResult=%d)\n",
             description, operationResult);
+          PostToJs(std::string("AudioTrackAddFailedMsg: ") + description + "|" +
+            emssModeName + "|" + streamCodecName + "|" + selectedModeName + "|" +
+            std::to_string(operationResult));
           return ERROR_AUDIO_TRACK_ADD_FAILED;
         }
         g_Instance->m_AudioTrack = std::move(*result);
@@ -1222,6 +1228,9 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           std::to_string(height) + "|" + std::to_string(redrawRate) + "|" +
           std::to_string(operationResult));
       }
+      PostToJs(std::string("VideoTrackAddFailedMsg: ") + videoCodecName + "|" +
+        mimetype + "|" + std::to_string(width) + "|" + std::to_string(height) + "|" +
+        std::to_string(redrawRate) + "|" + std::to_string(operationResult));
       return ERROR_VIDEO_TRACK_ADD_FAILED;
     };
     const samsung::wasm::ElementaryVideoTrackConfig videoTrackConfig {
@@ -1301,6 +1310,10 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           "Synchronous video track creation failed (OperationResult=%d; %s, %dx%d at %d FPS)\n",
           static_cast<int>(add_track_result.operation_result),
           mimetype, width, height, redrawRate);
+        PostToJs(std::string("VideoTrackAddFailedMsg: ") + videoCodecName + "|" +
+          mimetype + "|" + std::to_string(width) + "|" + std::to_string(height) + "|" +
+          std::to_string(redrawRate) + "|" +
+          std::to_string(static_cast<int>(add_track_result.operation_result)));
         return ERROR_VIDEO_TRACK_ADD_FAILED;
       }
     }
