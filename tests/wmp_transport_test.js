@@ -1068,6 +1068,7 @@ vm.runInNewContext(source, {
   // this transport test.
   const indexSource = require('fs').readFileSync('wasm/platform/index.js', 'utf8');
   const messagesSource = require('fs').readFileSync('wasm/platform/messages.js', 'utf8');
+  const styleSource = require('fs').readFileSync('wasm/static/css/style.css', 'utf8');
   const startRequestCalls = indexSource.split("sendMessage('startRequest', [").slice(1);
   assert.strictEqual(startRequestCalls.length, 2,
     'both resume and launch paths must issue exactly one startRequest');
@@ -1093,6 +1094,19 @@ vm.runInNewContext(source, {
     'WMP startup must not depend on reading the streaming-engine HTML control');
   assert.ok(/\bframePacing\s*:/.test(messagesSource),
     'the native WMP request must provide frame pacing by its contract property name');
+
+
+  const showStreamModeStart = indexSource.indexOf('function showStreamMode(');
+  const showHostsModeStart = indexSource.indexOf('function showHostsMode(');
+  assert.ok(showStreamModeStart >= 0 && showHostsModeStart >= 0 &&
+    indexSource.slice(showStreamModeStart, showStreamModeStart + 650)
+      .includes("backgroundLayer.classList.add('stream-background-black')") &&
+    indexSource.slice(showHostsModeStart, showHostsModeStart + 500)
+      .includes("backgroundLayer.classList.remove('stream-background-black')"),
+    'the interface background must turn black before stream transition and restore its theme only on return to Hosts');
+  assert.ok(styleSource.includes('#background-layer.stream-background-black') &&
+    /#background-layer\.stream-background-black\s*\{\s*background:\s*#000\s*!important;/s.test(styleSource),
+    'the stream background class must override theme and CSS fallback backgrounds with black');
 
   console.log('ESPlusPlayer trusted MessagePort bridge tests passed.');
 })().catch(error => {
