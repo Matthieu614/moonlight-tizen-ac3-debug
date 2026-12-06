@@ -361,6 +361,9 @@ class MoonlightInstance {
   std::atomic<bool> m_DolbyHardwareActive{false};
   std::atomic<bool> m_DolbySoftwareDecode{false};
   std::atomic<int> m_AudioTrackCodec{0};
+  std::atomic<int> m_AudioTrackChannels{0};
+  // 0=unknown, 1=hardware, 2=software; populated from the active EMSS track.
+  std::atomic<int> m_AudioTrackDecodingMode{0};
   std::atomic<bool> m_OpusToDolbyTranscode{false};
   std::atomic<double> m_OpusDolbyTranscodeLatencyMs{0.0};
   std::atomic<bool> m_VideoStarted;
