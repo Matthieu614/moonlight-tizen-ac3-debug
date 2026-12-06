@@ -2045,7 +2045,7 @@ function handleMessage(msg) {
   // Native callbacks may already be queued when the stream stops. They must not
   // overwrite the new closing title/status once termination has begun.
   if (streamTerminationTransitionActive &&
-      /^(?:ProgressMsg: |TransientMsg: |DialogMsg: |MediaPipelineErrorMsg: |VideoTrackCloseErrorMsg: |H264TrackRejectedMsg: |AudioTrackNotSupportedMsg: )/.test(String(msg))) {
+      /^(?:ProgressMsg: |TransientMsg: |DialogMsg: |MediaPipelineErrorMsg: |VideoTrackCloseErrorMsg: |H264TrackRejectedMsg: |VideoTrackNotSupportedMsg: |AudioTrackNotSupportedMsg: )/.test(String(msg))) {
     return;
   }
 
@@ -2337,8 +2337,8 @@ function handleMessage(msg) {
     window._manualStreamStopRequested = false;
     var hasStreamError = !manualStreamStopRequested && (errorCode !== 0 ||
       !!streamMediaPipelineErrorMessage || !!streamDialogMessage ||
-      !!streamH264TrackRejectionMessage || !!streamAudioTrackNotSupportedMessage ||
-      !!streamVideoTrackCloseErrorMessage);
+      !!streamH264TrackRejectionMessage || !!streamVideoTrackNotSupportedMessage ||
+      !!streamAudioTrackNotSupportedMessage || !!streamVideoTrackCloseErrorMessage);
     if (hasStreamError) streamTerminationMinimumVisibleMs = 0;
     var activeStreamAppName = window._activeStreamAppName || t('Apps');
     var activeStreamHostName = window._activeStreamHostName || (typeof api !== 'undefined' && api && api.hostname) || t('Host');
