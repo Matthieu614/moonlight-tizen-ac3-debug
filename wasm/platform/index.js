@@ -10901,7 +10901,7 @@ function saveForceVideoTexture() {
     if (!input || !gameModeInput) return;
 
     if (gameModeInput.checked && input.checked) {
-      if (input.MaterialSwitch) input.MaterialSwitch.off();
+      if (switchElement.MaterialSwitch) switchElement.MaterialSwitch.off();
       else input.checked = false;
     }
 
@@ -10920,7 +10920,7 @@ function updateForceVideoTextureControlState() {
 
   var gameModeEnabled = gameModeInput.checked;
   if (gameModeEnabled && input.checked) {
-    if (input.MaterialSwitch) input.MaterialSwitch.off();
+    if (switchElement.MaterialSwitch) switchElement.MaterialSwitch.off();
     else input.checked = false;
     storeData('forceVideoTexture', false, null).catch(function(error) {
       console.error('[index.js, updateForceVideoTextureControlState] Could not disable WebGL VideoTexture while Game Mode is enabled:', error);
