@@ -158,6 +158,7 @@ const SyncFunctions = {
     performanceStatsSlowOpusStatusReady = activeStreamingEngine === 'ESPLUSPLAYER';
     window._negotiatedAudioInfo = null;
     window._esplusActiveAudioCodec = null;
+    window._esplusActiveAudioInputCodec = null;
     window._esplusAudioQuality = null;
     if (!activeStreamingEngine) {
       pendingStreamApiMessage = 'Could not determine the selected streaming engine. Select EMSS or ESPlusPlayer and try again.';
