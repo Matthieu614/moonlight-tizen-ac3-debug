@@ -9277,6 +9277,7 @@ function saveStreamingEngine() {
     return storeData('streamingEngine', chosenEngine, null).then(function() {
       snapshot.streamingEngine = chosenEngine;
       if (snapshot.preferences) snapshot.preferences.streamingEngine = chosenEngine;
+      updateForceVideoTextureControlState();
       updateAudioPlaybackModeMenuAvailability();
       updateAudioBackendSettings();
     });
@@ -10897,10 +10898,12 @@ function saveAc3AudioMode() {
 function saveForceVideoTexture() {
   setTimeout(function() {
     var input = document.getElementById('forceVideoTextureSwitch');
+    var switchElement = document.getElementById('forceVideoTextureBtn');
     var gameModeInput = document.getElementById('gameModeSwitch');
-    if (!input || !gameModeInput) return;
+    if (!input || !switchElement || !gameModeInput) return;
 
-    if (gameModeInput.checked && input.checked) {
+    var selectedEngine = $('#selectStreamingEngine').attr('data-value') || 'EMSS';
+    if ((gameModeInput.checked || selectedEngine !== 'EMSS') && input.checked) {
       if (switchElement.MaterialSwitch) switchElement.MaterialSwitch.off();
       else input.checked = false;
     }
@@ -10919,6 +10922,11 @@ function updateForceVideoTextureControlState() {
   if (!input || !switchElement || !gameModeInput) return;
 
   var gameModeEnabled = gameModeInput.checked;
+  var engineValue = $('#selectStreamingEngine').attr('data-value');
+  var engineKnown = audioPlaybackSettingsLoadState.streamingEngine === true;
+  var emssSelected = engineKnown && engineValue === 'EMSS';
+  var controlDisabled = gameModeEnabled || !emssSelected;
+
   if (gameModeEnabled && input.checked) {
     if (switchElement.MaterialSwitch) switchElement.MaterialSwitch.off();
     else input.checked = false;
@@ -10927,13 +10935,13 @@ function updateForceVideoTextureControlState() {
     });
   }
 
-  input.disabled = gameModeEnabled;
+  input.disabled = controlDisabled;
   if (switchElement.MaterialSwitch) {
-    if (gameModeEnabled) switchElement.MaterialSwitch.disable();
+    if (controlDisabled) switchElement.MaterialSwitch.disable();
     else switchElement.MaterialSwitch.enable();
   }
-  switchElement.setAttribute('aria-disabled', String(gameModeEnabled));
-  switchElement.classList.toggle('is-disabled', gameModeEnabled);
+  switchElement.setAttribute('aria-disabled', String(controlDisabled));
+  switchElement.classList.toggle('is-disabled', controlDisabled);
   syncDisabledSwitchAppearance(input);
 }
 
@@ -12115,6 +12123,9 @@ function refreshPersistedSettingDependencies() {
   var preferences = configSummarySnapshot && configSummarySnapshot.preferences;
   if (!preferences) return;
 
+  if (typeof updateForceVideoTextureControlState === 'function') {
+    updateForceVideoTextureControlState();
+  }
   if (typeof updateAudioPlaybackModeMenuAvailability === 'function') {
     updateAudioPlaybackModeMenuAvailability();
   }
@@ -12331,6 +12342,7 @@ function loadUserDataCb() {
         .attr('data-value', engine).data('value', engine);
     }
     audioPlaybackSettingsLoadState.streamingEngine = true;
+    updateForceVideoTextureControlState();
     completeAudioPlaybackSettingsLoad();
   });
 
