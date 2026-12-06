@@ -271,6 +271,7 @@ static void test_dolby_passthrough(int eac3, const audio_test_layout_t *layout)
     submit_audio_sample(&callbacks, (char *)frame, sizeof(frame));
     assert(g_submit_count == 1);
     assert(__atomic_load_n(&esplus_stats.audio_codec, __ATOMIC_RELAXED) == (eac3 ? 3u : 2u));
+    assert(__atomic_load_n(&esplus_stats.audio_channels, __ATOMIC_RELAXED) == (uint32_t)layout->channels);
     assert(__atomic_load_n(&esplus_stats.audio_input_codec, __ATOMIC_RELAXED) == (eac3 ? 3u : 2u));
     assert(g_last_packet.type == WMP_ESPLUS_STREAM_AUDIO);
     assert(g_last_packet.data == frame && g_last_packet.size == sizeof(frame));
@@ -302,6 +303,7 @@ static void test_dolby_to_pcm_when_moonlight_processing_is_selected(int eac3,
     assert(g_dolby_decoder_channels == layout->channels);
     assert(g_audio_info.mime_type == WMP_ESPLUS_AUDIO_MIME_PCM_S16LE);
     assert(__atomic_load_n(&esplus_stats.audio_codec, __ATOMIC_RELAXED) == 4u);
+    assert(__atomic_load_n(&esplus_stats.audio_channels, __ATOMIC_RELAXED) == (uint32_t)layout->channels);
     assert(__atomic_load_n(&esplus_stats.audio_input_codec, __ATOMIC_RELAXED) == (eac3 ? 3u : 2u));
     assert(g_audio_info.channels == (uint32_t)layout->channels);
     assert(g_audio_info.sample_rate == 48000);
@@ -486,9 +488,9 @@ static void test_opus_software_fallback(const audio_test_layout_t *layout)
     g_fallback_blocked = 1;
     submit_audio_sample(&callbacks, (char *)frame, sizeof(frame));
     assert(g_submit_count == 0);
-    /* No compressed packet was accepted by the rejected player, so the
-     * active codec must remain unset until PCM is successfully submitted. */
-    assert(AudEsplus_GetActiveAudioCodec() == 0);
+    /* The active player has registered OPUS even though no packet has been
+     * accepted yet; the overlay must report the registered track immediately. */
+    assert(AudEsplus_GetActiveAudioCodec() == 1);
 
     /* Model successful registration by the recovery worker. The readiness
      * flag is published only after PCM_S16LE has been registered. */
@@ -512,6 +514,7 @@ static void test_opus_software_fallback(const audio_test_layout_t *layout)
 
     assert(g_submit_count == 1);
     assert(__atomic_load_n(&esplus_stats.audio_codec, __ATOMIC_RELAXED) == 4u);
+    assert(__atomic_load_n(&esplus_stats.audio_channels, __ATOMIC_RELAXED) == (uint32_t)layout->channels);
     assert(g_last_packet.type == WMP_ESPLUS_STREAM_AUDIO);
     assert(g_last_packet.data != frame);
     assert(g_last_packet.size == 480u * (uint32_t)layout->channels * sizeof(opus_int16));
