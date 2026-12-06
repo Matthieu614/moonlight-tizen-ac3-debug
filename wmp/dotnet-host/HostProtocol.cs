@@ -1410,12 +1410,11 @@ namespace MoonlightWmpHost
                 .Append(", ").Append(stream.AudioChannels.ToString(CultureInfo.InvariantCulture))
                 .Append(" channels)\n");
 
-            if (stream.AudioCodec == 5)
-                text.Append("Audio input: OPUS\n");
-            else if (stream.AudioCodec == 6)
-                text.Append("Audio input: AC-3\n");
-            else if (stream.AudioCodec == 7)
-                text.Append("Audio input: E-AC-3\n");
+            string audioInputCodec = stream.AudioInputCodec == 1 ? "OPUS" :
+                stream.AudioInputCodec == 2 ? "AC-3" :
+                stream.AudioInputCodec == 3 ? "E-AC-3" : null;
+            if (audioInputCodec != null && audioInputCodec != audioCodec)
+                text.Append("Audio input: ").Append(audioInputCodec).Append("\n");
             return text.ToString();
         }
 
