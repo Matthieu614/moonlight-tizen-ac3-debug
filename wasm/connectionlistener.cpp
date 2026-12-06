@@ -17,8 +17,10 @@ void MoonlightInstance::ClStageFailed(int stage, int errorCode) {
   }
   // The stream termination message already explains dedicated media setup failures.
   if (errorCode == ERROR_AUDIO_TRACK_NOT_SUPPORTED ||
+      errorCode == ERROR_AUDIO_TRACK_ADD_FAILED ||
+      errorCode == ERROR_VIDEO_TRACK_ADD_FAILED ||
       (stage == STAGE_VIDEO_STREAM_START &&
-       (errorCode == ERROR_VIDEO_SETUP_FAILED || errorCode == ERROR_H264_TRACK_REJECTED))) {
+       (errorCode == ERROR_VIDEO_SETUP_FAILED || errorCode == ERROR_VIDEO_TRACK_NOT_SUPPORTED))) {
     return;
   }
   PostToJs(std::string("DialogMsg: ") + std::string(LiGetStageName(stage)) + std::string(" failed (error ") + std::to_string(errorCode) + std::string(")"));
