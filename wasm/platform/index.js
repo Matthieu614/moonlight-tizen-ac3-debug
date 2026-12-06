@@ -9924,18 +9924,12 @@ function initializeBubbleAnimation() {
 }
 
 function startAmbientBubbleAnimation() {
+  if (!ambientWebGL2Supported) return;
   if (!ambientBubbleContainer) {
     ambientBubbleContainer = ensureAmbientBackgroundElement('bubbles');
   }
   if (!ambientBubbleContainer) return;
-
-  if (ambientWebGL2Supported) {
-    if (window.AmbientBubblesWebGL) window.AmbientBubblesWebGL.start(ambientBubbleContainer);
-    return;
-  }
-
-  initializeBubbleAnimation();
-  if (ambientBubbleContainer) ambientBubbleContainer.classList.add('ambient-gamepads-active');
+  if (window.AmbientBubblesWebGL) window.AmbientBubblesWebGL.start(ambientBubbleContainer);
 }
 
 function stopAmbientBubbleAnimation() {
@@ -10016,24 +10010,12 @@ function initializeAmbientSymbols() {
 }
 
 function startAmbientSymbolsAnimation() {
+  if (!ambientWebGL2Supported) return;
   if (!ambientSymbolsContainer) {
     ambientSymbolsContainer = ensureAmbientBackgroundElement('symbols');
   }
   if (!ambientSymbolsContainer) return;
-
-  if (ambientWebGL2Supported) {
-    if (window.AmbientSymbolsWebGL) window.AmbientSymbolsWebGL.start(ambientSymbolsContainer);
-    return;
-  }
-
-  initializeAmbientSymbols();
-  if (!ambientSymbolsContainer) return;
-  ambientSymbolsContainer.classList.add('ambient-symbols-active');
-  ambientSymbolElements.forEach(function(element) {
-    if (!element.classList.contains('ambient-symbol-animating')) {
-      element.classList.add('ambient-symbol-animating');
-    }
-  });
+  if (window.AmbientSymbolsWebGL) window.AmbientSymbolsWebGL.start(ambientSymbolsContainer);
 }
 
 function stopAmbientSymbolsAnimation() {
@@ -10153,24 +10135,14 @@ function ensureAmbientBackgroundElement(preset) {
   if (existing) return existing;
   var parent = document.getElementById(definition.parent);
   if (!parent) return null;
-  var element;
-  if (ambientWebGL2Supported) {
-    // WebGL-capable startup creates only an empty renderer host. Fallback
-    // SVG/HTML subtrees are not emitted into the document at all.
-    element = document.createElement('div');
-    element.id = definition.id;
-    // WebGL gets a dedicated host with no fallback renderer class. This
-    // prevents all SVG/HTML fallback selectors and animations from matching.
-    element.className = 'ambient-webgl-host';
-    element.style.cssText = preset === 'waves'
-      ? 'position:fixed;left:0;right:0;bottom:0;width:100%;height:25vh;min-height:0;overflow:hidden;pointer-events:none;z-index:0;transform:translate3d(0,0,0);'
-      : 'position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:100%;overflow:hidden;pointer-events:none;z-index:0;transform:translate3d(0,0,0);';
-    element.setAttribute('aria-hidden', 'true');
-  } else {
-    var template = document.getElementById('ambient-template-' + preset);
-    if (!template || !template.content || !template.content.firstElementChild) return null;
-    element = template.content.firstElementChild.cloneNode(true);
-  }
+  if (!ambientWebGL2Supported) return null;
+  var element = document.createElement('div');
+  element.id = definition.id;
+  element.className = 'ambient-webgl-host';
+  element.style.cssText = preset === 'waves'
+    ? 'position:fixed;left:0;right:0;bottom:0;width:100%;height:25vh;min-height:0;overflow:hidden;pointer-events:none;z-index:0;transform:translate3d(0,0,0);'
+    : 'position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:100%;overflow:hidden;pointer-events:none;z-index:0;transform:translate3d(0,0,0);';
+  element.setAttribute('aria-hidden', 'true');
   var insertionPoint = definition.parent === 'main-ui-layer'
     ? document.getElementById('background-layer').nextSibling
     : parent.firstChild;
