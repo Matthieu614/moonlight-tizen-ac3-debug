@@ -117,6 +117,8 @@ constexpr const char* kCanvasName = "#wasm_module";
 #define ERROR_VIDEO_SETUP_FAILED -200
 // The TV explicitly rejected the selected H.264 video-track configuration.
 #define ERROR_H264_TRACK_REJECTED -201
+// EMSS explicitly rejected the selected audio-track configuration as unsupported.
+#define ERROR_AUDIO_TRACK_NOT_SUPPORTED -202
 
 class VideoTextureRenderer;
 
