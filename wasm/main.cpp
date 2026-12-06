@@ -275,6 +275,7 @@ void MoonlightInstance::CloseMediaSource() {
   {
     std::unique_lock<std::mutex> lock(m_Mutex);
     m_SourceClosed = false;
+    m_SourceCloseCallbackCompleted = false;
   }
 
   m_Source->Close([](samsung::wasm::OperationResult err) {
@@ -284,15 +285,17 @@ void MoonlightInstance::CloseMediaSource() {
     // The operation callback alone is not proof that the source reached
     // ReadyState::kClosed. SourceListener::OnSourceClosed owns that barrier.
     std::unique_lock<std::mutex> lock(g_Instance->m_Mutex);
+    g_Instance->m_SourceCloseCallbackCompleted.store(true, std::memory_order_release);
     g_Instance->m_SourceClosedCV.notify_all();
   });
 
-  // The close callback is the completion barrier for this asynchronous API.
-  // Never turn a timeout into successful teardown: keep the worker (and UI) in
-  // the closing state until the callback confirms completion.
+  // Require both independent completion signals: the source must actually
+  // reach ReadyState::kClosed, and the Close operation callback must finish.
+  // Never turn a timeout into successful teardown; remain in closing state.
   std::unique_lock<std::mutex> lock(m_Mutex);
   m_SourceClosedCV.wait(lock, [this] {
-    return m_SourceClosed.load(std::memory_order_acquire);
+    return m_SourceClosed.load(std::memory_order_acquire) &&
+      m_SourceCloseCallbackCompleted.load(std::memory_order_acquire);
   });
   lock.unlock();
 
