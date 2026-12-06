@@ -1659,7 +1659,7 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
       text = currentTextLines.join('\n');
       if (typeof performanceStatsSessionInfoText === 'string') {
         performanceStatsSessionInfoText = performanceStatsSessionInfoText.replace(
-          /(^Audio stream:\s*)\S+/m,
+          /(^Audio stream:\s*)(?:OPUS|AC-3|E-AC-3|PCM)(?=\||\s|$)/im,
           function(match, prefix) { return prefix + activeCodecLabel; }
         );
       }
