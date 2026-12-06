@@ -814,7 +814,9 @@ static void opus_software_decoder_init(const POPUS_MULTISTREAM_CONFIGURATION con
 
 int AudEsplus_GetActiveAudioCodec(void)
 {
-    return __atomic_load_n(&s_audio_codec_active, __ATOMIC_ACQUIRE);
+    /* The public overlay/API reports the codec registered on the active player,
+     * not the codec tag attached to the most recently submitted packet. */
+    return (int)__atomic_load_n(&esplus_stats.audio_codec, __ATOMIC_RELAXED);
 }
 
 int AudEsplus_BeginAudioRebuild(void)
