@@ -1,12 +1,12 @@
 # Third-party licenses
 
-## Three.js r134
+## Three.js r163 (0.163.0)
 
-Source: https://github.com/mrdoob/three.js/tree/r134
+Source: https://github.com/mrdoob/three.js/tree/r163
 
 The MIT License
 
-Copyright © 2010-2021 three.js authors
+Copyright © 2010-2024 three.js authors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
