@@ -115,8 +115,12 @@ constexpr const char* kCanvasName = "#wasm_module";
 
 // The local video pipeline could not be initialized or did not start before its timeout.
 #define ERROR_VIDEO_SETUP_FAILED -200
-// The TV explicitly rejected the selected H.264 video-track configuration.
-#define ERROR_H264_TRACK_REJECTED -201
+// EMSS explicitly rejected the selected video-track format/configuration as unsupported.
+#define ERROR_VIDEO_TRACK_NOT_SUPPORTED -201
+// EMSS failed to create an audio track without identifying an unsupported format.
+#define ERROR_AUDIO_TRACK_ADD_FAILED -203
+// EMSS failed to create a video track without identifying an unsupported format.
+#define ERROR_VIDEO_TRACK_ADD_FAILED -204
 // EMSS explicitly rejected the selected audio-track configuration as unsupported.
 #define ERROR_AUDIO_TRACK_NOT_SUPPORTED -202
 
