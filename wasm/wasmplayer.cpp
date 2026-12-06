@@ -1669,11 +1669,14 @@ void MoonlightInstance::FormatVideoSessionInfo(char* output, int length) {
   }
 
   const int registeredAudioCodec = g_Instance->m_AudioTrackCodec.load();
-  const bool opusToDolbyFallback = g_Instance->m_OpusToDolbyTranscode.load();
+  const bool inputIsAc3 = LiIsAc3AudioNegotiated();
+  const bool inputIsEac3 = LiIsEac3AudioNegotiated();
   const char* audioCodec = registeredAudioCodec == kAudioTrackCodecPcm ? "PCM" :
     registeredAudioCodec == kAudioTrackCodecOpus ? "OPUS" :
     registeredAudioCodec == kAudioTrackCodecAc3 ? "AC-3" :
     registeredAudioCodec == kAudioTrackCodecEac3 ? "E-AC-3" : "UNKNOWN";
+  const char* audioInputCodec = inputIsEac3 ? "E-AC-3" :
+    inputIsAc3 ? "AC-3" : "OPUS";
   const int channels = CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(g_Instance->m_AudioConfig);
   const char* layout = channels == 2 ? "Stereo" :
     channels == 6 ? "5.1" : channels == 8 ? "7.1" : "-";
@@ -1691,7 +1694,8 @@ void MoonlightInstance::FormatVideoSessionInfo(char* output, int length) {
     : "";
   append("Audio stream: %s%s [%s] (%s, %d channels)\n",
     audioCodec, qualityMarker, decodingMode, layout, channels);
-  if (opusToDolbyFallback) append("Audio input: OPUS\n");
+  if (registeredAudioCodec != kAudioTrackCodecUnknown && strcmp(audioInputCodec, audioCodec) != 0)
+    append("Audio input: %s\\n", audioInputCodec);
 }
 
 void MoonlightInstance::FormatVideoStats(VIDEO_STATS& stats, char* output, int length) {
