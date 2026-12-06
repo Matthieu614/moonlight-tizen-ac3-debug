@@ -274,7 +274,10 @@ void MoonlightInstance::CloseMediaSource() {
 
   {
     std::unique_lock<std::mutex> lock(m_Mutex);
-    m_SourceClosed = false;
+    // A media-source error may have closed EMSS before the connection teardown
+    // starts. Preserve that already-observed state instead of waiting for a
+    // second OnSourceClosed event that cannot occur.
+    m_SourceClosed = (m_EmssReadyState == EmssReadyState::kClosed);
     m_SourceCloseCallbackCompleted = false;
   }
 
