@@ -858,7 +858,20 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       }
     };
 
-    auto addAudioTrack = [&](const auto& trackConfig, const char* description) -> int {
+    auto reportAudioTrackFailure = [&](const char* description, const char* decodingModeName, int operationResult) {
+      {
+        std::lock_guard<std::mutex> lock(g_Instance->m_Mutex);
+        g_Instance->m_AudioTrackAddResult = operationResult;
+      }
+      if (operationResult == static_cast<int>(EmssOperationResult::kNotSupported)) {
+        PostToJs(std::string("AudioTrackNotSupportedMsg: ") + description + "|" +
+          decodingModeName + "|" + std::to_string(operationResult));
+        return ERROR_AUDIO_TRACK_NOT_SUPPORTED;
+      }
+      return operationResult;
+    };
+
+    auto addAudioTrack = [&](const auto& trackConfig, const char* description, const char* decodingModeName) -> int {
       if (supportsAsyncAddTrack) {
         {
           std::lock_guard<std::mutex> lock(g_Instance->m_Mutex);
@@ -890,7 +903,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           ClLogMessage(
             "EMSS rejected the asynchronous %s registration request (OperationResult=%d)\n",
             description, operationResult);
-          return operationResult;
+          return reportAudioTrackFailure(description, decodingModeName, operationResult);
         }
 
         if (!g_Instance->WaitFor(&g_Instance->m_EmssAudioTrackAdded, [] {
@@ -908,7 +921,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           ClLogMessage(
             "EMSS rejected the asynchronous %s registration (OperationResult=%d)\n",
             description, operationResult);
-          return operationResult;
+          return reportAudioTrackFailure(description, decodingModeName, operationResult);
         }
       } else {
         auto result = g_Instance->m_Source->AddTrack(trackConfig);
@@ -917,7 +930,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           ClLogMessage(
             "EMSS rejected the synchronous %s registration (OperationResult=%d)\n",
             description, operationResult);
-          return operationResult;
+          return reportAudioTrackFailure(description, decodingModeName, operationResult);
         }
         g_Instance->m_AudioTrack = std::move(*result);
         g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
@@ -936,7 +949,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           channelLayout,
           kSampleRate,
         },
-        "PCM audio track");
+        "PCM audio track", "Hardware");
       if (result != 0) {
         ClLogMessage("The TV rejected the PCM audio track; audio cannot be initialized (OperationResult=%d)\n", result);
         return result;
@@ -1005,7 +1018,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
             channelLayout,
             kSampleRate,
           },
-          codecName);
+          codecName, compressedDecodingModeName);
         if (addResult != 0) {
           ClLogMessage("Failed to create the selected %s audio track (OperationResult=%d)\n",
             codecName, addResult);
@@ -1066,7 +1079,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
               channelLayout,
               kSampleRate,
             },
-            targetCodecName);
+            targetCodecName, compressedDecodingModeName);
           if (addResult != 0) {
             ClLogMessage("Failed to create the selected %s transcoding track (OperationResult=%d)\n",
               targetCodecName, addResult);
@@ -1091,7 +1104,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
             channelLayout,
             kSampleRate,
           },
-          "Opus audio track");
+          "Opus audio track", compressedDecodingModeName);
         if (addResult != 0) {
           ClLogMessage("Failed to create the Samsung-supported Opus audio track (OperationResult=%d)\n",
             addResult);
