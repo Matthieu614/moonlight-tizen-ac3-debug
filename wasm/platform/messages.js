@@ -787,6 +787,8 @@ function updatePerformanceStatsNetworkPills(onComplete) {
   }
 }
 function updatePerformanceStatsAudioInputLabel(inputCodec, outputCodec) {
+  // The first presentation fixes the visible row composition for this session.
+  if (performanceStatsPresentationInitialized) return;
   var inputLabel = inputCodec === 'AC3' ? 'AC-3' :
     (inputCodec === 'EAC3' ? 'E-AC-3' : inputCodec);
   var outputLabel = outputCodec === 'AC3' ? 'AC-3' :
@@ -1666,7 +1668,8 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
     }
   }
 
-  if (window._activeStreamingEngine === 'ESPLUSPLAYER' &&
+  if (!performanceStatsPresentationInitialized &&
+      window._activeStreamingEngine === 'ESPLUSPLAYER' &&
       window._esplusActiveAudioCodec && window._esplusActiveAudioInputCodec) {
     var activeOutputLabel = window._esplusActiveAudioCodec;
     var activeInputLabel = window._esplusActiveAudioInputCodec;
