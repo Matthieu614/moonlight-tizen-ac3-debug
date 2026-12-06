@@ -1145,9 +1145,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
             (s_dolby ? (s_dolby_mime == WMP_ESPLUS_AUDIO_MIME_EAC3 ? 3 : 2)
                      : (s_opus_eac3_transcoding ? 5 : 1)),
         __ATOMIC_RELEASE);
-    __atomic_store_n(&esplus_stats.audio_sample_rate,
-        s_opus_eac3_transcoding ? DOLBY_SAMPLE_RATE : (uint32_t)s_sample_rate,
-        __ATOMIC_RELAXED);
+    /* esplus_set_audio_info publishes the exact accepted sample rate. */
     if (s_opus_eac3_transcoding)
         __atomic_store_n(&esplus_stats.audio_input_channels, (uint32_t)s_channel_count, __ATOMIC_RELAXED);
 
