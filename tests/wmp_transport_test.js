@@ -274,7 +274,7 @@ const webglControlState = streamUi.slice(
 );
 assert.ok(webglControlState.includes("engineKnown && engineValue === 'EMSS'") &&
   webglControlState.includes('gameModeEnabled || !emssSelected') &&
-  webglControlState.includes('input.disabled = controlDisabled') &&
+  webglControlState.includes('input.disabled = forceVideoTextureDisabled') &&
   streamUi.includes('updateForceVideoTextureControlState();\n      updateAudioPlaybackModeMenuAvailability();'),
   'the forced WebGL renderer control must remain disabled unless EMSS is selected and Game Mode is off, including after engine changes');
 const statMessageHandler = messagesJs.slice(
