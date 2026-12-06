@@ -254,7 +254,7 @@ static void test_dolby_passthrough(int eac3, const audio_test_layout_t *layout)
     g_clock_pts_ns = 123456789ull;
     submit_audio_sample(&callbacks, (char *)frame, sizeof(frame));
     assert(g_submit_count == 1);
-    assert(__atomic_load_n(&esplus_stats.audio_codec, __ATOMIC_RELAXED) == 4u);
+    assert(__atomic_load_n(&esplus_stats.audio_codec, __ATOMIC_RELAXED) == (eac3 ? 3u : 2u));
     assert(g_last_packet.type == WMP_ESPLUS_STREAM_AUDIO);
     assert(g_last_packet.data == frame && g_last_packet.size == sizeof(frame));
     assert(g_last_packet.pts_ns == 123456789ull);
@@ -491,6 +491,7 @@ static void test_opus_software_fallback(const audio_test_layout_t *layout)
     submit_audio_sample(&callbacks, (char *)frame, sizeof(frame));
 
     assert(g_submit_count == 1);
+    assert(__atomic_load_n(&esplus_stats.audio_codec, __ATOMIC_RELAXED) == 4u);
     assert(g_last_packet.type == WMP_ESPLUS_STREAM_AUDIO);
     assert(g_last_packet.data != frame);
     assert(g_last_packet.size == 480u * (uint32_t)layout->channels * sizeof(opus_int16));
