@@ -386,6 +386,12 @@ void VideoTextureRenderer::RequestNewVideoTexture(uint32_t generation) {
   if (!track) {
     return;
   }
+  if (!emscripten_is_main_runtime_thread() ||
+      SDL_GL_MakeCurrent(m_Window, m_GlContext) != 0) {
+    emscripten_log(EM_LOG_ERROR, "[VideoTexture] FillTextureWithNextFrame requires the current main-thread GLES context");
+    Stop();
+    return;
+  }
 
   const auto requestResult = track->FillTextureWithNextFrame(m_Texture, [this, generation](samsung::wasm::OperationResult result) {
     if (!m_Active.load(std::memory_order_acquire) ||
@@ -430,7 +436,7 @@ void VideoTextureRenderer::Draw(uint32_t generation) {
   if (error != GL_NO_ERROR) {
     emscripten_log(EM_LOG_ERROR, "[VideoTexture] GL draw failed (0x%x)", error);
     auto* track = m_Track.load(std::memory_order_acquire);
-    if (track) {
+    if (track && SDL_GL_MakeCurrent(m_Window, m_GlContext) == 0) {
       const auto recycleResult = track->RecycleTexture(m_Texture);
       if (!recycleResult) {
         emscripten_log(EM_LOG_ERROR, "[VideoTexture] RecycleTexture after draw failure failed (%d)",
@@ -486,6 +492,12 @@ void VideoTextureRenderer::OnDrawCompleted(uint32_t generation) {
   if (!track) {
     return;
   }
+  if (!emscripten_is_main_runtime_thread() ||
+      SDL_GL_MakeCurrent(m_Window, m_GlContext) != 0) {
+    emscripten_log(EM_LOG_ERROR, "[VideoTexture] Could not activate the GLES context before recycling the frame");
+    Stop();
+    return;
+  }
 
   const auto recycleResult = track->RecycleTexture(m_Texture);
   if (!recycleResult) {
@@ -500,7 +512,7 @@ void VideoTextureRenderer::OnDrawCompleted(uint32_t generation) {
 void VideoTextureRenderer::CancelPendingFrameCallback() {
   if (m_PendingFrameCallback) {
     auto* track = m_Track.load(std::memory_order_acquire);
-    if (track) {
+    if (track && SDL_GL_MakeCurrent(m_Window, m_GlContext) == 0) {
       const auto recycleResult = track->RecycleTexture(m_Texture);
       if (!recycleResult) {
         emscripten_log(EM_LOG_WARN, "[VideoTexture] RecycleTexture during stop returned (%d)",
