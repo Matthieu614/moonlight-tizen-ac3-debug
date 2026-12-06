@@ -717,5 +717,8 @@
   "Compatibility mode": "Kompatibilitätsmodus",
   "Process on the TV": "Auf dem Fernseher verarbeiten",
   "Process in Moonlight": "In Moonlight verarbeiten",
-  "Play using WebAudio": "Mit WebAudio wiedergeben"
+  "Play using WebAudio": "Mit WebAudio wiedergeben",
+  "Force WebGL video renderer": "WebGL-Video-Renderer erzwingen",
+  "For testing only. Forces the experimental WebGL VideoTexture renderer when the TV supports Low latency with VideoTexture. UltraLow sessions always use MediaElement.": "Nur zu Testzwecken. Erzwingt den experimentellen WebGL-VideoTexture-Renderer, wenn der Fernseher Low Latency mit VideoTexture unterstützt. UltraLow-Sitzungen verwenden immer MediaElement.",
+  "Force experimental WebGL VideoTexture rendering": "Experimentelles WebGL-VideoTexture-Rendering erzwingen"
 }
