@@ -782,7 +782,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       g_Instance->m_AudioPlaybackMode = g_Instance->m_OpticalOutputEnabled
         ? "EMSS_DOLBY_SOFTWARE" : "EMSS_OPUS_SOFTWARE";
     }
-    ClLogMessage("Resolved EMSS audio playback route: %s (Dolby requested=%s)\\n",
+    ClLogMessage("Resolved EMSS audio playback route: %s (Dolby requested=%s)\n",
       g_Instance->m_AudioPlaybackMode.c_str(),
       g_Instance->m_OpticalOutputEnabled ? "yes" : "no");
 
@@ -918,8 +918,10 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       // selected EMSS decoding mode while adapting the compressed input.
       // Moonlight processing is the exception: libopus produces PCM directly,
       // avoiding an unnecessary Opus -> Dolby -> PCM encode/decode cycle.
-      if (g_Instance->m_OpticalOutputEnabled &&
-          g_Instance->m_AudioPlaybackMode != "EMSS_DOLBY_SOFTWARE") {
+      const bool processOpusInMoonlight =
+        g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_SOFTWARE" ||
+        g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_SOFTWARE";
+      if (g_Instance->m_OpticalOutputEnabled && !processOpusInMoonlight) {
         const char* targetCodecName = kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3";
         {
           const char* targetMimeType = kOpusDolbyTranscodeEac3
