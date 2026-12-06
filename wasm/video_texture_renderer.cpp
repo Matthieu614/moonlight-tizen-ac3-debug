@@ -1,13 +1,12 @@
 #include "video_texture_renderer.hpp"
 
 #include <string>
-#include <cstring>
 
 #include <emscripten.h>
 #include <emscripten/html5.h>
 #include <emscripten/threading.h>
 
-#include <GLES2/gl2ext.h>
+#include <GLES3/gl3ext.h>
 
 #include "samsung/wasm/operation_result.h"
 
