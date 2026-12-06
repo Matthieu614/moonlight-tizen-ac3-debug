@@ -378,6 +378,7 @@ class MoonlightInstance {
   samsung::wasm::ElementaryMediaTrack m_AudioTrack;
   samsung::wasm::ElementaryMediaTrack m_VideoTrack;
   std::atomic<bool> m_SourceClosed;
+  std::atomic<bool> m_SourceCloseCallbackCompleted{false};
   std::condition_variable m_SourceClosedCV;
   std::atomic<bool> m_SourceAttached;
   std::unique_ptr<VideoTextureRenderer> m_VideoTextureRenderer;
