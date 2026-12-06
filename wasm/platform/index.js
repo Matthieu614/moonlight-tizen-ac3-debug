@@ -2247,6 +2247,9 @@ function refreshHosts() {
 
 // Handle layout elements when displaying the Hosts view
 function showHostsMode(deferAmbientBackgroundActivation) {
+  // The normal theme background is restored only after the stream transition has closed.
+  var backgroundLayer = document.getElementById('background-layer');
+  if (backgroundLayer) backgroundLayer.classList.remove('stream-background-black');
   stopDisabledSwitchAppearanceObserver();
   $('#background-layer').show();
   if (typeof setNavigationSoundEnabled === 'function') setNavigationSoundEnabled(navigationSoundPreferenceEnabled);
@@ -7767,6 +7770,9 @@ function logStreamModeClosing() {
 
 function showStreamMode(streamWidth, streamHeight, startupGeneration) {
   console.log('%c[index.js, showStreamMode]', 'color: green;', 'Entering "Show Stream" mode.');
+  // Keep the interface background black from transition startup through stream teardown.
+  var backgroundLayer = document.getElementById('background-layer');
+  if (backgroundLayer) backgroundLayer.classList.add('stream-background-black');
   // Ambient background teardown is handled by showStreamTransitionBackground()
   // after the transition layer has fully covered the main UI.
   return new Promise(function(resolve, reject) {
