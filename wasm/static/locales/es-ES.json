@@ -722,5 +722,7 @@
   "Compatibility mode": "Modo compatibilidad",
   "Process on the TV": "Procesar en el televisor",
   "Process in Moonlight": "Procesar en Moonlight",
-  "Play using WebAudio": "Reproducir mediante WebAudio"
+  "Play using WebAudio": "Reproducir mediante WebAudio" ,
+  "EMSS rejected the %1$s audio track requested in %2$s mode (OperationResult: %3$s). The TV does not support the requested hardware decoding configuration. Change the audio decoding mode in Settings and try another option.": "EMSS ha rechazado la pista de audio %1$s solicitada en modo %2$s (OperationResult: %3$s). El televisor no admite la configuración de decodificación por hardware solicitada. Cambie el modo de decodificación de audio en Ajustes y pruebe otra opción.",
+  "EMSS rejected the %1$s audio track requested in %2$s mode (OperationResult: %3$s). This audio-track configuration is not supported by EMSS on this TV. Change the audio decoding mode in Settings and try another option.": "EMSS ha rechazado la pista de audio %1$s solicitada en modo %2$s (OperationResult: %3$s). EMSS no admite esta configuración de pista de audio en este televisor. Cambie el modo de decodificación de audio en Ajustes y pruebe otra opción."
 }
