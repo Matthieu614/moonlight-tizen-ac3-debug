@@ -714,7 +714,7 @@
   "Speakers setup": "Configuración de altavoces",
   "Force software": "Forzar software",
   "Force WebGL video renderer": "Forzar el renderizador de vídeo WebGL",
-  "For testing only. Forces the experimental WebGL VideoTexture renderer when the TV supports Low latency with VideoTexture. UltraLow sessions always use MediaElement.": "Solo para pruebas. Fuerza el renderizador experimental WebGL VideoTexture cuando el televisor admite el modo Low con VideoTexture. Las sesiones UltraLow siempre utilizan MediaElement.",
+  "Forces the use of the experimental WebGL renderer for TV models with limited capabilities.": "Fuerza el uso del renderizador WebGL experimental en modelos de televisor con capacidades limitadas.",
   "Force experimental WebGL VideoTexture rendering": "Forzar el renderizado experimental WebGL VideoTexture",
   "Audio processing mode": "Modo de procesamiento de audio",
   "Select how audio received from the host is processed before it is played through the speakers. Direct mode is preferred because it introduces the least latency. However, the best setting for the desired result depends on your TV model and the capabilities of the connected hardware.": "Seleccione el modo en el que se procesará el audio recibido desde el anfitrión antes de reproducirlo por los altavoces. El modo directo es el preferible porque introduce la menor latencia posible. Pero para obtener el resultado deseado, el mejor ajuste dependerá de su modelo de televisor y de las características del hardware que tenga conectado.",
