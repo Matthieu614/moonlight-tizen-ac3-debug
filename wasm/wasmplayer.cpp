@@ -901,10 +901,10 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           return -1;
       }
 
-      if (g_Instance->m_OpticalOutputEnabled &&
-          (g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE" ||
-           g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE_FALLBACK" ||
-           g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_TV")) {
+      // Optical output means Dolby is the requested output format. If the
+      // host negotiated Opus instead, adapt it to Dolby regardless of the
+      // selected compressed-audio handling mode (including WMP_DIRECT).
+      if (g_Instance->m_OpticalOutputEnabled) {
         const char* targetCodecName = kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3";
         {
           const char* targetMimeType = kOpusDolbyTranscodeEac3
