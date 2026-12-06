@@ -68,6 +68,6 @@ class VideoTextureRenderer {
   GLuint m_VertexBuffer{0};
   GLuint m_Program{0};
   GLint m_TexcoordScaleLocation{-1};
-  long m_AnimationFrameId{0};
+  long m_AnimationFrameId{-1};
   FrameCallbackContext* m_PendingFrameCallback{nullptr};
 };
