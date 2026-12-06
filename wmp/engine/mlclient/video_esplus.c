@@ -1237,10 +1237,11 @@ void VidEsplus_CompletePlayerRebuild(void)
 void VidEsplus_ResetAfterPlayerRebuild(void)
 {
     __atomic_store_n(&s_first_video_submit_accepted, 0, __ATOMIC_RELEASE);
-    __atomic_store_n(&esplus_stats.video_format, (uint32_t)s_video_format, __ATOMIC_RELAXED);
-    __atomic_store_n(&esplus_stats.video_width, (uint32_t)s_video_width, __ATOMIC_RELAXED);
-    __atomic_store_n(&esplus_stats.video_height, (uint32_t)s_video_height, __ATOMIC_RELAXED);
-    __atomic_store_n(&esplus_stats.video_fps, (uint32_t)s_fps, __ATOMIC_RELAXED);
+    /* The replacement player has not accepted its video stream yet. */
+    __atomic_store_n(&esplus_stats.video_format, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&esplus_stats.video_width, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&esplus_stats.video_height, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&esplus_stats.video_fps, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&s_video_rebuild_reset_pending, 1, __ATOMIC_RELEASE);
     /* Keep the feeder paused until the replacement player has its streams registered and prepare requested. */
     MLT_DIAG("video overlay and stream metadata restored after ESPlus player rebuild");
@@ -1529,11 +1530,12 @@ static int VidDecSetup_(int videoFormat, int width, int height,
     s_hevc_cll_available = 0;
     s_hevc_sei_inspection_failed = 0;
     s_hevc_hdr_status_logged = 0;
-    __atomic_store_n(&esplus_stats.video_format, (uint32_t)videoFormat, __ATOMIC_RELAXED);
+    /* Stream metadata remains pending until esplus_set_video_info accepts it. */
+    __atomic_store_n(&esplus_stats.video_format, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&esplus_stats.video_hdr_active, 0, __ATOMIC_RELAXED);
-    __atomic_store_n(&esplus_stats.video_width, (uint32_t)width, __ATOMIC_RELAXED);
-    __atomic_store_n(&esplus_stats.video_height, (uint32_t)height, __ATOMIC_RELAXED);
-    __atomic_store_n(&esplus_stats.video_fps, (uint32_t)s_fps, __ATOMIC_RELAXED);
+    __atomic_store_n(&esplus_stats.video_width, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&esplus_stats.video_height, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&esplus_stats.video_fps, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&esplus_stats.h264_level_idc, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&esplus_stats.video_bytes_received, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&esplus_stats.audio_codec, 0, __ATOMIC_RELAXED);
