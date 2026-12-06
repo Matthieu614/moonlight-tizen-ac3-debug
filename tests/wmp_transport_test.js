@@ -61,9 +61,13 @@ const emssSourceClosed = emssPlayer.slice(
 assert.ok(emssSourceClosed.includes('m_SourceClosed.store(true') &&
   emssSourceClosed.includes('m_SourceClosedCV.notify_all()'),
   'only the actual EMSS OnSourceClosed state callback may release the teardown barrier');
-const emssStartupFailure = emssMain.slice(
-  emssMain.indexOf('if (err != 0) {'),
-  emssMain.indexOf('// Set running state before starting connection-specific threads')
+const emssConnectionThread = emssMain.slice(
+  emssMain.indexOf('void* MoonlightInstance::ConnectionThreadFunc'),
+  emssMain.indexOf('static void HexStringToBytes')
+);
+const emssStartupFailure = emssConnectionThread.slice(
+  emssConnectionThread.indexOf('if (err != 0) {'),
+  emssConnectionThread.indexOf('// Set running state before starting connection-specific threads')
 );
 assert.ok(emssStartupFailure.includes('if (!me->m_ConnectionCancelled)') &&
   emssStartupFailure.indexOf('me->CloseMediaSource()') <
