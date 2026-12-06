@@ -27,7 +27,7 @@ const avocInvestigation = fs.readFileSync(path.join(__dirname, '../wmp/AVOC-TIZE
 // EMSS terminal notification is a teardown-complete signal, not a stop request.
 const emssStopHandler = emssMain.slice(
   emssMain.indexOf('void MoonlightInstance::OnConnectionStopped'),
-  emssMain.indexOf('void MoonlightInstance::CancelPendingSetup')
+  emssMain.indexOf('void MoonlightInstance::StopConnection')
 );
 const emssStopWorker = emssMain.slice(
   emssMain.indexOf('void* MoonlightInstance::StopThreadFunc'),
