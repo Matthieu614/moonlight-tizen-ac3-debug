@@ -719,6 +719,6 @@
   "Process in Moonlight": "Elabora in Moonlight",
   "Play using WebAudio": "Riproduci con WebAudio",
   "Force WebGL video renderer": "Forza il renderer video WebGL",
-  "For testing only. Forces the experimental WebGL VideoTexture renderer when the TV supports Low latency with VideoTexture. UltraLow sessions always use MediaElement.": "Solo a scopo di test. Forza il renderer sperimentale WebGL VideoTexture quando il televisore supporta la modalità Low latency con VideoTexture. Le sessioni UltraLow utilizzano sempre MediaElement.",
+  "Forces the use of the experimental WebGL renderer for TV models with limited capabilities.": "Forza l’utilizzo del renderer WebGL sperimentale sui modelli di TV con capacità limitate.",
   "Force experimental WebGL VideoTexture rendering": "Forza il rendering sperimentale WebGL VideoTexture"
 }
