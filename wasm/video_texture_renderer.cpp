@@ -350,7 +350,19 @@ void VideoTextureRenderer::StartOnMainThread(int rendererPointer, int generation
     return;
   }
 
-  track->RegisterCurrentGraphicsContext();
+  const auto registerResult = track->RegisterCurrentGraphicsContext();
+  if (!registerResult) {
+    emscripten_log(EM_LOG_ERROR, "[VideoTexture] RegisterCurrentGraphicsContext failed (%d)",
+      static_cast<int>(registerResult.operation_result));
+    renderer->Stop();
+    return;
+  }
+
+  if (!mediaElement->IsPaused()) {
+    renderer->RequestNewVideoTexture(generation);
+    return;
+  }
+
   mediaElement->Play([renderer, generation](samsung::wasm::OperationResult result) {
     if (!renderer->m_Active.load(std::memory_order_acquire) ||
         renderer->m_Generation.load(std::memory_order_acquire) != generation) {
@@ -376,22 +388,34 @@ void VideoTextureRenderer::RequestNewVideoTexture(uint32_t generation) {
     return;
   }
 
-  track->FillTextureWithNextFrame(m_Texture, [this, generation](samsung::wasm::OperationResult result) {
+  const auto requestResult = track->FillTextureWithNextFrame(m_Texture, [this, generation](samsung::wasm::OperationResult result) {
     if (!m_Active.load(std::memory_order_acquire) ||
         m_Generation.load(std::memory_order_acquire) != generation) {
       return;
     }
     if (result != samsung::wasm::OperationResult::kSuccess) {
-      emscripten_log(EM_LOG_ERROR, "[VideoTexture] FillTextureWithNextFrame failed (%d)", static_cast<int>(result));
+      emscripten_log(EM_LOG_ERROR, "[VideoTexture] FillTextureWithNextFrame callback failed (%d)", static_cast<int>(result));
+      Stop();
       return;
     }
     Draw(generation);
   });
+  if (!requestResult) {
+    emscripten_log(EM_LOG_ERROR, "[VideoTexture] FillTextureWithNextFrame request failed (%d)",
+      static_cast<int>(requestResult.operation_result));
+    Stop();
+  }
 }
 
 void VideoTextureRenderer::Draw(uint32_t generation) {
   if (!m_Active.load(std::memory_order_acquire) ||
       m_Generation.load(std::memory_order_acquire) != generation) {
+    return;
+  }
+
+  if (SDL_GL_MakeCurrent(m_Window, m_GlContext) != 0) {
+    emscripten_log(EM_LOG_ERROR, "[VideoTexture] Could not make the GLES 3 context current before drawing: %s", SDL_GetError());
+    Stop();
     return;
   }
 
@@ -406,12 +430,31 @@ void VideoTextureRenderer::Draw(uint32_t generation) {
   const GLenum error = glGetError();
   if (error != GL_NO_ERROR) {
     emscripten_log(EM_LOG_ERROR, "[VideoTexture] GL draw failed (0x%x)", error);
+    auto* track = m_Track.load(std::memory_order_acquire);
+    if (track) {
+      const auto recycleResult = track->RecycleTexture(m_Texture);
+      if (!recycleResult) {
+        emscripten_log(EM_LOG_ERROR, "[VideoTexture] RecycleTexture after draw failure failed (%d)",
+          static_cast<int>(recycleResult.operation_result));
+      }
+    }
     Stop();
     return;
   }
 
   auto* context = new FrameCallbackContext{this, generation};
-  emscripten_request_animation_frame(&OnDrawTextureCompleted, context);
+  m_PendingFrameCallback = context;
+  m_AnimationFrameId = emscripten_request_animation_frame(&OnDrawTextureCompleted, context);
+  if (m_AnimationFrameId < 0) {
+    m_PendingFrameCallback = nullptr;
+    delete context;
+    emscripten_log(EM_LOG_ERROR, "[VideoTexture] Could not schedule the frame presentation callback");
+    auto* track = m_Track.load(std::memory_order_acquire);
+    if (track) {
+      track->RecycleTexture(m_Texture);
+    }
+    Stop();
+  }
 }
 
 int VideoTextureRenderer::OnDrawTextureCompleted(double, void* contextPointer) {
@@ -422,6 +465,10 @@ int VideoTextureRenderer::OnDrawTextureCompleted(double, void* contextPointer) {
 
   VideoTextureRenderer* renderer = context->renderer;
   const uint32_t generation = context->generation;
+  if (renderer && renderer->m_PendingFrameCallback == context) {
+    renderer->m_PendingFrameCallback = nullptr;
+    renderer->m_AnimationFrameId = -1;
+  }
   delete context;
 
   if (renderer) {
@@ -441,7 +488,13 @@ void VideoTextureRenderer::OnDrawCompleted(uint32_t generation) {
     return;
   }
 
-  track->RecycleTexture(m_Texture);
+  const auto recycleResult = track->RecycleTexture(m_Texture);
+  if (!recycleResult) {
+    emscripten_log(EM_LOG_ERROR, "[VideoTexture] RecycleTexture failed (%d)",
+      static_cast<int>(recycleResult.operation_result));
+    Stop();
+    return;
+  }
   RequestNewVideoTexture(generation);
 }
 
