@@ -1,18 +1,7 @@
 name: WMP frame-pacer harness infrastructure
 
 on:
-  push:
-    paths:
-      - "wmp/engine/mlclient/**"
-      - "wmp/tests/**"
-      - "moonlight-common-c/src/VideoPtsOrigin.h"
-      - ".github/workflows/wmp-frame-pacer-harness-infra.yml"
-  pull_request:
-    paths:
-      - "wmp/engine/mlclient/**"
-      - "wmp/tests/**"
-      - "moonlight-common-c/src/VideoPtsOrigin.h"
-      - ".github/workflows/wmp-frame-pacer-harness-infra.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
