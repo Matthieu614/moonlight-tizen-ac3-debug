@@ -322,6 +322,7 @@ var performanceStatsStreamTerminated = false;
 // True when this session advertised CAPABILITY_SLOW_OPUS_DECODER to the host.
 window._slowOpusDecoderActive = false;
 var h264TrackRejectionClosingMessage = null;
+var audioTrackNotSupportedClosingMessage = null;
 var pendingStreamDialogMessage = null;
 var pendingStreamApiMessage = null;
 var pendingMediaPipelineErrorMessage = null;
@@ -1899,6 +1900,7 @@ var sendMessage = function(method, params) {
       window._streamTransitionHiddenForSession = false;
       streamTerminationTransitionActive = false;
       h264TrackRejectionClosingMessage = null;
+      audioTrackNotSupportedClosingMessage = null;
       pendingStreamDialogMessage = null;
       pendingStreamApiMessage = null;
       pendingMediaPipelineErrorMessage = null;
@@ -2041,7 +2043,7 @@ function handleMessage(msg) {
   // Native callbacks may already be queued when the stream stops. They must not
   // overwrite the new closing title/status once termination has begun.
   if (streamTerminationTransitionActive &&
-      /^(?:ProgressMsg: |TransientMsg: |DialogMsg: |MediaPipelineErrorMsg: |VideoTrackCloseErrorMsg: |H264TrackRejectedMsg: )/.test(String(msg))) {
+      /^(?:ProgressMsg: |TransientMsg: |DialogMsg: |MediaPipelineErrorMsg: |VideoTrackCloseErrorMsg: |H264TrackRejectedMsg: |AudioTrackNotSupportedMsg: )/.test(String(msg))) {
     return;
   }
 
@@ -2093,6 +2095,7 @@ function handleMessage(msg) {
     $('#listener').removeClass('fullscreen');
     $('body').css('backgroundColor', '#282C38');
     var streamH264TrackRejectionMessage = h264TrackRejectionClosingMessage;
+    var streamAudioTrackNotSupportedMessage = audioTrackNotSupportedClosingMessage;
     var streamDialogMessage = pendingStreamDialogMessage;
     var streamApiMessage = pendingStreamApiMessage;
     var streamMediaPipelineErrorMessage = pendingMediaPipelineErrorMessage;
@@ -2101,6 +2104,7 @@ function handleMessage(msg) {
     var streamVideoTrackCloseApiMessage = pendingVideoTrackCloseApiMessage;
     var hasESPlusPlayerStartupDiagnostic = typeof streamApiMessage === 'string' && /^ML-ERROR\b/.test(streamApiMessage);
     h264TrackRejectionClosingMessage = null;
+    audioTrackNotSupportedClosingMessage = null;
     pendingStreamDialogMessage = null;
     pendingStreamApiMessage = null;
     pendingMediaPipelineErrorMessage = null;
@@ -2117,7 +2121,8 @@ function handleMessage(msg) {
         streamDialogMessage: streamDialogMessage,
         mediaPipelineApiMessage: streamMediaPipelineApiMessage,
         videoTrackCloseApiMessage: streamVideoTrackCloseApiMessage,
-        h264TrackRejection: streamH264TrackRejectionMessage
+        h264TrackRejection: streamH264TrackRejectionMessage,
+        audioTrackNotSupported: streamAudioTrackNotSupportedMessage
       });
     }
 
@@ -2162,6 +2167,9 @@ function handleMessage(msg) {
         case -201:
           directClosingMessage = t('The TV rejected the H.264 video configuration.');
           break;
+        case -202:
+          directClosingMessage = streamAudioTrackNotSupportedMessage || t('EMSS rejected the selected audio-track configuration.');
+          break;
         case -300:
           directClosingMessage = t('The TV media player reported an error.');
           break;
@@ -2175,18 +2183,18 @@ function handleMessage(msg) {
       if (closingMessage) closingMessage.textContent = directClosingMessage;
       var directStreamHasError = errorCode !== 0 || !!streamMediaPipelineErrorMessage ||
         !!streamDialogMessage || !!streamH264TrackRejectionMessage ||
-        !!streamVideoTrackCloseErrorMessage;
+        !!streamAudioTrackNotSupportedMessage || !!streamVideoTrackCloseErrorMessage;
       console.info('[stream]', 'Stream ended. Error code: ' + errorCode +
         (directStreamHasError ? ' — ' + directClosingMessage : ''));
       if (directStreamHasError) {
         // Smart Hub has no diagnostic dialog: keep every failure status concise.
         directClosingMessage = streamMediaPipelineErrorMessage
           ? t('The TV media player reported an error.')
-          : (streamH264TrackRejectionMessage
+          : (streamAudioTrackNotSupportedMessage || (streamH264TrackRejectionMessage
             ? t('The TV rejected the H.264 video configuration.')
             : ((streamDialogMessage || streamVideoTrackCloseErrorMessage)
               ? t('Unable to launch the selected app.')
-              : directClosingMessage));
+              : directClosingMessage)));
       }
       var directQuitPreferenceEnabled = !!(window._directSmartHubStreamSettings &&
         window._directSmartHubStreamSettings.quitAppAfterDisconnect);
@@ -2317,7 +2325,8 @@ function handleMessage(msg) {
     window._manualStreamStopRequested = false;
     var hasStreamError = !manualStreamStopRequested && (errorCode !== 0 ||
       !!streamMediaPipelineErrorMessage || !!streamDialogMessage ||
-      !!streamH264TrackRejectionMessage || !!streamVideoTrackCloseErrorMessage);
+      !!streamH264TrackRejectionMessage || !!streamAudioTrackNotSupportedMessage ||
+      !!streamVideoTrackCloseErrorMessage);
     if (hasStreamError) streamTerminationMinimumVisibleMs = 0;
     var activeStreamAppName = window._activeStreamAppName || t('Apps');
     var activeStreamHostName = window._activeStreamHostName || (typeof api !== 'undefined' && api && api.hostname) || t('Host');
@@ -2350,6 +2359,9 @@ function handleMessage(msg) {
         case -201:
           transitionStatusMessage = t('The TV rejected the H.264 video configuration.');
           break;
+        case -202:
+          transitionStatusMessage = streamAudioTrackNotSupportedMessage || t('EMSS rejected the selected audio-track configuration.');
+          break;
         case -300:
           transitionStatusMessage = t('The TV media player reported an error.');
           break;
@@ -2364,13 +2376,14 @@ function handleMessage(msg) {
     if (hasStreamError && errorCode === 0) {
       transitionStatusMessage = streamMediaPipelineErrorMessage
         ? t('The TV media player reported an error.')
-        : (streamDialogMessage || streamH264TrackRejectionMessage ||
-          streamVideoTrackCloseErrorMessage || t('Connection to %1$s lost.', activeStreamHostName));
+        : (streamAudioTrackNotSupportedMessage || streamDialogMessage ||
+          streamH264TrackRejectionMessage || streamVideoTrackCloseErrorMessage ||
+          t('Connection to %1$s lost.', activeStreamHostName));
     }
 
     var streamErrorDialogMessage = streamMediaPipelineErrorMessage ||
-      streamDialogMessage || streamH264TrackRejectionMessage ||
-      streamVideoTrackCloseErrorMessage ||
+      streamAudioTrackNotSupportedMessage || streamDialogMessage ||
+      streamH264TrackRejectionMessage || streamVideoTrackCloseErrorMessage ||
       (errorCode === -100
         ? t('The connection was interrupted because no video packets were received from the host during startup.')
         : (errorCode === -101
@@ -2805,6 +2818,28 @@ function handleMessage(msg) {
     stopStreamAfterMediaPipelineError();
     if (window._directSmartHubLaunch) {
       $('#loadingSpinnerMessage').text(pendingVideoTrackCloseErrorMessage);
+    }
+  } else if (msg.indexOf('AudioTrackNotSupportedMsg: ') === 0) {
+    if (window._streamStartupFailureHandled) return;
+    var audioTrackDetails = msg.replace('AudioTrackNotSupportedMsg: ', '').split('|');
+    if (audioTrackDetails.length === 3 &&
+        audioTrackDetails.every(function(value) { return value.trim() !== ''; })) {
+      var audioTrackCodec = audioTrackDetails[0].trim();
+      var audioTrackMode = audioTrackDetails[1].trim();
+      var audioTrackOperationResult = audioTrackDetails[2].trim();
+      if (audioTrackMode === 'Hardware') {
+        audioTrackNotSupportedClosingMessage = t(
+          'EMSS rejected the %1$s audio track requested in %2$s mode (OperationResult: %3$s). The TV does not support the requested hardware decoding configuration. Change the audio decoding mode in Settings and try another option.',
+          audioTrackCodec, audioTrackMode, audioTrackOperationResult);
+      } else {
+        audioTrackNotSupportedClosingMessage = t(
+          'EMSS rejected the %1$s audio track requested in %2$s mode (OperationResult: %3$s). This audio-track configuration is not supported by EMSS on this TV. Change the audio decoding mode in Settings and try another option.',
+          audioTrackCodec, audioTrackMode, audioTrackOperationResult);
+      }
+      $('#loadingSpinnerMessage').text(audioTrackNotSupportedClosingMessage);
+    } else {
+      audioTrackNotSupportedClosingMessage = t('EMSS rejected the selected audio-track configuration.');
+      $('#loadingSpinnerMessage').text(audioTrackNotSupportedClosingMessage);
     }
   } else if (msg.indexOf('H264TrackRejectedMsg: ') === 0) {
     if (window._streamStartupFailureHandled) return;
