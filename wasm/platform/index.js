@@ -7550,9 +7550,13 @@ function showStreamTransitionBackground(onVisible, showStatusImmediately) {
     // renderers are animating simultaneously. Closing/direct-launch paths do not
     // use this startup-only optimization.
     showUiLayer('stream-transition-layer', function() {
-      if (!showStatusImmediately && !window._directSmartHubLaunch &&
-          typeof updateAmbientBackgroundActivation === 'function') {
-        updateAmbientBackgroundActivation(false);
+      if (!showStatusImmediately && !window._directSmartHubLaunch) {
+        if (typeof updateAmbientBackgroundActivation === 'function') {
+          updateAmbientBackgroundActivation(false);
+        }
+        if (window.ThemeBackgroundWebGL && typeof window.ThemeBackgroundWebGL.destroy === 'function') {
+          window.ThemeBackgroundWebGL.destroy();
+        }
       }
     });
 
@@ -7651,38 +7655,43 @@ function hideStreamTransitionBackground(afterHidden) {
   fadeOutUiElement('streamEncryptionStatus');
   streamTransitionHideLayerTimeout = window.setTimeout(function() {
     streamTransitionHideLayerTimeout = null;
+
+    // Release the transition renderer while its layer still covers the UI.
+    // The main-screen gradient can then be recreated without overlapping WebGL contexts.
+    stopStreamTransitionFrameMetrics();
+    if (streamTransitionAnimationFrame !== null) {
+      window.cancelAnimationFrame(streamTransitionAnimationFrame);
+      streamTransitionAnimationFrame = null;
+    }
+    streamTransitionFirstFrameCallback = null;
+    streamTransitionStars = [];
+    if (streamTransitionRenderer === 'webgl2') {
+      replaceStreamTransitionCanvas(streamTransitionCanvas);
+    }
+    releaseStreamTransitionWebGL();
+    streamTransitionRenderer = 'none';
+    streamTransitionContext = null;
+    if (streamTransitionCanvas) {
+      streamTransitionCanvas.width = 0;
+      streamTransitionCanvas.height = 0;
+    }
+    streamTransitionCanvas = null;
+    streamTransitionTeardownTimeout = null;
+
+    // A normal UI launch destroyed this renderer after the transition entrance.
+    // Recreate it now, before the transition starts revealing the interface.
+    if (!window._directSmartHubLaunch && document.getElementById('background-layer') &&
+        window.ThemeBackgroundWebGL && typeof window.ThemeBackgroundWebGL.init === 'function') {
+      window.ThemeBackgroundWebGL.init();
+    }
+
     hideUiLayer('stream-transition-layer', function() {
-      // The layer is now display:none: stop the animation immediately and release its resources.
       var hiddenTransitionLayer = document.getElementById('stream-transition-layer');
       if (hiddenTransitionLayer) hiddenTransitionLayer.classList.remove('stream-transition-compositing');
       streamTransitionVisible = false;
-      // The transition is now fully hidden; a later Smart Hub deeplink must
-      // not mistake the completed fade-out for an active stream lifecycle.
       streamTransitionHiding = false;
-      stopStreamTransitionFrameMetrics();
-      if (streamTransitionAnimationFrame !== null) {
-        window.cancelAnimationFrame(streamTransitionAnimationFrame);
-        streamTransitionAnimationFrame = null;
-      }
-      streamTransitionFirstFrameCallback = null;
-      streamTransitionStars = [];
-      // A fresh canvas avoids retaining an idle WebGL context between streams.
-      if (streamTransitionRenderer === 'webgl2') {
-        replaceStreamTransitionCanvas(streamTransitionCanvas);
-      }
-      releaseStreamTransitionWebGL();
-      streamTransitionRenderer = 'none';
-      streamTransitionContext = null;
-      if (streamTransitionCanvas) {
-        // Drop the Canvas 2D/WebGL drawing buffer before cutting the reference.
-        streamTransitionCanvas.width = 0;
-        streamTransitionCanvas.height = 0;
-      }
-      streamTransitionCanvas = null;
-      streamTransitionTeardownTimeout = null;
 
-      // Release the transition renderer before restoring the main-screen ambient
-      // renderer. This prevents overlapping WebGL contexts during the hand-off.
+      // The ambient renderer retains its existing restoration path and timing.
       resumeBackgroundUiResources();
 
       var completedCallbacks = streamTransitionAfterHiddenCallbacks.splice(0);
