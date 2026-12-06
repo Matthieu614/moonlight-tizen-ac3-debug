@@ -107,6 +107,30 @@ jobs:
             -w /workspace \
             "$image" node tools/patch-embind-string.js --check /opt/emscripten-release-bundle/emsdk/fastcomp/emscripten/src/embind/embind.js
 
+      - name: Diagnose Samsung WASM API declarations
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/moonlight-tizen-build-env:6.1-v5"
+          docker run --rm --user root "$image" bash -lc '
+            set -u
+            emxx=/opt/emscripten-release-bundle/emsdk/fastcomp/emscripten/em++
+            echo "::group::Emscripten compiler version"
+            "$emxx" --version || true
+            echo "::endgroup::"
+            echo "::group::Samsung WASM API header locations"
+            find /opt/emscripten-release-bundle -type f -path "*/samsung/wasm/tizen_tv_api_info.h" -print
+            echo "::endgroup::"
+            echo "::group::Samsung WASM API declarations"
+            grep -R -n -E "GetAvailableApis|TizenTVApiInfo" /opt/emscripten-release-bundle/emsdk/fastcomp/emscripten/system/include/samsung 2>&1 || true
+            echo "::endgroup::"
+            echo "::group::tizen_tv_api_info.h contents"
+            while IFS= read -r header; do
+              echo "--- $header ---"
+              sed -n "1,260p" "$header"
+            done < <(find /opt/emscripten-release-bundle -type f -path "*/samsung/wasm/tizen_tv_api_info.h" -print)
+            echo "::endgroup::"
+          '
       - name: Prepare persistent ccache directory
         shell: bash
         run: mkdir -p "$RUNNER_TEMP/moonlight-home/.cache/ccache" "$RUNNER_TEMP/moonlight-home/.emscripten_cache"
