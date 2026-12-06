@@ -21,6 +21,7 @@ const audioOpus = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/a
 const settingsJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
 const wmpTransport = fs.readFileSync(path.join(__dirname, '../wasm/platform/wmp_transport.js'), 'utf8');
 const emssMain = fs.readFileSync(path.join(__dirname, '../wasm/main.cpp'), 'utf8');
+const emssPlayer = fs.readFileSync(path.join(__dirname, '../wasm/wasmplayer.cpp'), 'utf8');
 const supervisor = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/WmpSupervisor.cs'), 'utf8');
 const avocInvestigation = fs.readFileSync(path.join(__dirname, '../wmp/AVOC-TIZEN60-INVESTIGATION.md'), 'utf8');
 // EMSS terminal notification is a teardown-complete signal, not a stop request.
@@ -47,8 +48,16 @@ assert.ok(emssStopWorker.indexOf('LiStopConnection()') <
 assert.ok(emssCloseSource.includes('m_SourceClosedCV.wait(') &&
   !emssCloseSource.includes('wait_for(') &&
   emssCloseSource.includes('m_MediaElement.SetSrc(nullptr)') &&
-  emssCloseSource.includes('m_Source.reset()'),
+  emssCloseSource.includes('m_Source.reset()') &&
+  !emssCloseSource.includes('m_SourceClosed = true'),
   'EMSS teardown must wait for close completion, detach the source, and destroy it without timeout success');
+const emssSourceClosed = emssPlayer.slice(
+  emssPlayer.indexOf('void MoonlightInstance::SourceListener::OnSourceClosed'),
+  emssPlayer.indexOf('MoonlightInstance::AudioTrackListener::AudioTrackListener')
+);
+assert.ok(emssSourceClosed.includes('m_SourceClosed.store(true') &&
+  emssSourceClosed.includes('m_SourceClosedCV.notify_all()'),
+  'only the actual EMSS OnSourceClosed state callback may release the teardown barrier');
 
 assert.ok(/typedef int \(\*avoc_set_cloud_game_mode_fn\)\(int onoff\)/.test(engineAvoc) &&
   engineAvoc.includes('s_set_cloud_game_mode(enabled)') &&
