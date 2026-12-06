@@ -789,7 +789,7 @@ function updatePerformanceStatsAudioCodecLabel(codec) {
   // Keep the cached session metadata authoritative for subsequent overlay reveals.
   if (typeof performanceStatsSessionInfoText === 'string') {
     performanceStatsSessionInfoText = performanceStatsSessionInfoText.replace(
-      /(^Audio stream:\\s*)\\S+/m,
+      /(^Audio stream:\s*)\S+/m,
       function(match, prefix) { return prefix + displayCodec; }
     );
   }
@@ -804,7 +804,7 @@ function updatePerformanceStatsAudioCodecLabel(codec) {
     var currentPrefix = slot.prefixText.nodeValue || '';
     setPerformanceStatsTextNode(
       slot.prefixText,
-      currentPrefix.replace(/^\\S+/, displayCodec)
+      currentPrefix.replace(/^\S+/, displayCodec)
     );
     break;
   }
