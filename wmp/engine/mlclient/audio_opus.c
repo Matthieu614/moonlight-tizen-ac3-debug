@@ -913,6 +913,7 @@ void AudEsplus_SetDolbyPassthroughEnabled(int enabled)
     s_opus_fallback_failed = 0;
     __atomic_store_n(&esplus_stats.opus_decode_window, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&esplus_stats.audio_input_channels, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&esplus_stats.audio_input_codec, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&esplus_stats.audio_transcode_latency_us, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&s_audio_codec_candidate, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&s_audio_codec_active, 0, __ATOMIC_RELEASE);
@@ -1017,6 +1018,9 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
     __atomic_store_n(&esplus_stats.audio_transcode_latency_us, 0, __ATOMIC_RELAXED);
 
     s_dolby = LiIsAc3AudioNegotiated() || LiIsEac3AudioNegotiated();
+    __atomic_store_n(&esplus_stats.audio_input_codec,
+        s_dolby ? (s_dolby_mime == WMP_ESPLUS_AUDIO_MIME_EAC3 ? 3u : 2u) : 1u,
+        __ATOMIC_RELAXED);
     s_dolby_mime = LiIsEac3AudioNegotiated()
         ? WMP_ESPLUS_AUDIO_MIME_EAC3 : WMP_ESPLUS_AUDIO_MIME_AC3;
     MLT_DIAG("audio renderer negotiated dolby=%d eac3=%d passthrough=%d", s_dolby,
