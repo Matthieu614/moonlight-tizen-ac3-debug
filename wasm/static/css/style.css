@@ -154,6 +154,11 @@ html.video-texture-active #wasm_module {
     background-image: none;
 }
 
+/* Keep the interface's CSS background black throughout stream startup, playback and shutdown. */
+#background-layer.stream-background-black {
+    background: #000 !important;
+}
+
 /* CSS background is strictly a fallback when WebGL 2.0 cannot be used. */
 #background-layer.background-css-fallback-active {
     background: linear-gradient(
