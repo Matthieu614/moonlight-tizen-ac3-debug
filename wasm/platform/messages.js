@@ -2880,6 +2880,43 @@ function handleMessage(msg) {
       videoTrackNotSupportedClosingMessage = t('Failed to create the video track in the player (EMSS: kNotSupported).');
     }
     $('#loadingSpinnerMessage').text(videoTrackNotSupportedClosingMessage);
+  } else if (msg.indexOf('VideoTrackConfigInvalidMsg: ') === 0) {
+    if (window._streamStartupFailureHandled) return;
+    var invalidVideoConfig = msg.replace('VideoTrackConfigInvalidMsg: ', '').split('|');
+    if (invalidVideoConfig.length === 7 &&
+        invalidVideoConfig.every(function(value) { return value.trim() !== ''; })) {
+      var invalidVideoConfigReason = invalidVideoConfig[0].trim();
+      var invalidVideoConfigCodec = invalidVideoConfig[1].trim();
+      var invalidVideoConfigMime = invalidVideoConfig[2].trim();
+      var invalidVideoConfigWidth = invalidVideoConfig[3].trim();
+      var invalidVideoConfigHeight = invalidVideoConfig[4].trim();
+      var invalidVideoConfigFps = invalidVideoConfig[5].trim();
+      var invalidVideoConfigResult = invalidVideoConfig[6].trim();
+      var invalidVideoConfigDetails = t(
+        'Requested video-track configuration: codec %1$s; MIME/profile %2$s; resolution %3$s×%4$s; frame rate %5$s FPS; decoding mode Hardware; OperationResult %6$s.',
+        invalidVideoConfigCodec, invalidVideoConfigMime, invalidVideoConfigWidth,
+        invalidVideoConfigHeight, invalidVideoConfigFps, invalidVideoConfigResult);
+      switch (invalidVideoConfigReason) {
+        case 'kConfigInvalidCodec':
+          videoTrackNotSupportedClosingMessage = t('EMSS reports that the requested video codec configuration is invalid. %1$s', invalidVideoConfigDetails);
+          break;
+        case 'kConfigInvalidFramerate':
+          videoTrackNotSupportedClosingMessage = t('EMSS reports that the requested video frame rate is invalid. %1$s', invalidVideoConfigDetails);
+          break;
+        case 'kConfigInvalidResolution':
+          videoTrackNotSupportedClosingMessage = t('EMSS reports that the requested video resolution is invalid. %1$s', invalidVideoConfigDetails);
+          break;
+        case 'kConfigInvalidMimeType':
+          videoTrackNotSupportedClosingMessage = t('EMSS reports that the requested video MIME type is invalid. %1$s', invalidVideoConfigDetails);
+          break;
+        default:
+          videoTrackNotSupportedClosingMessage = t('EMSS reports that the requested video-track configuration is invalid, but does not identify the parameter. %1$s', invalidVideoConfigDetails);
+          break;
+      }
+    } else {
+      videoTrackNotSupportedClosingMessage = t('Failed to create the video track in the player.');
+    }
+    $('#loadingSpinnerMessage').text(videoTrackNotSupportedClosingMessage);
   } else if (msg.indexOf('H264TrackRejectedMsg: ') === 0) {
     if (window._streamStartupFailureHandled) return;
     var h264TrackDetails = msg.replace('H264TrackRejectedMsg: ', '').split(',');
