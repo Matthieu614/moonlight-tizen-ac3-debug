@@ -858,20 +858,24 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       }
     };
 
-    auto reportAudioTrackFailure = [&](const char* description, const char* decodingModeName, int operationResult) {
+    auto reportAudioTrackFailure = [&](const char* description, const char* emssModeName,
+                                       const char* streamCodecName, const char* selectedModeName,
+                                       int operationResult) {
       {
         std::lock_guard<std::mutex> lock(g_Instance->m_Mutex);
         g_Instance->m_AudioTrackAddResult = operationResult;
       }
       if (operationResult == static_cast<int>(EmssOperationResult::kNotSupported)) {
         PostToJs(std::string("AudioTrackNotSupportedMsg: ") + description + "|" +
-          decodingModeName + "|" + std::to_string(operationResult));
+          emssModeName + "|" + streamCodecName + "|" + selectedModeName + "|" +
+          std::to_string(operationResult));
         return ERROR_AUDIO_TRACK_NOT_SUPPORTED;
       }
       return operationResult;
     };
 
-    auto addAudioTrack = [&](const auto& trackConfig, const char* description, const char* decodingModeName) -> int {
+    auto addAudioTrack = [&](const auto& trackConfig, const char* description, const char* emssModeName,
+                             const char* streamCodecName, const char* selectedModeName) -> int {
       if (supportsAsyncAddTrack) {
         {
           std::lock_guard<std::mutex> lock(g_Instance->m_Mutex);
@@ -903,7 +907,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           ClLogMessage(
             "EMSS rejected the asynchronous %s registration request (OperationResult=%d)\n",
             description, operationResult);
-          return reportAudioTrackFailure(description, decodingModeName, operationResult);
+          return reportAudioTrackFailure(description, emssModeName, streamCodecName, selectedModeName, operationResult);
         }
 
         if (!g_Instance->WaitFor(&g_Instance->m_EmssAudioTrackAdded, [] {
@@ -921,7 +925,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           ClLogMessage(
             "EMSS rejected the asynchronous %s registration (OperationResult=%d)\n",
             description, operationResult);
-          return reportAudioTrackFailure(description, decodingModeName, operationResult);
+          return reportAudioTrackFailure(description, emssModeName, streamCodecName, selectedModeName, operationResult);
         }
       } else {
         auto result = g_Instance->m_Source->AddTrack(trackConfig);
@@ -930,7 +934,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           ClLogMessage(
             "EMSS rejected the synchronous %s registration (OperationResult=%d)\n",
             description, operationResult);
-          return reportAudioTrackFailure(description, decodingModeName, operationResult);
+          return reportAudioTrackFailure(description, emssModeName, streamCodecName, selectedModeName, operationResult);
         }
         g_Instance->m_AudioTrack = std::move(*result);
         g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
@@ -938,7 +942,8 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       return 0;
     };
 
-    auto addPcmTrack = [&](const samsung::wasm::ChannelLayout& channelLayout) {
+    auto addPcmTrack = [&](const samsung::wasm::ChannelLayout& channelLayout,
+                           const char* streamCodecName, const char* selectedModeName) {
       const auto sampleFormat = samsung::wasm::SampleFormat::kS16;
       const int result = addAudioTrack(
         samsung::wasm::ElementaryAudioTrackConfig {
@@ -949,7 +954,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           channelLayout,
           kSampleRate,
         },
-        "PCM audio track", "Hardware");
+        "PCM audio track", "Hardware", streamCodecName, selectedModeName);
       if (result != 0) {
         ClLogMessage("PCM audio track setup failed (error=%d)\n", result);
         return result;
@@ -996,7 +1001,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       if (g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_SOFTWARE") {
         ClLogMessage("Using FFmpeg Dolby decode to PCM for Moonlight processing\n");
         g_Instance->m_DolbySoftwareDecode.store(true);
-        const int addResult = addPcmTrack(channelLayout);
+        const int addResult = addPcmTrack(channelLayout, codecName, compressedDecodingModeName);
         if (addResult != 0) return addResult;
       } else if (g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE" ||
                  g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE_FALLBACK" ||
@@ -1018,7 +1023,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
             channelLayout,
             kSampleRate,
           },
-          codecName, compressedDecodingModeName);
+          codecName, compressedDecodingModeName, codecName, compressedDecodingModeName);
         if (addResult != 0) {
           ClLogMessage("Failed to create the selected %s audio track (error=%d)\n",
             codecName, addResult);
@@ -1079,7 +1084,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
               channelLayout,
               kSampleRate,
             },
-            targetCodecName, compressedDecodingModeName);
+            targetCodecName, compressedDecodingModeName, "Opus", compressedDecodingModeName);
           if (addResult != 0) {
             ClLogMessage("Failed to create the selected %s transcoding track (error=%d)\n",
               targetCodecName, addResult);
@@ -1104,7 +1109,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
             channelLayout,
             kSampleRate,
           },
-          "Opus audio track", compressedDecodingModeName);
+          "Opus audio track", compressedDecodingModeName, "Opus", compressedDecodingModeName);
         if (addResult != 0) {
           ClLogMessage("Failed to create the Samsung-supported Opus audio track (error=%d)\n",
             addResult);
@@ -1118,7 +1123,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         ClLogMessage("Using the libopus + PCM route for Moonlight processing\n");
         g_Instance->m_OpusPassthrough.store(false);
         g_Instance->m_OpusHardwareActive.store(false);
-        const int addResult = addPcmTrack(channelLayout);
+        const int addResult = addPcmTrack(channelLayout, "Opus", compressedDecodingModeName);
         if (addResult != 0) return addResult;
       } else {
         ClLogMessage("Selected audio playback mode '%s' is incompatible with negotiated Opus input\n",
