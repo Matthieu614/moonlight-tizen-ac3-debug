@@ -1384,8 +1384,12 @@ namespace MoonlightWmpHost
                 return text.ToString();
             }
 
-            string audioCodec = stream.AudioCodec == 3 || stream.AudioCodec == 5 || stream.AudioCodec == 7 ? "E-AC-3" :
-                stream.AudioCodec == 2 || stream.AudioCodec == 6 ? "AC-3" : "OPUS";
+            // StreamInfo.AudioCodec mirrors the codec registered with ESPlusPlayer:
+            // 1=OPUS, 2=AC-3, 3/5=E-AC-3, 4/6/7=PCM.
+            string audioCodec = stream.AudioCodec == 3 || stream.AudioCodec == 5 ? "E-AC-3" :
+                stream.AudioCodec == 2 ? "AC-3" :
+                stream.AudioCodec == 1 ? "OPUS" :
+                stream.AudioCodec == 4 || stream.AudioCodec == 6 || stream.AudioCodec == 7 ? "PCM" : "UNKNOWN";
             // The indicator describes the selected playback route, not the negotiated codec.
             // Direct mode remains hardware delivery even when Opus was transcoded to E-AC-3.
             // The active codec identifies software processing paths even when the
