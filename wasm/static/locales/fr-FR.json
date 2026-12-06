@@ -719,6 +719,6 @@
   "Process in Moonlight": "Traitement par Moonlight",
   "Play using WebAudio": "Lire avec WebAudio",
   "Force WebGL video renderer": "Forcer le moteur de rendu vidéo WebGL",
-  "Forces the use of the experimental WebGL renderer for TV models with limited capabilities.": "Force l’utilisation du moteur de rendu WebGL expérimental sur les modèles de téléviseurs aux capacités limitées.",
+  "Forces the use of the experimental renderer for live stream video via WebGL on TV models with limited capabilities.": "Force l’utilisation du moteur de rendu expérimental pour la vidéo en streaming en direct via WebGL sur les modèles de téléviseurs aux capacités limitées.",
   "Force experimental WebGL VideoTexture rendering": "Forcer le rendu expérimental WebGL VideoTexture"
 }
