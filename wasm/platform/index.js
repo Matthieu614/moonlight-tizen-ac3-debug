@@ -9319,7 +9319,9 @@ function updateH264FramerateConstraint() {
   var resolution = String(preferences.resolution || '1280:720').split(':');
   var height = parseInt(resolution[1], 10) || 0;
   var isH264 = String(preferences.videoCodec || 'H264') === 'H264';
-  var mustForce30Fps = isH264 && height > 1080;
+  var forceVideoTextureInput = document.getElementById('forceVideoTextureSwitch');
+  var forceVideoTextureEnabled = !!(forceVideoTextureInput && forceVideoTextureInput.checked);
+  var mustForce30Fps = forceVideoTextureEnabled || (isH264 && height > 1080);
   var framerateButton = $('#selectFramerate');
   var currentFrameRate = String(preferences.frameRate == null ? '60' : preferences.frameRate);
 
@@ -10915,6 +10917,9 @@ function updateForceVideoTextureControlState() {
   switchElement.setAttribute('aria-disabled', String(controlDisabled));
   switchElement.classList.toggle('is-disabled', controlDisabled);
   syncDisabledSwitchAppearance(input);
+
+  // WebGL VideoTexture is currently tested only at 30 FPS.
+  updateH264FramerateConstraint();
 }
 
 function saveAudioSync() {
