@@ -23,6 +23,7 @@
 
 #include "samsung/wasm/elementary_audio_track_config.h"
 #include "samsung/wasm/emss_version_info.h"
+#include <samsung/wasm/tizen_tv_api_info.h>
 #include "samsung/wasm/elementary_media_packet.h"
 #include "samsung/wasm/elementary_video_track_config.h"
 #include "samsung/html/html_media_element_listener.h"
