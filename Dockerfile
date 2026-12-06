@@ -32,9 +32,11 @@ RUN chmod a+x web-cli_Tizen_Studio_6.1_ubuntu-64.bin
 RUN ./web-cli_Tizen_Studio_6.1_ubuntu-64.bin --accept-license /home/moonlight/tizen-studio
 ENV PATH=/home/moonlight/tizen-studio/tools/ide/bin:/home/moonlight/tizen-studio/tools:${PATH}
 
-# Install only the Samsung Certificate Extension. The Package Manager's default
-# extension repository provides this package; no TV SDK extension is required.
-RUN package-manager-cli install --accept-license --no-java-check "Samsung Certificate Extension" && \
+# Install the Samsung TV SDK extensions and the Samsung Certificate Extension.
+# These packages provide the TV platform, Web App Development tools, and TV resources.
+RUN package-manager-cli install --accept-license --no-java-check \
+	"TV-SAMSUNG-Public,TV-SAMSUNG-Public-WebAppDevelopment,TV-SAMSUNG-Extension-Tools,TV-SAMSUNG-Extension-Resources" && \
+	package-manager-cli install --accept-license --no-java-check "Samsung Certificate Extension" && \
 	CERT_MANAGER="/home/moonlight/tizen-studio/tools/certificate-manager/certificate-manager" && \
 	test -x "$CERT_MANAGER" && \
 	AUTHOR_CA="$(find /home/moonlight/tizen-studio -type f -name vd_tizen_dev_author_ca.cer -print -quit)" && \
