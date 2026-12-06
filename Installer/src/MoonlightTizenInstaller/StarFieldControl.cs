@@ -149,8 +149,11 @@ public sealed class StarFieldControl : OpenGlControlBase
     protected override void OnOpenGlInit(GlInterface gl)
     {
         _gl = new GlFunctions(gl);
-        var (vertexSource, fragmentSource) = GetShaderSources(GlVersion);
         _isOpenGles = GlVersion.Type == GlProfileType.OpenGLES;
+        if (_isOpenGles && GlVersion.Major < 3)
+            throw new NotSupportedException($"OpenGL ES 3.0 or newer is required; received {GlVersion}.");
+
+        var (vertexSource, fragmentSource) = GetShaderSources(GlVersion);
         _program = CreateProgram(_gl, vertexSource, fragmentSource);
 
         if ((GlVersion.Type == GlProfileType.OpenGL && GlVersion.Major >= 3 && !GlVersion.IsCompatibilityProfile) ||
@@ -275,14 +278,6 @@ public sealed class StarFieldControl : OpenGlControlBase
                         .Replace("#version 300 es", "        #version 300 es\n        precision mediump float;")
                         .Replace("void main()", "out vec4 fragmentColor;\n        void main()")
                         .Replace("gl_FragColor", "fragmentColor"));
-        }
-
-        if (version.Type == GlProfileType.OpenGLES)
-        {
-            return (VertexShaderDesktopSource.Replace("#version 120", "#version 100")
-                        .Replace("#version 100", "        #version 100\n        precision highp float;"),
-                    FragmentShaderDesktopSource.Replace("#version 120", "#version 100")
-                        .Replace("#version 100", "        #version 100\n        precision mediump float;"));
         }
 
         if (version.Major >= 3 && !version.IsCompatibilityProfile)
