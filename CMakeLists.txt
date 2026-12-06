@@ -323,8 +323,8 @@ set_target_properties(moonlight-wasm
              -s WASM=1 \
              -s ENVIRONMENT_MAY_BE_TIZEN \
              -s USE_SDL=2 \
-             -s MIN_WEBGL_VERSION=2 \
-             -s MAX_WEBGL_VERSION=2 \
+             -s USE_WEBGL2=1 \
+             -s FULL_ES3=1 \
              -s USE_CRYPTO=1 \
              -s USE_SSL=1 \
              -s USE_CURL=1")
