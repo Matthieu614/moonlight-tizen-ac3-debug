@@ -124,6 +124,7 @@ typedef struct ml_engine_stream_info {
   uint32_t video_fps_total;
   int32_t encryption_status;
   uint32_t video_hdr_active; /* 1 only after ESPlus accepts an HDR-active HEVC Main10 packet. */
+  uint32_t audio_input_codec; /* Original compressed input: 1=OPUS, 2=AC-3, 3=E-AC-3. */
 } ml_engine_stream_info;
 int ml_engine_get_stream_info(ml_engine_stream_info *out);
 
