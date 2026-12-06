@@ -396,6 +396,7 @@ var performanceStatsOverlayCanvasWidth = null;
 var performanceStatsOverlayBackground = null;
 var performanceStatsCaptureTimingPresentationState = null;
 var performanceStatsCaptureTimingRowVisible = false;
+var performanceStatsCaptureTimingRowPresentationInitialized = false;
 var performanceStatsPresentationInitialized = false;
 var performanceStatsFirstRevealCompleted = false;
 var performanceStatsOverlayVisible = false;
@@ -448,6 +449,7 @@ function resetPerformanceStatsGraph() {
   performanceStatsCaptureTimingLatest = null;
   performanceStatsCaptureTimingPresentationState = null;
   performanceStatsCaptureTimingRowVisible = false;
+  performanceStatsCaptureTimingRowPresentationInitialized = false;
   performanceStatsOverlayCanvasWidth = null;
   performanceStatsPendingFirstReveal = false;
   performanceStatsInitialSnapshotReady = false;
@@ -1617,11 +1619,16 @@ function drawCaptureTimingLatencyGraph(elements, width) {
 
 function updatePerformanceStatsCaptureTimingRow(textElement) {
   var elements = performanceStatsOverlayElements;
-  if (!elements || (textElement && elements.text !== textElement)) return;
-  if (!performanceStatsCaptureTimingRowVisible &&
-      performanceStatsCaptureTimingSupported === true) {
-    setPerformanceStatsElementDisplay(elements.captureTimingRow, '');
-    performanceStatsCaptureTimingRowVisible = true;
+  if (!elements || (textElement && elements.text !== textElement) ||
+      !performanceStatsPresentationInitialized) return;
+
+  // Decide row presence once, with the initial presentation. Later samples may
+  // update its value, but a late capability result cannot change panel height.
+  if (!performanceStatsCaptureTimingRowPresentationInitialized) {
+    performanceStatsCaptureTimingRowPresentationInitialized = true;
+    performanceStatsCaptureTimingRowVisible = performanceStatsCaptureTimingSupported === true;
+    setPerformanceStatsElementDisplay(elements.captureTimingRow,
+      performanceStatsCaptureTimingRowVisible ? '' : 'none');
   }
   if (performanceStatsCaptureTimingRowVisible) {
     setPerformanceStatsTextNode(elements.captureTimingValueText,
