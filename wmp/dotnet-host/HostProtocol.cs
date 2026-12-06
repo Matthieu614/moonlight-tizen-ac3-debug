@@ -1384,8 +1384,8 @@ namespace MoonlightWmpHost
                 return text.ToString();
             }
 
-            // StreamInfo.AudioCodec mirrors the codec registered with ESPlusPlayer:
-            // 1=OPUS, 2=AC-3, 3/5=E-AC-3, 4/6/7=PCM.
+            // Current StreamInfo.AudioCodec values mirror the registered output:
+            // 1=OPUS, 2=AC-3, 3=E-AC-3, 4=PCM. Legacy aliases remain readable below.
             string audioCodec = stream.AudioCodec == 3 || stream.AudioCodec == 5 ? "E-AC-3" :
                 stream.AudioCodec == 2 ? "AC-3" :
                 stream.AudioCodec == 1 ? "OPUS" :
