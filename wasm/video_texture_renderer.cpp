@@ -456,7 +456,11 @@ void VideoTextureRenderer::Draw(uint32_t generation) {
     emscripten_log(EM_LOG_ERROR, "[VideoTexture] Could not schedule the frame presentation callback");
     auto* track = m_Track.load(std::memory_order_acquire);
     if (track) {
-      track->RecycleTexture(m_Texture);
+      const auto recycleResult = track->RecycleTexture(m_Texture);
+      if (!recycleResult) {
+        emscripten_log(EM_LOG_ERROR, "[VideoTexture] RecycleTexture after RAF scheduling failure failed (%d)",
+          static_cast<int>(recycleResult.operation_result));
+      }
     }
     Stop();
   }
@@ -510,16 +514,9 @@ void VideoTextureRenderer::OnDrawCompleted(uint32_t generation) {
 }
 
 void VideoTextureRenderer::CancelPendingFrameCallback() {
-  if (m_PendingFrameCallback) {
-    auto* track = m_Track.load(std::memory_order_acquire);
-    if (track && SDL_GL_MakeCurrent(m_Window, m_GlContext) == 0) {
-      const auto recycleResult = track->RecycleTexture(m_Texture);
-      if (!recycleResult) {
-        emscripten_log(EM_LOG_WARN, "[VideoTexture] RecycleTexture during stop returned (%d)",
-          static_cast<int>(recycleResult.operation_result));
-      }
-    }
-  }
+  // A pending frame has not reached the post-presentation RAF callback yet.
+  // Cancel its callback before releasing the callback context; the track is
+  // being stopped/closed and must not be recycled ahead of presentation.
   if (m_AnimationFrameId >= 0) {
     emscripten_cancel_animation_frame(static_cast<int>(m_AnimationFrameId));
     m_AnimationFrameId = -1;
