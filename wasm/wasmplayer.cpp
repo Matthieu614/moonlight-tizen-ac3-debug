@@ -788,7 +788,28 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
   // Resolve legacy WMP labels to the equivalent EMSS route. The selector's
   // Direct / Process in Moonlight choices are shared by both streaming engines,
   // while EMSS needs the codec-specific route identifier.
-  if (g_Instance->m_AudioBackend == AudioBackend::Emss) {
+      // The callback AddTrack overload is available from ElementaryMediaStreamSource
+    // API level 3. Detect that API level directly; has_decoding_mode is a separate
+    // capability flag and must not be used as a proxy for API version.
+    const auto availableApis = samsung::wasm::GetAvailableApis();
+    const auto emssApi = std::find_if(
+      availableApis.begin(), availableApis.end(),
+      [](const samsung::wasm::TizenTVApiInfo& api) {
+        return api.name == "ElementaryMediaStreamSource";
+      }
+    );
+    const bool supportsAsyncAddTrack =
+      emssApi != availableApis.end() &&
+      std::find(emssApi->api_levels.begin(), emssApi->api_levels.end(), 3u) != emssApi->api_levels.end();
+
+    if (emssApi != availableApis.end()) {
+      ClLogMessage("ElementaryMediaStreamSource API version %s; asynchronous AddTrack %s\n",
+        emssApi->version.c_str(), supportsAsyncAddTrack ? "available" : "unavailable");
+    } else {
+      ClLogMessage("ElementaryMediaStreamSource API version unavailable; using synchronous AddTrack\n");
+    }
+
+    if (g_Instance->m_AudioBackend == AudioBackend::Emss) {
     if (g_Instance->m_AudioPlaybackMode == "WMP_DIRECT") {
       g_Instance->m_AudioPlaybackMode = g_Instance->m_OpticalOutputEnabled
         ? "EMSS_DOLBY_HARDWARE" : "EMSS_OPUS_HARDWARE";
@@ -837,9 +858,76 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       }
     };
 
+    auto addAudioTrack = [&](const auto& trackConfig, const char* description) -> int {
+      if (supportsAsyncAddTrack) {
+        {
+          std::lock_guard<std::mutex> lock(g_Instance->m_Mutex);
+          g_Instance->m_AudioTrackAddCompleted = false;
+          g_Instance->m_AudioTrackAddResult = -1;
+        }
+
+        auto request = g_Instance->m_Source->AddTrack(
+          trackConfig,
+          [instance = g_Instance](
+            EmssOperationResult result,
+            samsung::wasm::ElementaryMediaTrack track
+          ) {
+            {
+              std::lock_guard<std::mutex> lock(instance->m_Mutex);
+              instance->m_AudioTrackAddResult = static_cast<int>(result);
+              if (result == EmssOperationResult::kSuccess) {
+                instance->m_AudioTrack = std::move(track);
+                instance->m_AudioTrack.SetListener(&instance->m_AudioTrackListener);
+              }
+              instance->m_AudioTrackAddCompleted = true;
+            }
+            instance->m_EmssAudioTrackAdded.notify_all();
+          }
+        );
+
+        if (!request) {
+          const int operationResult = static_cast<int>(request.operation_result);
+          ClLogMessage(
+            "EMSS rejected the asynchronous %s registration request (OperationResult=%d)\n",
+            description, operationResult);
+          return operationResult;
+        }
+
+        if (!g_Instance->WaitFor(&g_Instance->m_EmssAudioTrackAdded, [] {
+          return g_Instance->m_AudioTrackAddCompleted;
+        }, kMediaSetupTimeout)) {
+          return MediaSetupWaitFailed("audio track registration");
+        }
+
+        int operationResult;
+        {
+          std::lock_guard<std::mutex> lock(g_Instance->m_Mutex);
+          operationResult = g_Instance->m_AudioTrackAddResult;
+        }
+        if (operationResult != static_cast<int>(EmssOperationResult::kSuccess)) {
+          ClLogMessage(
+            "EMSS rejected the asynchronous %s registration (OperationResult=%d)\n",
+            description, operationResult);
+          return operationResult;
+        }
+      } else {
+        auto result = g_Instance->m_Source->AddTrack(trackConfig);
+        if (!result) {
+          const int operationResult = static_cast<int>(result.operation_result);
+          ClLogMessage(
+            "EMSS rejected the synchronous %s registration (OperationResult=%d)\n",
+            description, operationResult);
+          return operationResult;
+        }
+        g_Instance->m_AudioTrack = std::move(*result);
+        g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
+      }
+      return 0;
+    };
+
     auto addPcmTrack = [&](const samsung::wasm::ChannelLayout& channelLayout) {
       const auto sampleFormat = samsung::wasm::SampleFormat::kS16;
-      auto result = g_Instance->m_Source->AddTrack(
+      const int result = addAudioTrack(
         samsung::wasm::ElementaryAudioTrackConfig {
           "audio/webm; codecs=\"pcm\"",
           {},
@@ -847,17 +935,15 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           sampleFormat,
           channelLayout,
           kSampleRate,
-        }
-      );
-      if (!result) {
-        ClLogMessage("The TV rejected the PCM audio track; audio cannot be initialized\n");
-        return false;
+        },
+        "PCM audio track");
+      if (result != 0) {
+        ClLogMessage("The TV rejected the PCM audio track; audio cannot be initialized (OperationResult=%d)\n", result);
+        return result;
       }
-      g_Instance->m_AudioTrack = std::move(*result);
-      g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
       g_Instance->m_AudioTrackCodec.store(registeredAudioCodec(sampleFormat));
       g_Instance->m_AudioTrackChannels.store(registeredChannelCount(channelLayout));
-      return true;
+      return 0;
     };
 
     g_Instance->m_AudioTrackCodec.store(kAudioTrackCodecUnknown);
@@ -897,7 +983,8 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       if (g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_SOFTWARE") {
         ClLogMessage("Using FFmpeg Dolby decode to PCM for Moonlight processing\n");
         g_Instance->m_DolbySoftwareDecode.store(true);
-        if (!addPcmTrack(channelLayout)) return -1;
+        const int addResult = addPcmTrack(channelLayout);
+        if (addResult != 0) return addResult;
       } else if (g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE" ||
                  g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE_FALLBACK" ||
                  g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_TV") {
@@ -909,7 +996,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         ClLogMessage("Attempting compressed EMSS %s passthrough (%d channels, decoding=%s)\n",
           codecName, channelCount,
           compressedDecodingModeName);
-        auto result = g_Instance->m_Source->AddTrack(
+        const int addResult = addAudioTrack(
           samsung::wasm::ElementaryAudioTrackConfig {
             mimeType,
             {},
@@ -917,14 +1004,13 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
             sampleFormat,
             channelLayout,
             kSampleRate,
-          }
-        );
-        if (!result) {
-          ClLogMessage("Failed to create the selected %s audio track\n", codecName);
-          return -1;
+          },
+          codecName);
+        if (addResult != 0) {
+          ClLogMessage("Failed to create the selected %s audio track (OperationResult=%d)\n",
+            codecName, addResult);
+          return addResult;
         }
-        g_Instance->m_AudioTrack = std::move(*result);
-        g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
         g_Instance->m_AudioTrackCodec.store(registeredAudioCodec(sampleFormat));
         g_Instance->m_AudioTrackChannels.store(registeredChannelCount(channelLayout));
         g_Instance->m_DolbySoftwareDecode.store(false);
@@ -971,7 +1057,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
             : samsung::wasm::SampleFormat::kAc3;
           ClLogMessage("Adapting Opus to %s for the selected Dolby playback route (%d channels)\n",
             targetCodecName, outputChannels);
-          auto result = g_Instance->m_Source->AddTrack(
+          const int addResult = addAudioTrack(
             samsung::wasm::ElementaryAudioTrackConfig {
               targetMimeType,
               {},
@@ -979,14 +1065,13 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
               targetSampleFormat,
               channelLayout,
               kSampleRate,
-            }
-          );
-          if (!result) {
-            ClLogMessage("Failed to create the selected %s transcoding track\n", targetCodecName);
-            return -1;
+            },
+            targetCodecName);
+          if (addResult != 0) {
+            ClLogMessage("Failed to create the selected %s transcoding track (OperationResult=%d)\n",
+              targetCodecName, addResult);
+            return addResult;
           }
-          g_Instance->m_AudioTrack = std::move(*result);
-          g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
           g_Instance->m_AudioTrackCodec.store(registeredAudioCodec(targetSampleFormat));
           g_Instance->m_AudioTrackChannels.store(registeredChannelCount(channelLayout));
           g_Instance->m_OpusToDolbyTranscode.store(true);
@@ -997,7 +1082,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         ClLogMessage("Attempting compressed Opus passthrough (decoding=%s)\n",
           compressedDecodingModeName);
         const auto sampleFormat = samsung::wasm::SampleFormat::kPlanarF32;
-        auto result = g_Instance->m_Source->AddTrack(
+        const int addResult = addAudioTrack(
           samsung::wasm::ElementaryAudioTrackConfig {
             "audio/webm; codecs=\"opus\"",
             {},
@@ -1005,14 +1090,13 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
             sampleFormat,
             channelLayout,
             kSampleRate,
-          }
-        );
-        if (!result) {
-          ClLogMessage("Failed to create the Samsung-supported Opus audio track\n");
-          return -1;
+          },
+          "Opus audio track");
+        if (addResult != 0) {
+          ClLogMessage("Failed to create the Samsung-supported Opus audio track (OperationResult=%d)\n",
+            addResult);
+          return addResult;
         }
-        g_Instance->m_AudioTrack = std::move(*result);
-        g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
         g_Instance->m_AudioTrackCodec.store(registeredAudioCodec(sampleFormat));
         g_Instance->m_AudioTrackChannels.store(registeredChannelCount(channelLayout));
         g_Instance->m_OpusPassthrough.store(true);
@@ -1021,7 +1105,8 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         ClLogMessage("Using the libopus + PCM route for Moonlight processing\n");
         g_Instance->m_OpusPassthrough.store(false);
         g_Instance->m_OpusHardwareActive.store(false);
-        if (!addPcmTrack(channelLayout)) return -1;
+        const int addResult = addPcmTrack(channelLayout);
+        if (addResult != 0) return addResult;
       } else {
         ClLogMessage("Selected audio playback mode '%s' is incompatible with negotiated Opus input\n",
           g_Instance->m_AudioPlaybackMode.c_str());
@@ -1093,26 +1178,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       1, // Framerate: Denominator
     };
 
-    // The callback AddTrack overload is available from ElementaryMediaStreamSource
-    // API level 3. Detect that API level directly; has_decoding_mode is a separate
-    // capability flag and must not be used as a proxy for API version.
-    const auto availableApis = samsung::wasm::GetAvailableApis();
-    const auto emssApi = std::find_if(
-      availableApis.begin(), availableApis.end(),
-      [](const samsung::wasm::TizenTVApiInfo& api) {
-        return api.name == "ElementaryMediaStreamSource";
-      }
-    );
-    const bool supportsAsyncAddTrack =
-      emssApi != availableApis.end() &&
-      std::find(emssApi->api_levels.begin(), emssApi->api_levels.end(), 3u) != emssApi->api_levels.end();
 
-    if (emssApi != availableApis.end()) {
-      ClLogMessage("ElementaryMediaStreamSource API version %s; asynchronous AddTrack %s\\n",
-        emssApi->version.c_str(), supportsAsyncAddTrack ? "available" : "unavailable");
-    } else {
-      ClLogMessage("ElementaryMediaStreamSource API version unavailable; using synchronous AddTrack\\n");
-    }
 
     if (supportsAsyncAddTrack) {
       {
