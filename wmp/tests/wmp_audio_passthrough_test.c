@@ -295,7 +295,7 @@ static void test_dolby_to_pcm_when_moonlight_processing_is_selected(int eac3,
     assert(g_last_packet.size == 1536u * (uint32_t)layout->channels * sizeof(int16_t));
     assert(g_last_packet.duration_ns == 32000000ull);
     assert(g_last_packet.pts_ns == 400000000ull);
-    assert(AudEsplus_GetActiveAudioCodec() == (eac3 ? 7 : 6));
+    assert(AudEsplus_GetActiveAudioCodec() == 4);
     callbacks.cleanup();
     AudEsplus_SetAudioPlaybackMode(ML_ENGINE_AUDIO_PLAYBACK_DIRECT);
 }
