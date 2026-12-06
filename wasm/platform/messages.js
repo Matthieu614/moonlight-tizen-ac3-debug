@@ -2047,7 +2047,7 @@ function handleMessage(msg) {
   // Native callbacks may already be queued when the stream stops. They must not
   // overwrite the new closing title/status once termination has begun.
   if (streamTerminationTransitionActive &&
-      /^(?:ProgressMsg: |TransientMsg: |DialogMsg: |MediaPipelineErrorMsg: |VideoTrackCloseErrorMsg: |H264TrackRejectedMsg: |VideoTrackNotSupportedMsg: |VideoTrackConfigInvalidMsg: |AudioTrackNotSupportedMsg: )/.test(String(msg))) {
+      /^(?:ProgressMsg: |TransientMsg: |DialogMsg: |MediaPipelineErrorMsg: |VideoTrackCloseErrorMsg: |H264TrackRejectedMsg: |VideoTrackNotSupportedMsg: |VideoTrackConfigInvalidMsg: |AudioTrackNotSupportedMsg: |AudioTrackAddFailedMsg: |VideoTrackAddFailedMsg: )/.test(String(msg))) {
     return;
   }
 
@@ -2869,6 +2869,36 @@ function handleMessage(msg) {
         '; frame rate: ' + videoTrackDetails[4].trim() + ' FPS; decoding mode: Hardware.';
     } else {
       videoTrackAddApiMessage = 'EMSS AddTrack(video) returned kNotSupported.';
+    }
+    $('#loadingSpinnerMessage').text(videoTrackNotSupportedClosingMessage);
+  } else if (msg.indexOf('AudioTrackAddFailedMsg: ') === 0) {
+    if (window._streamStartupFailureHandled) return;
+    var audioTrackFailureDetails = msg.replace('AudioTrackAddFailedMsg: ', '').split('|');
+    audioTrackNotSupportedClosingMessage = t('An error occurred while creating the audio track for streaming.');
+    if (audioTrackFailureDetails.length === 5 &&
+        audioTrackFailureDetails.every(function(value) { return value.trim() !== ''; })) {
+      audioTrackAddApiMessage = 'EMSS AddTrack(audio) failed; track: ' + audioTrackFailureDetails[0].trim() +
+        '; EMSS decoding mode: ' + audioTrackFailureDetails[1].trim() +
+        '; stream codec: ' + audioTrackFailureDetails[2].trim() +
+        '; selected decoding mode: ' + audioTrackFailureDetails[3].trim() +
+        '; OperationResult: ' + audioTrackFailureDetails[4].trim() + '.';
+    } else {
+      audioTrackAddApiMessage = 'EMSS AddTrack(audio) failed.';
+    }
+    $('#loadingSpinnerMessage').text(audioTrackNotSupportedClosingMessage);
+  } else if (msg.indexOf('VideoTrackAddFailedMsg: ') === 0) {
+    if (window._streamStartupFailureHandled) return;
+    var videoTrackFailureDetails = msg.replace('VideoTrackAddFailedMsg: ', '').split('|');
+    videoTrackNotSupportedClosingMessage = t('An error occurred while creating the video track for streaming.');
+    if (videoTrackFailureDetails.length === 6 &&
+        videoTrackFailureDetails.every(function(value) { return value.trim() !== ''; })) {
+      videoTrackAddApiMessage = 'EMSS AddTrack(video) failed; codec: ' + videoTrackFailureDetails[0].trim() +
+        '; MIME/profile: ' + videoTrackFailureDetails[1].trim() +
+        '; resolution: ' + videoTrackFailureDetails[2].trim() + 'x' + videoTrackFailureDetails[3].trim() +
+        '; frame rate: ' + videoTrackFailureDetails[4].trim() + ' FPS; decoding mode: Hardware' +
+        '; OperationResult: ' + videoTrackFailureDetails[5].trim() + '.';
+    } else {
+      videoTrackAddApiMessage = 'EMSS AddTrack(video) failed.';
     }
     $('#loadingSpinnerMessage').text(videoTrackNotSupportedClosingMessage);
   } else if (msg.indexOf('VideoTrackConfigInvalidMsg: ') === 0) {
