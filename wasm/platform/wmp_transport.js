@@ -573,6 +573,11 @@
       if (audioCodecEvent) {
         var activeCodec = audioCodecEvent[1];
         global._esplusActiveAudioCodec = activeCodec === 'PENDING' ? null : activeCodec;
+        if (global._esplusActiveAudioCodec &&
+            typeof global.updatePerformanceStatsPillsFromNegotiatedAudio === 'function' &&
+            global._negotiatedAudioInfo) {
+          global.updatePerformanceStatsPillsFromNegotiatedAudio(global._negotiatedAudioInfo);
+        }
         var nativeAudioQuality = message.audioQuality != null
           ? Number(message.audioQuality)
           : (audioCodecEvent[2] != null ? Number(audioCodecEvent[2]) : null);
