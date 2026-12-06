@@ -856,7 +856,7 @@ function updatePerformanceStatsAudioCodecLabel(codec) {
 
   if (typeof performanceStatsSessionInfoText === 'string') {
     performanceStatsSessionInfoText = performanceStatsSessionInfoText.replace(
-      /(^Audio stream:\s*)\S+/m,
+      /(^Audio stream:\s*)(?:OPUS|AC-3|E-AC-3|PCM)(?=\||\s|$)/im,
       function(match, prefix) { return prefix + displayCodec; }
     );
   }
@@ -1648,10 +1648,10 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
       for (var audioLineIndex = 0; audioLineIndex < currentSourceLines.length; audioLineIndex++) {
         if (currentSourceLines[audioLineIndex].indexOf('Audio stream:') !== 0) continue;
         currentSourceLines[audioLineIndex] = currentSourceLines[audioLineIndex]
-          .replace(/^(Audio stream:\s*)\S+/, '$1' + activeCodecLabel);
+          .replace(/^(Audio stream:\s*)(?:OPUS|AC-3|E-AC-3|PCM)(?=\||\s|$)/i, '$1' + activeCodecLabel);
         if (currentTextLines[audioLineIndex]) {
           currentTextLines[audioLineIndex] = currentTextLines[audioLineIndex]
-            .replace(/^([^:]+:\s*)\S+/, '$1' + activeCodecLabel);
+            .replace(/^([^:]+:\s*)(?:OPUS|AC-3|E-AC-3|PCM)(?=\||\s|$)/i, '$1' + activeCodecLabel);
         }
         break;
       }
