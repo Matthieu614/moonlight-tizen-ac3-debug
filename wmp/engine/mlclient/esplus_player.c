@@ -2136,6 +2136,18 @@ int esplus_set_video_info(const wmp_esplus_video_info_t *info)
     }
 
     if (info) {
+        uint32_t registered_format = 0;
+        switch (info->mime_type) {
+        case WMP_ESPLUS_VIDEO_MIME_H264: registered_format = VIDEO_FORMAT_H264; break;
+        case WMP_ESPLUS_VIDEO_MIME_HEVC: registered_format = VIDEO_FORMAT_H265; break;
+        case WMP_ESPLUS_VIDEO_MIME_AV1: registered_format = VIDEO_FORMAT_AV1; break;
+        default: registered_format = 0; break;
+        }
+        __atomic_store_n(&esplus_stats.video_format, registered_format, __ATOMIC_RELAXED);
+        __atomic_store_n(&esplus_stats.video_width, info->width, __ATOMIC_RELAXED);
+        __atomic_store_n(&esplus_stats.video_height, info->height, __ATOMIC_RELAXED);
+        __atomic_store_n(&esplus_stats.video_fps,
+            info->frame_rate ? info->frame_rate : info->frame_rate_num, __ATOMIC_RELAXED);
         void *codec_copy = NULL;
         if (info->codec_data && info->codec_data_size) {
             codec_copy = malloc(info->codec_data_size);
@@ -2191,6 +2203,7 @@ int esplus_set_audio_info(const wmp_esplus_audio_info_t *info)
         }
         __atomic_store_n(&esplus_stats.audio_codec, registered_codec, __ATOMIC_RELAXED);
         __atomic_store_n(&esplus_stats.audio_channels, info->channels, __ATOMIC_RELAXED);
+        __atomic_store_n(&esplus_stats.audio_sample_rate, info->sample_rate, __ATOMIC_RELAXED);
     }
     return result_to_int(result);
 }
