@@ -2068,7 +2068,8 @@ namespace MoonlightWmpHost
                     {
                         string codec = audioCodec == 3 || audioCodec == 5 ? "E-AC-3" :
                             audioCodec == 2 ? "AC-3" :
-                            audioCodec == 1 ? "OPUS" : "PENDING";
+                            audioCodec == 1 ? "OPUS" :
+                            audioCodec == 4 || audioCodec == 6 || audioCodec == 7 ? "PCM" : "PENDING";
                         Event(appId, remotePort, "wmpAudioCodec: " + codec, null);
                         lastAudioCodec = audioCodec;
                     }
