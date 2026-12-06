@@ -10896,11 +10896,22 @@ function updateForceVideoTextureControlState() {
   var gameModeSwitchElement = document.getElementById('gameModeBtn');
   if (!input || !switchElement || !gameModeInput || !gameModeSwitchElement) return;
 
-  var forceVideoTextureEnabled = input.checked;
-  var gameModeEnabled = gameModeInput.checked;
   var engineValue = $('#selectStreamingEngine').attr('data-value');
   var engineKnown = audioPlaybackSettingsLoadState.streamingEngine === true;
   var emssSelected = engineKnown && engineValue === 'EMSS';
+
+  // VideoTexture is available only with EMSS. If the engine changes to native,
+  // turn the experimental option off and persist that state.
+  if (!emssSelected && input.checked) {
+    if (switchElement.MaterialSwitch) switchElement.MaterialSwitch.off();
+    else input.checked = false;
+    storeData('forceVideoTexture', false, null).catch(function(error) {
+      console.error('[index.js, updateForceVideoTextureControlState] Could not disable WebGL VideoTexture after changing streaming engine:', error);
+    });
+  }
+
+  var forceVideoTextureEnabled = input.checked;
+  var gameModeEnabled = gameModeInput.checked;
 
   // VideoTexture requires Game Mode to be off. Resolve conflicting restored
   // preferences in favor of the explicitly enabled experimental renderer.
