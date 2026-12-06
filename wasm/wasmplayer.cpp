@@ -951,7 +951,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         },
         "PCM audio track", "Hardware");
       if (result != 0) {
-        ClLogMessage("The TV rejected the PCM audio track; audio cannot be initialized (OperationResult=%d)\n", result);
+        ClLogMessage("PCM audio track setup failed (error=%d)\n", result);
         return result;
       }
       g_Instance->m_AudioTrackCodec.store(registeredAudioCodec(sampleFormat));
@@ -1020,7 +1020,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           },
           codecName, compressedDecodingModeName);
         if (addResult != 0) {
-          ClLogMessage("Failed to create the selected %s audio track (OperationResult=%d)\n",
+          ClLogMessage("Failed to create the selected %s audio track (error=%d)\n",
             codecName, addResult);
           return addResult;
         }
@@ -1081,7 +1081,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
             },
             targetCodecName, compressedDecodingModeName);
           if (addResult != 0) {
-            ClLogMessage("Failed to create the selected %s transcoding track (OperationResult=%d)\n",
+            ClLogMessage("Failed to create the selected %s transcoding track (error=%d)\n",
               targetCodecName, addResult);
             return addResult;
           }
@@ -1106,7 +1106,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           },
           "Opus audio track", compressedDecodingModeName);
         if (addResult != 0) {
-          ClLogMessage("Failed to create the Samsung-supported Opus audio track (OperationResult=%d)\n",
+          ClLogMessage("Failed to create the Samsung-supported Opus audio track (error=%d)\n",
             addResult);
           return addResult;
         }
