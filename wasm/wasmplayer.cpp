@@ -621,6 +621,7 @@ void MoonlightInstance::AudioTrackListener::OnTrackClosed(samsung::wasm::Element
   m_Instance->m_OpusHardwareActive.store(false);
   m_Instance->m_DolbyHardwareActive.store(false);
   m_Instance->m_DolbySoftwareDecode.store(false);
+  m_Instance->m_AudioPcmOutput.store(false);
 }
 
 void MoonlightInstance::AudioTrackListener::OnSessionIdChanged(samsung::wasm::SessionId new_session_id) {
@@ -822,9 +823,11 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       }
       g_Instance->m_AudioTrack = std::move(*result);
       g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
+      g_Instance->m_AudioPcmOutput.store(true);
       return true;
     };
 
+    g_Instance->m_AudioPcmOutput.store(false);
     if (LiIsAc3AudioNegotiated() || LiIsEac3AudioNegotiated()) {
       const bool isEac3 = LiIsEac3AudioNegotiated();
       const char* codecName = isEac3 ? "E-AC-3" : "AC-3";
@@ -1657,15 +1660,19 @@ void MoonlightInstance::FormatVideoSessionInfo(char* output, int length) {
   const bool ac3Negotiated = LiIsAc3AudioNegotiated();
   const bool eac3Negotiated = LiIsEac3AudioNegotiated();
   const bool opusToDolbyFallback = g_Instance->m_OpusToDolbyTranscode.load();
-  const char* audioCodec = opusToDolbyFallback
-    ? (kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3")
-    : (eac3Negotiated ? "E-AC-3" : (ac3Negotiated ? "AC-3" : "OPUS"));
+  const bool pcmOutput = g_Instance->m_AudioPcmOutput.load();
+  const char* audioCodec = pcmOutput ? "PCM" :
+    (opusToDolbyFallback
+      ? (kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3")
+      : (eac3Negotiated ? "E-AC-3" : (ac3Negotiated ? "AC-3" : "OPUS")));
   const int channels = CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(g_Instance->m_AudioConfig);
   const char* layout = channels == 2 ? "Stereo" :
     channels == 6 ? "5.1" : channels == 8 ? "7.1" : "-";
-  const bool hardwareDecoderActive = (opusToDolbyFallback || ac3Negotiated || eac3Negotiated)
-    ? g_Instance->m_DolbyHardwareActive.load()
-    : g_Instance->m_OpusHardwareActive.load();
+  const bool hardwareDecoderActive = pcmOutput
+    ? false
+    : ((opusToDolbyFallback || ac3Negotiated || eac3Negotiated)
+      ? g_Instance->m_DolbyHardwareActive.load()
+      : g_Instance->m_OpusHardwareActive.load());
   const char* decodingMode = hardwareDecoderActive ? "Hardware" : "Software";
   const bool highQualityRequested = LiGetRequestedAudioQuality() == 1;
   const int hostReportedQuality = LiGetHostReportedAudioQuality();
