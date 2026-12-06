@@ -728,5 +728,12 @@
   "Failed to create the audio track.": "Не удалось создать звуковую дорожку.",
   "Failed to create the video track.": "Не удалось создать видеодорожку.",
   "The TV does not support the requested video-track configuration (codec: %1$s; MIME/profile: %2$s; resolution: %3$s×%4$s; frame rate: %5$s FPS; decoding mode: Hardware; EMSS: kNotSupported, %6$s). The result does not identify which configuration parameter is unsupported.": "Телевизор не поддерживает запрошенную конфигурацию видеодорожки (кодек: %1$s; MIME/профиль: %2$s; разрешение: %3$s×%4$s; частота кадров: %5$s FPS; режим декодирования: Hardware; EMSS: kNotSupported, %6$s). Результат не указывает, какой именно параметр конфигурации не поддерживается.",
-  "Failed to create the video track in the player (EMSS: kNotSupported).": "Не удалось создать видеодорожку в проигрывателе (EMSS: kNotSupported)."
+  "Failed to create the video track in the player (EMSS: kNotSupported).": "Не удалось создать видеодорожку в проигрывателе (EMSS: kNotSupported).",
+  "Requested video-track configuration: codec %1$s; MIME/profile %2$s; resolution %3$s×%4$s; frame rate %5$s FPS; decoding mode Hardware; OperationResult %6$s.": "Запрошенная конфигурация видеодорожки: кодек %1$s; MIME/профиль %2$s; разрешение %3$s×%4$s; частота кадров %5$s FPS; режим декодирования Hardware; OperationResult %6$s.",
+  "EMSS reports that the requested video codec configuration is invalid. %1$s": "EMSS сообщает, что запрошенная конфигурация видеокодека недействительна. %1$s",
+  "EMSS reports that the requested video frame rate is invalid. %1$s": "EMSS сообщает, что запрошенная частота кадров видео недействительна. %1$s",
+  "EMSS reports that the requested video resolution is invalid. %1$s": "EMSS сообщает, что запрошенное разрешение видео недействительно. %1$s",
+  "EMSS reports that the requested video MIME type is invalid. %1$s": "EMSS сообщает, что запрошенный MIME-тип видео недействителен. %1$s",
+  "EMSS reports that the requested video-track configuration is invalid, but does not identify the parameter. %1$s": "EMSS сообщает, что запрошенная конфигурация видеодорожки недействительна, но не указывает параметр. %1$s",
+  "Failed to create the video track in the player.": "Не удалось создать видеодорожку в проигрывателе."
 }
