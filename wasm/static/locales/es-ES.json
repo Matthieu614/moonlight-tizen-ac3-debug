@@ -722,11 +722,13 @@
   "Compatibility mode": "Modo compatibilidad",
   "Process on the TV": "Procesar en el televisor",
   "Process in Moonlight": "Procesar en Moonlight",
-  "Play using WebAudio": "Reproducir mediante WebAudio" ,
+  "Play using WebAudio": "Reproducir mediante WebAudio",
   "EMSS rejected the %1$s track (EMSS decoding mode: %2$s) for the %3$s stream requested in %4$s mode (OperationResult: %5$s). The TV does not support the requested hardware decoding configuration. Change the audio decoding mode in Settings and try another option.": "EMSS ha rechazado la pista %1$s (modo de decodificación EMSS: %2$s) para el flujo %3$s solicitado en modo %4$s (OperationResult: %5$s). El televisor no admite la configuración de decodificación por hardware solicitada. Cambie el modo de decodificación de audio en Ajustes y pruebe otra opción.",
   "EMSS rejected the %1$s track (EMSS decoding mode: %2$s) for the %3$s stream requested in %4$s mode (OperationResult: %5$s). This audio-track configuration is not supported by EMSS on this TV. Change the audio decoding mode in Settings and try another option.": "EMSS ha rechazado la pista %1$s (modo de decodificación EMSS: %2$s) para el flujo %3$s solicitado en modo %4$s (OperationResult: %5$s). EMSS no admite esta configuración de pista de audio en este televisor. Cambie el modo de decodificación de audio en Ajustes y pruebe otra opción.",
   "EMSS does not support the selected %1$s video format (%2$s, %3$s×%4$s at %5$s FPS; OperationResult: %6$s). Select another video format in Settings and try again.": "EMSS no admite el formato de vídeo %1$s seleccionado (%2$s, %3$s×%4$s a %5$s FPS; OperationResult: %6$s). Seleccione otro formato de vídeo en Ajustes y vuelva a intentarlo.",
   "EMSS does not support the selected video format.": "EMSS no admite el formato de vídeo seleccionado.",
   "Failed to create the audio track.": "No se pudo crear la pista de audio.",
-  "Failed to create the video track.": "No se pudo crear la pista de vídeo."
+  "Failed to create the video track.": "No se pudo crear la pista de vídeo.",
+  "The TV does not support the requested video-track configuration (codec: %1$s; MIME/profile: %2$s; resolution: %3$s×%4$s; frame rate: %5$s FPS; decoding mode: Hardware; EMSS: kNotSupported, %6$s). The result does not identify which configuration parameter is unsupported.": "El televisor no admite la configuración solicitada para la pista de vídeo (códec: %1$s; MIME/perfil: %2$s; resolución: %3$s×%4$s; frecuencia de imagen: %5$s FPS; modo de decodificación: Hardware; EMSS: kNotSupported, %6$s). El resultado no identifica qué parámetro de la configuración no es compatible.",
+  "Failed to create the video track in the player (EMSS: kNotSupported).": "No se pudo crear la pista de vídeo en el reproductor (EMSS: kNotSupported)."
 }
