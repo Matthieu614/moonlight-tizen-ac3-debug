@@ -14,7 +14,7 @@
   function settingsPart() {
     var s = window._avProbeSettings || {};
     var keys = ['audioBackend', 'audioSync', 'framePacing', 'dolbyDecodingMode', 'gameMode',
-      'audioConfig', 'frameRate', 'bitrate', 'videoCodec', 'hdrMode'];
+      'audioConfig', 'frameRate', 'bitrate', 'videoCodec', 'hdrMode', 'audioPlaybackMode'];
     return keys.map(function(key) {
       var value = s[key];
       if (value === true) value = 1;

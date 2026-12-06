@@ -8144,7 +8144,8 @@ function startGame(host, appID) {
       window._avProbeSettings = {
         audioBackend: audioBackend, audioSync: audioSync, framePacing: framePacing,
         dolbyDecodingMode: dolbyDecodingMode, gameMode: gameMode, audioConfig: audioConfig,
-        frameRate: frameRate, bitrate: bitrate, videoCodec: videoCodec, hdrMode: hdrMode
+        frameRate: frameRate, bitrate: bitrate, videoCodec: videoCodec, hdrMode: hdrMode,
+        audioPlaybackMode: streamSettings.audioPlaybackMode
       };
 
       // Keep H.264 level identifiers transport-safe and compatible with older saved preferences.
