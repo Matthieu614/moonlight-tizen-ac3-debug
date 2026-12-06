@@ -599,18 +599,26 @@
           </div>
           <div id="audioSettings" class="settings-options">
             <div class="setting-option">
-              <label data-i18n="Audio backend">Audio backend</label>
-              <span class="mdl-list__item-text-body" data-i18n="- Choose EMSS for the original implementation or Web Audio if you hear crackling or stuttering while streaming.">
-                - Choose EMSS for the original implementation or Web Audio if you hear crackling or stuttering while streaming.
+              <label data-i18n="Audio processing mode">Audio processing mode</label>
+              <span class="mdl-list__item-text-body" data-i18n="Select how audio received from the host is processed before it is played through the speakers. Direct mode is preferred because it introduces the least latency. However, the best setting for the desired result depends on your TV model and the capabilities of the connected hardware.">
+                Select how audio received from the host is processed before it is played through the speakers. Direct mode is preferred because it introduces the least latency. However, the best setting for the desired result depends on your TV model and the capabilities of the connected hardware.
               </span>
               <div id="audioBackendMenu">
-                <button type="button" id="selectAudioBackend" class="mdl-button mdl-js-button mdl-js-ripple-effect" data-value="EMSS" data-i18n="EMSS">EMSS</button>
+                <button type="button" id="selectAudioBackend" class="mdl-button mdl-js-button mdl-js-ripple-effect" data-value="EMSS_OPUS_HARDWARE" data-i18n="Direct mode">Direct mode</button>
               </div>
               <ul class="audioBackendMenu mdl-menu mdl-menu--bottom-left mdl-js-menu mdl-js-ripple-effect" for="selectAudioBackend">
-                <li class="mdl-menu__item" data-value="EMSS" data-i18n="EMSS">EMSS</li>
-                <li class="mdl-menu__item" data-value="ESPLUSPLAYER" data-i18n="Native engine">Native engine</li>
-                <li class="mdl-menu__item" data-value="WebAudio" data-i18n="Web Audio">Web Audio</li>
-                <li class="mdl-menu__item" data-value="Disabled" data-i18n="Disabled">Disabled</li>
+                <li class="mdl-menu__item" data-value="EMSS_OPUS_HARDWARE" data-i18n="Direct mode">Direct mode</li>
+                <li class="mdl-menu__item" data-value="EMSS_OPUS_HARDWARE_FALLBACK" data-i18n="Compatibility mode">Compatibility mode</li>
+                <li class="mdl-menu__item" data-value="EMSS_OPUS_TV" data-i18n="Process on the TV">Process on the TV</li>
+                <li class="mdl-menu__item" data-value="EMSS_OPUS_SOFTWARE" data-i18n="Process in Moonlight">Process in Moonlight</li>
+                <li class="mdl-menu__item" data-value="EMSS_DOLBY_HARDWARE" data-i18n="Direct mode">Direct mode</li>
+                <li class="mdl-menu__item" data-value="EMSS_DOLBY_HARDWARE_FALLBACK" data-i18n="Compatibility mode">Compatibility mode</li>
+                <li class="mdl-menu__item" data-value="EMSS_DOLBY_TV" data-i18n="Process on the TV">Process on the TV</li>
+                <li class="mdl-menu__item" data-value="EMSS_DOLBY_SOFTWARE" data-i18n="Process in Moonlight">Process in Moonlight</li>
+                <li class="mdl-menu__item" data-value="WEBAUDIO" data-i18n="Play using WebAudio">Play using WebAudio</li>
+                <li class="mdl-menu__item" data-value="WMP_DIRECT" data-i18n="Direct mode">Direct mode</li>
+                <li class="mdl-menu__item" data-value="WMP_MOONLIGHT_PCM" data-i18n="Process in Moonlight">Process in Moonlight</li>
+                <li class="mdl-menu__item" data-value="DISABLED" data-i18n="Disabled">Disabled</li>
               </ul>
             </div>
             <div id="ac3AudioModeOption" class="setting-option">
@@ -642,22 +650,7 @@
                     <li class="mdl-menu__item" data-value="Back" data-i18n="Rear speakers">Rear speakers</li>
                   </ul>
                 </div>
-                <div id="dolbyDecodingModeOption" class="setting-option" style="display:none">
-                  <label><span data-i18n="Dolby Digital decoding mode">Dolby Digital decoding mode</span>
-                    <span class="badge badge-experimental" data-i18n="Experimental">Experimental</span>
-                  </label>
-                  <span class="mdl-list__item-text-body" data-i18n="Select the mode for the Dolby Digital decoder. The default is &quot;Hardware&quot;, but you can change it to &quot;Automatic&quot; or &quot;Software&quot; if needed for the best output on your devices.">
-                    Select the mode for the Dolby Digital decoder. The default is "Hardware", but you can change it to "Automatic" or "Software" if needed for the best output on your devices.
-                  </span>
-                  <div id="dolbyDecodingModeMenu">
-                    <button type="button" id="selectDolbyDecodingMode" class="mdl-button mdl-js-button mdl-js-ripple-effect" data-value="Hardware" data-i18n="Hardware">Hardware</button>
-                  </div>
-                  <ul class="dolbyDecodingModeMenu mdl-menu mdl-menu--bottom-left mdl-js-menu mdl-js-ripple-effect" for="selectDolbyDecodingMode">
-                    <li class="mdl-menu__item" data-value="Hardware" data-i18n="Hardware">Hardware</li>
-                    <li class="mdl-menu__item" data-value="HardwareWithFallback" data-i18n="Automatic">Automatic</li>
-                    <li class="mdl-menu__item" data-value="Software" data-i18n="Software">Software</li>
-                  </ul>
-                </div>
+                
               </div>
             </div>
             <div id="audioConfigOption" class="setting-option">
@@ -674,18 +667,6 @@
                 <li class="mdl-menu__item" data-value="51Surround" data-i18n="5.1 Surround Sound">5.1 Surround Sound</li>
                 <li class="mdl-menu__item" data-value="71Surround" data-optical-incompatible="true" data-i18n="7.1 Surround Sound">7.1 Surround Sound</li>
               </ul>
-            </div>
-            <div id="forceSoftwareOpusOption" class="setting-option" style="display:none">
-              <label data-i18n="Decoder mode">Decoder mode</label>
-              <span class="mdl-list__item-text-body" data-i18n="When enabled, Moonlight will force software decoding of the audio stream before passing it to the TV.">
-                When enabled, Moonlight will force software decoding of the audio stream before passing it to the TV.
-              </span>
-              <div id="forceSoftwareOpusMenu">
-                <label id="forceSoftwareOpusBtn" class="mdl-switch mdl-js-switch mdl-js-ripple-effect" for="forceSoftwareOpusSwitch">
-                  <input type="checkbox" id="forceSoftwareOpusSwitch" class="mdl-switch__input">
-                  <span class="mdl-switch__label" data-i18n="Force software">Force software</span>
-                </label>
-              </div>
             </div>
             <div id="audioSyncOption" class="setting-option">
               <label data-i18n="Audio synchronization">Audio synchronization</label>
@@ -836,6 +817,23 @@
               </ul>
             </div>
 
+            <div class="setting-option">
+              <label>
+                <span data-i18n="Force WebGL video renderer">Force WebGL video renderer</span>
+                <span class="badge badge-experimental" data-i18n="Experimental">Experimental</span>
+              </label>
+              <span class="mdl-list__item-text-body" data-i18n="Forces the use of the experimental renderer for live stream video via WebGL on TV models with limited capabilities.">
+                Forces the use of the experimental renderer for live stream video via WebGL on TV models with limited capabilities.
+              </span>
+              <div id="forceVideoTextureMenu">
+                <label id="forceVideoTextureBtn" class="mdl-switch mdl-js-switch mdl-js-ripple-effect" for="forceVideoTextureSwitch">
+                  <input type="checkbox" id="forceVideoTextureSwitch" class="mdl-switch__input">
+                  <span class="mdl-switch__label" data-i18n="Force experimental WebGL VideoTexture rendering">
+                    Force experimental WebGL VideoTexture rendering
+                  </span>
+                </label>
+              </div>
+            </div>
             <div class="setting-option">
               <label><span data-i18n="Unlock all frame rates">Unlock all frame rates</span>
                 <span class="badge badge-experimental" data-i18n="Experimental">Experimental</span>
@@ -1363,6 +1361,7 @@
     <!-- This button exists to suppress the snackbar warning, we're really using a toast -->
   </div>
   </div>
+  <canvas id="canvas" width="1280" height="720" tabindex="-1" aria-hidden="true"></canvas>
   <video id="wasm_module" autoplay tabindex="-1"></video>
 
 </body>

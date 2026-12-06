@@ -187,6 +187,7 @@ namespace MoonlightWmpHost
             internal int Hdr;
             internal int FullRange;
             internal int OpticalOutputEnabled;
+            internal int AudioPlaybackMode;
             internal int PerformanceStats;
             internal int FramePacing;
             internal int GameMode;
@@ -517,6 +518,27 @@ namespace MoonlightWmpHost
                      value.VideoCodec != "AV1") invalidField = "videoCodec";
             else if (value.AudioConfig != "Stereo" && value.AudioConfig != "51Surround" &&
                      value.AudioConfig != "71Surround") invalidField = "audioConfig";
+
+            if (invalidField == null)
+            {
+                string playbackMode = Arg(bundle, "audioPlaybackMode");
+                if (String.IsNullOrEmpty(playbackMode) || playbackMode == "WMP_DIRECT")
+                    value.AudioPlaybackMode = 0;
+                else if (playbackMode == "WMP_MOONLIGHT_PCM")
+                    value.AudioPlaybackMode = 1;
+                else if (playbackMode == "DISABLED")
+                {
+                    value.AudioPlaybackMode = 2;
+                    value.AudioEnabled = 0;
+                }
+                else
+                {
+                    // Older clients may still send an EMSS-specific selector value.
+                    // WMP has no matching EMSS mode; preserve backward compatibility
+                    // by treating it as direct ESPlusPlayer delivery.
+                    value.AudioPlaybackMode = 0;
+                }
+            }
 
             // Optional for clients predating native audio-sync diagnostics.
             if (!TryBool(Arg(bundle, "audioSyncEnabled"), out value.AudioSyncEnabled))
@@ -1362,9 +1384,17 @@ namespace MoonlightWmpHost
                 return text.ToString();
             }
 
-            string audioCodec = stream.AudioCodec == 3 || stream.AudioCodec == 5 ? "E-AC-3" :
-                stream.AudioCodec == 2 ? "AC-3" : "OPUS";
-            string audioMode = stream.AudioCodec == 4 || stream.AudioCodec == 5 ? "[Software]" : "[Hardware]";
+            string audioCodec = stream.AudioCodec == 3 || stream.AudioCodec == 5 || stream.AudioCodec == 7 ? "E-AC-3" :
+                stream.AudioCodec == 2 || stream.AudioCodec == 6 ? "AC-3" : "OPUS";
+            // The indicator describes the selected playback route, not the negotiated codec.
+            // Direct mode remains hardware delivery even when Opus was transcoded to E-AC-3.
+            // The active codec identifies software processing paths even when the
+            // selected mode was Direct: Opus->E-AC-3 and PCM fallbacks are software.
+            bool audioWasSoftwareProcessed =
+                stream.AudioCodec == 4 || stream.AudioCodec == 5 ||
+                stream.AudioCodec == 6 || stream.AudioCodec == 7;
+            string audioMode = audioWasSoftwareProcessed ||
+                request.AudioPlaybackMode == 1 ? "[Software]" : "[Hardware]";
             string layout = stream.AudioChannels == 2 ? "Stereo" :
                 stream.AudioChannels == 6 ? "5.1" :
                 stream.AudioChannels == 8 ? "7.1" : "-";
@@ -1379,6 +1409,10 @@ namespace MoonlightWmpHost
 
             if (stream.AudioCodec == 4 || stream.AudioCodec == 5)
                 text.Append("Audio input: OPUS\n");
+            else if (stream.AudioCodec == 6)
+                text.Append("Audio input: AC-3\n");
+            else if (stream.AudioCodec == 7)
+                text.Append("Audio input: E-AC-3\n");
             return text.ToString();
         }
 
@@ -1411,6 +1445,10 @@ namespace MoonlightWmpHost
 
                 if (stream.AudioCodec == 5)
                     text.Append("Audio transcode: ")
+                        .Append((stream.AudioTranscodeLatencyUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
+                        .Append(" ms avg\n");
+                else if ((stream.AudioCodec == 6 || stream.AudioCodec == 7) && stream.AudioTranscodeLatencyUs > 0)
+                    text.Append("Dolby decode: ")
                         .Append((stream.AudioTranscodeLatencyUs / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
                         .Append(" ms avg\n");
                 else if (stream.AudioCodec == 4 && opusSoftwareDecodeAverageUs > 0)
@@ -1553,6 +1591,7 @@ namespace MoonlightWmpHost
                 ", fullRange=" + DiagnosticArgument(bundle, "fullRange", false) +
                 ", gameMode=" + DiagnosticArgument(bundle, "gameMode", false) +
                 ", opticalOutputEnabled=" + DiagnosticArgument(bundle, "opticalOutputEnabled", false) +
+                ", audioPlaybackMode=" + DiagnosticArgument(bundle, "audioPlaybackMode", false) +
                 ", debugMode=" + DiagnosticArgument(bundle, "debugMode", false) +
                 ", deferExitUntilReleased=" + DiagnosticArgument(bundle, "deferExitUntilReleased", false));
         }
@@ -1953,6 +1992,7 @@ namespace MoonlightWmpHost
                 nativeConfig.DolbyPassthroughEnabled = request.OpticalOutputEnabled;
                 nativeConfig.PerformanceStatsEnabled = 0;
                 nativeConfig.ConnectionWarningsEnabled = request.DisableWarnings == 0 ? 1 : 0;
+                nativeConfig.AudioPlaybackMode = request.AudioPlaybackMode;
                 result = _engine.StartConfiguredSession(ref nativeConfig);
 
                 RecordDiagnostic("host StartSessionConfig returned " + result.ToString(CultureInfo.InvariantCulture));

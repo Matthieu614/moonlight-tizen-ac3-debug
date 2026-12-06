@@ -276,6 +276,7 @@ add_executable(moonlight-wasm
     wasm/main.cpp
     wasm/profiling.cpp
     wasm/wasmplayer.cpp
+    wasm/video_texture_renderer.cpp
 )
 target_compile_definitions(moonlight-wasm PRIVATE
     MOONLIGHT_DEBUG_MODE=${MOONLIGHT_DEBUG_VALUE}
@@ -321,6 +322,7 @@ set_target_properties(moonlight-wasm
              -s PTHREAD_POOL_SIZE=8 \
              -s WASM=1 \
              -s ENVIRONMENT_MAY_BE_TIZEN \
+             -s USE_SDL=2 \
              -s USE_CRYPTO=1 \
              -s USE_SSL=1 \
              -s USE_CURL=1")

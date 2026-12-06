@@ -35,11 +35,11 @@ function markStreamingEngineVideoReady() {
 }
 
 function getSelectedStreamingEngine(args) {
-  // Protocol callers pass args[36]. Startup/cleanup helpers without protocol
+  // Protocol callers pass args[35]. Startup/cleanup helpers without protocol
   // arguments resolve the same effective engine from the current launch snapshot,
   // then the direct-launch snapshot or last confirmed active session.
-  if (args && args.length > 36 && args[36] != null) {
-    return normalizeStreamingEngine(args[36]);
+  if (args && args.length > 35 && args[35] != null) {
+    return normalizeStreamingEngine(args[35]);
   }
 
   var snapshot = window._streamStartupSettingsSnapshot ||
@@ -78,12 +78,13 @@ function startESPlusPlayerSession(args) {
     // args[12] comes from streamSettings.framePacing in the persisted snapshot.
     framePacing: args[12] === true || args[12] === 1 || args[12] === 'true',
     debugMode: typeof DEBUG_MODE !== 'undefined' && DEBUG_MODE === true,
-    audioEnabled: args[18] === 'ESPLUSPLAYER' || args[18] === 'WMP',
+    audioEnabled: (args[18] === 'ESPLUSPLAYER' || args[18] === 'WMP') && args[36] !== 'DISABLED',
     mouseEmulation: args[15] === true || args[15] === 1 || args[15] === 'true',
-    mouseEmulationStick: args[35] === 'left' ? 'left' : 'right',
-    selectHoldStreamMenu: args[34] === true || args[34] === 1 || args[34] === 'true',
+    mouseEmulationStick: args[34] === 'left' ? 'left' : 'right',
+    selectHoldStreamMenu: args[33] === true || args[33] === 1 || args[33] === 'true',
     audioConfig: args[19],
     opticalOutputEnabled: !!args[20],
+    audioPlaybackMode: args[36] || 'WMP_DIRECT',
     audioSyncEnabled: args[21] === true || args[21] === 1 || args[21] === 'true',
     videoCodec: args[25],
     hdr: args[26],
@@ -136,8 +137,8 @@ const SyncFunctions = {
   /* host, httpPort, width, height, fps, bitrate, rikey, rikeyid, appversion, gfeversion, rtspurl, serverCodecModeSupport,
   framePacing, optimizeGames, rumbleFeedback, mouseEmulation, flipABfaceButtons, flipXYfaceButtons, audioBackend,
   audioConfig, opticalOutputEnabled, audioSync, audioJitter, playHostAudio, decryptHostAudio, videoCodec, hdrMode,
-  fullRange, gameMode, disableWarnings, performanceStats, dolbyChannelLayout, dolbyDecodingMode, h264Level,
-  selectHoldStreamMenu, mouseEmulationStick, persistedStreamingEngine, forceSoftwareOpus */
+  fullRange, gameMode, disableWarnings, performanceStats, dolbyChannelLayout, h264Level,
+  selectHoldStreamMenu, mouseEmulationStick, persistedStreamingEngine, audioPlaybackMode, forceVideoTexture */
   'startRequest': (...args) => {
     // Reset overlay state for every new session, including sessions started after
     // a previous stream set performanceStatsStreamTerminated.
@@ -168,18 +169,18 @@ const SyncFunctions = {
       return {type: 'resolve', ret: null};
     }
     const dolbyChannelLayout = args[31] || 'Back';
-    const dolbyDecodingMode = args[32] || 'Hardware';
-    const rawH264Level = args[33];
+    const rawH264Level = args[32];
     const h264Level = rawH264Level == null || rawH264Level === ''
       ? 'Auto'
       : String(rawH264Level).replace(/\./g, '_');
-    const selectHoldStreamMenu = !!args[34];
-    const mouseEmulationStick = args[35] === 'left' ? 'left' : 'right';
-    const forceSoftwareOpus = args[37] === true || args[37] === 1 || args[37] === 'true';
-    if (typeof Module.setDolbyAudioOptions === 'function') {
-      Module.setDolbyAudioOptions(dolbyChannelLayout, dolbyDecodingMode);
+    const selectHoldStreamMenu = !!args[33];
+    const mouseEmulationStick = args[34] === 'left' ? 'left' : 'right';
+    const audioPlaybackMode = typeof args[36] === 'string' ? args[36] : 'EMSS_OPUS_HARDWARE';
+    const forceVideoTexture = args[37] === true || args[37] === 1 || args[37] === 'true';
+    if (typeof Module.setDolbyChannelLayout === 'function') {
+      Module.setDolbyChannelLayout(dolbyChannelLayout);
     }
-    return Module.startStream(...args.slice(0, 31), h264Level, selectHoldStreamMenu, mouseEmulationStick, forceSoftwareOpus);
+    return Module.startStream(...args.slice(0, 31), h264Level, selectHoldStreamMenu, mouseEmulationStick, audioPlaybackMode, forceVideoTexture);
   },
   // no parameters
   'stopRequest': (...args) => {
@@ -2749,22 +2750,6 @@ function handleMessage(msg) {
     if (performanceStatsSnapshotComplete && performanceStatsPendingFirstReveal) {
       handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
     }
-  } else if (msg.indexOf('SlowOpusDecoderStatus: ') === 0) {
-    if (performanceStatsSlowOpusStatusReady) return;
-    window._slowOpusDecoderActive = msg.replace('SlowOpusDecoderStatus: ', '').trim() === '1';
-    performanceStatsSlowOpusStatusReady = true;
-    if (performanceStatsSnapshotComplete && performanceStatsPendingFirstReveal) {
-      handlePerformanceStatsSnapshotComplete('StatsSnapshotMsg: 1');
-    }
-  } else if (msg.indexOf('SlowOpusDecoderLearned: ') === 0) {
-    var slowOpusLearned = msg.replace('SlowOpusDecoderLearned: ', '').trim();
-    if (slowOpusLearned === '0' || slowOpusLearned === '1') {
-      try {
-        localStorage.setItem('moonlight.slowOpusDecoderRequired', slowOpusLearned === '1' ? 'true' : 'false');
-      } catch (error) {
-        console.warn('[audio] Could not persist the learned Opus passthrough result:', error);
-      }
-    }
   } else if (msg.indexOf('EncryptionStatusMsg: ') === 0) {
     var encryptionStatusValue = Number(msg.replace('EncryptionStatusMsg: ', '').trim());
     if (Number.isInteger(encryptionStatusValue) && encryptionStatusValue >= 0) {
@@ -2783,11 +2768,6 @@ function handleMessage(msg) {
       var sessionInfoFlags = sessionInfoPayload.slice(0, sessionInfoNewline).trim().split('|');
       if (sessionInfoFlags[0] === '0' || sessionInfoFlags[0] === '1') {
         performanceStatsCaptureTimingSupported = sessionInfoFlags[0] === '1';
-      }
-      if (sessionInfoFlags.length > 1 &&
-          (sessionInfoFlags[1] === '0' || sessionInfoFlags[1] === '1')) {
-        window._slowOpusDecoderActive = sessionInfoFlags[1] === '1';
-        performanceStatsSlowOpusStatusReady = true;
       }
       performanceStatsSessionInfoText = sessionInfoPayload.slice(sessionInfoNewline + 1);
     } else {

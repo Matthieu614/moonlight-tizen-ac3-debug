@@ -1066,7 +1066,19 @@ function moveStreamMenuFocus(direction) {
     }
   });
 
-  if (bestIndex === -1) return;
+  // Keep vertical navigation circular at the menu boundaries. Preserve the
+  // geometric navigation within the menu, but wrap to the opposite end when
+  // there is no item in the requested direction.
+  if (bestIndex === -1) {
+    if (direction === 'up') {
+      bestIndex = items.length - 1;
+    } else if (direction === 'down') {
+      bestIndex = 0;
+    } else {
+      return;
+    }
+  }
+
   unmark(current);
   view.index = bestIndex;
   mark(items[bestIndex]);
@@ -2112,7 +2124,6 @@ const Views = {
       'selectAudioBackend',
       'ac3AudioModeBtn',
       'selectDolbyChannelLayout',
-      'selectDolbyDecodingMode',
       'selectAudio',
       ...($('#forceSoftwareOpusOption').is(':visible') ? ['forceSoftwareOpusBtn'] : []),
       'selectAudioJitter',
@@ -2228,16 +2239,6 @@ const Views = {
     back: function() { closePopupMenu('selectDolbyChannelLayout'); closeActiveVisibleMenu(); focusElement('selectDolbyChannelLayout'); },
     press: function() {}, switch: function() {},
     enter: function() { markSelectedMenuItem(this.view, 'selectDolbyChannelLayout'); }, leave: function() { unmark(this.view.current()); },
-  },
-  SelectDolbyDecodingModeMenu: {
-    isActive: () => isPopupMenuActive('dolbyDecodingModeMenu'),
-    view: new ListView(() => document.querySelectorAll('.dolbyDecodingModeMenu .mdl-menu__item')),
-    up: function() { this.view.prevOption(); }, down: function() { this.view.nextOption(); },
-    left: function() {}, right: function() {},
-    accept: function() { clickElement(this.view.current()); closeActiveVisibleMenu(); setTimeout(() => focusElement('selectDolbyDecodingMode'), 250); },
-    back: function() { closePopupMenu('selectDolbyDecodingMode'); closeActiveVisibleMenu(); focusElement('selectDolbyDecodingMode'); },
-    press: function() {}, switch: function() {},
-    enter: function() { markSelectedMenuItem(this.view, 'selectDolbyDecodingMode'); }, leave: function() { unmark(this.view.current()); },
   },
   SelectAudioJitterMenu: {
     isActive: () => isPopupMenuActive('audioJitterMenu'),
@@ -2464,6 +2465,7 @@ const Views = {
   AdvancedSettings: {
     view: new ListView(() => [
       'selectStreamingEngine',
+      'forceVideoTextureBtn',
       'unlockAllFpsBtn',
       'optimizeBitrateBtn',
       'disableWarningsBtn',

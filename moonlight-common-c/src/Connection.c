@@ -1,10 +1,16 @@
 #include "Limelight-internal.h"
 
+#include <limits.h>
+
 static int stage = STAGE_NONE;
 static ConnListenerConnectionTerminated originalTerminationCallback;
 static atomic_bool alreadyTerminated;
 static PLT_THREAD terminationCallbackThread;
-static int terminationCallbackErrorCode;
+static atomic_int terminationCallbackErrorCode;
+static atomic_bool gracefulTerminationReceived;
+
+// Match ControlStream's one-second disconnect retransmission window.
+#define TERMINATION_ERROR_GRACE_PERIOD_MS 1000
 
 // Common globals
 char* RemoteAddrString;
@@ -250,8 +256,19 @@ void LiStopConnection(void) {
 
 static void terminationCallbackThreadFunc(void* context)
 {
-    // Invoke the client's termination callback
-    originalTerminationCallback(terminationCallbackErrorCode);
+    int errorCode = atomic_load_explicit(&terminationCallbackErrorCode, memory_order_acquire);
+
+    // Media sockets may close before the reliable IDX_TERMINATION packet is
+    // processed. Keep errors pending for the control stream's retransmission
+    // window so an explicit graceful termination can take precedence.
+    if (errorCode != 0) {
+        PltSleepMs(TERMINATION_ERROR_GRACE_PERIOD_MS);
+        if (atomic_load_explicit(&gracefulTerminationReceived, memory_order_acquire)) {
+            errorCode = 0;
+        }
+    }
+
+    originalTerminationCallback(errorCode);
 }
 
 // This shim callback runs the client's connectionTerminated() callback on a
@@ -263,18 +280,29 @@ static void terminationCallbackThreadFunc(void* context)
 static void ClInternalConnectionTerminated(int errorCode)
 {
     int err;
-
-    // Ensure only one thread triggers connection termination
-    if (atomic_exchange_explicit(&alreadyTerminated, true, memory_order_acq_rel)) {
-        return;
-    }
+    int expectedErrorCode = INT_MIN;
 
     // If the connection is being stopped, no callback is needed
     if (ConnectionInterrupted) {
         return;
     }
 
-    terminationCallbackErrorCode = errorCode;
+    // Explicit graceful termination is authoritative, even if a media socket
+    // error has already scheduled the termination callback.
+    if (errorCode == 0) {
+        atomic_store_explicit(&gracefulTerminationReceived, true, memory_order_release);
+        atomic_store_explicit(&terminationCallbackErrorCode, 0, memory_order_release);
+    }
+    else if (!atomic_compare_exchange_strong_explicit(&terminationCallbackErrorCode,
+                 &expectedErrorCode, errorCode, memory_order_acq_rel, memory_order_acquire)) {
+        return;
+    }
+
+    // Only one thread may schedule the external callback. A later graceful
+    // notification can still replace the pending error with success.
+    if (atomic_exchange_explicit(&alreadyTerminated, true, memory_order_acq_rel)) {
+        return;
+    }
 
     // Invoke the termination callback on a separate thread
     err = PltCreateThread("AsyncTerm", terminationCallbackThreadFunc, NULL, &terminationCallbackThread);
@@ -396,6 +424,8 @@ int LiStartConnectionEx(PSERVER_INFORMATION serverInfo, PSTREAM_CONFIGURATION st
     }
 
     alreadyTerminated = false;
+    atomic_store_explicit(&terminationCallbackErrorCode, INT_MIN, memory_order_release);
+    atomic_store_explicit(&gracefulTerminationReceived, false, memory_order_release);
     ConnectionInterrupted = false;
     
     // Validate the audio configuration

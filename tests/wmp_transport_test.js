@@ -17,11 +17,79 @@ const engineApi = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/e
 const esplusPlayer = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/esplus_player.c'), 'utf8');
 const videoEsplus = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/video_esplus.c'), 'utf8');
 const messagesJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/messages.js'), 'utf8');
+const commonJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/common.js'), 'utf8');
 const audioOpus = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/audio_opus.c'), 'utf8');
 const settingsJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
 const wmpTransport = fs.readFileSync(path.join(__dirname, '../wasm/platform/wmp_transport.js'), 'utf8');
+const emssMain = fs.readFileSync(path.join(__dirname, '../wasm/main.cpp'), 'utf8');
+const emssPlayer = fs.readFileSync(path.join(__dirname, '../wasm/wasmplayer.cpp'), 'utf8');
 const supervisor = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/WmpSupervisor.cs'), 'utf8');
+
+assert.ok(commonJs.includes("const canvas = document.getElementById('canvas')") &&
+  commonJs.includes("typeof canvas.getContext !== 'function'") &&
+  commonJs.includes('canvas: canvas,'),
+  'Emscripten SDL/WebGL must receive the existing HTML canvas explicitly through Module.canvas');
 const avocInvestigation = fs.readFileSync(path.join(__dirname, '../wmp/AVOC-TIZEN60-INVESTIGATION.md'), 'utf8');
+// EMSS terminal notification is a teardown-complete signal, not a stop request.
+const emssStopHandler = emssMain.slice(
+  emssMain.indexOf('void MoonlightInstance::OnConnectionStopped'),
+  emssMain.indexOf('void MoonlightInstance::StopConnection')
+);
+const emssStopWorker = emssMain.slice(
+  emssMain.indexOf('void* MoonlightInstance::StopThreadFunc'),
+  emssMain.indexOf('void MoonlightInstance::CloseMediaSource')
+);
+
+const emssStopWorkerThreadJoin = emssStopWorker.slice(
+  emssStopWorker.indexOf('// We must join the connection thread first'),
+  emssStopWorker.indexOf('// Force raise all modifier keys')
+);
+assert.ok(emssStopWorkerThreadJoin.includes('if (g_Instance->m_ConnectionThread != 0)') &&
+  emssStopWorkerThreadJoin.includes('pthread_join(g_Instance->m_ConnectionThread, NULL)') &&
+  emssStopWorkerThreadJoin.includes('g_Instance->m_ConnectionThread = 0'),
+  'EMSS startup teardown must skip pthread_join when no connection worker was created');
+const emssCloseSource = emssMain.slice(
+  emssMain.indexOf('void MoonlightInstance::CloseMediaSource'),
+  emssMain.indexOf('void* MoonlightInstance::InputThreadFunc')
+);
+assert.ok(!emssStopHandler.includes('MSG_STREAM_TERMINATED') &&
+  emssStopHandler.includes('m_TerminationError'),
+  'EMSS must not notify the UI from the stop-request callback');
+assert.ok(emssStopWorker.indexOf('LiStopConnection()') <
+  emssStopWorker.indexOf('CloseMediaSource()') &&
+  emssStopWorker.indexOf('CloseMediaSource()') <
+  emssStopWorker.indexOf('MSG_STREAM_TERMINATED'),
+  'EMSS terminal notification must follow connection and media-source teardown');
+assert.ok(emssCloseSource.includes('m_SourceClosedCV.wait(') &&
+  !emssCloseSource.includes('wait_for(') &&
+  emssCloseSource.includes('m_MediaElement.SetSrc(nullptr)') &&
+  emssCloseSource.includes('m_Source.reset()') &&
+  emssCloseSource.includes('m_SourceCloseCallbackCompleted.load') &&
+  emssCloseSource.includes('m_SourceClosed.load') &&
+  emssCloseSource.includes('m_EmssReadyState == EmssReadyState::kClosed') &&
+  !emssCloseSource.includes('m_SourceClosed = true'),
+  'EMSS teardown must wait for close completion, detach the source, and destroy it without timeout success');
+const emssSourceClosed = emssPlayer.slice(
+  emssPlayer.indexOf('void MoonlightInstance::SourceListener::OnSourceClosed'),
+  emssPlayer.indexOf('MoonlightInstance::AudioTrackListener::AudioTrackListener')
+);
+assert.ok(emssSourceClosed.includes('m_SourceClosed.store(true') &&
+  emssSourceClosed.includes('m_SourceClosedCV.notify_all()'),
+  'only the actual EMSS OnSourceClosed state callback may release the teardown barrier');
+const emssConnectionThread = emssMain.slice(
+  emssMain.indexOf('void* MoonlightInstance::ConnectionThreadFunc'),
+  emssMain.indexOf('static void HexStringToBytes')
+);
+const emssStartupFailure = emssConnectionThread.slice(
+  emssConnectionThread.indexOf('if (err != 0) {'),
+  emssConnectionThread.indexOf('// Set running state before starting connection-specific threads')
+);
+assert.ok(emssStartupFailure.includes('if (!me->m_ConnectionCancelled)') &&
+  emssStartupFailure.indexOf('me->CloseMediaSource()') <
+    emssStartupFailure.indexOf('MSG_STREAM_TERMINATED') &&
+  !emssStartupFailure.includes('std::to_string(me->m_ConnectionCancelled ? 0 : err)'),
+  'failed setup must close EMSS before notification, while cancellation leaves teardown to the stop worker');
+
 assert.ok(/typedef int \(\*avoc_set_cloud_game_mode_fn\)\(int onoff\)/.test(engineAvoc) &&
   engineAvoc.includes('s_set_cloud_game_mode(enabled)') &&
   engineAvoc.includes('ml_avoc_set_cloud_game_mode_with_retry(int on, int max_retries)'),
@@ -228,10 +296,26 @@ assert.ok(engineApiCs.includes('internal delegate int LastErrorFn([Out] byte[] b
   engineApiCs.includes('int code = LastError(bytes, bytes.Length);'),
   'EngineApi must bind the native last-error delegate before ReadLastError can invoke it');
 
-assert.ok(messagesJs.includes("audioSyncEnabled: args[21] === true") &&
-  wmpTransport.includes("audioSyncEnabled: payload.audioSyncEnabled === true") &&
-  hostProtocol.includes('internal int AudioSyncEnabled;') &&
+// WMP's startup contract is expressed through named properties. Do not
+// couple this test to the positional layout of Moonlight's startRequest array.
+const wmpStartupProperties = [
+  'host', 'w', 'h', 'fps', 'bitrate', 'rikey', 'rikeyid', 'appVer',
+  'gfeVer', 'rtspUrl', 'codecMode', 'framePacing', 'debugMode',
+  'audioEnabled', 'audioConfig', 'opticalOutputEnabled', 'audioSyncEnabled',
+  'videoCodec', 'hdr', 'fullRange', 'gameMode', 'disableWarnings',
+  'performanceStats'
+];
+wmpStartupProperties.forEach(function(name) {
+  assert.ok(new RegExp('\\b' + name + '\\s*:').test(messagesJs),
+    'messages.js must provide the WMP startup property "' + name + '"');
+});
+assert.ok(wmpTransport.includes('requestParameters[key] = parameters[key]') &&
+  wmpTransport.includes("return request('start_session', requestParameters)") &&
+  wmpTransport.includes("if (key !== 'mouseEmulationStick')"),
+  'the WMP transport must forward named startup properties while keeping mouseEmulationStick WebApp-local');
+assert.ok(hostProtocol.includes('internal int AudioSyncEnabled;') &&
   hostProtocol.includes('Arg(bundle, "audioSyncEnabled")') &&
+  hostProtocol.includes('TryBool(Arg(bundle, "audioSyncEnabled"), out value.AudioSyncEnabled)') &&
   hostProtocol.includes('nativeConfig.AudioSyncEnabled = request.AudioSyncEnabled;') &&
   hostProtocol.includes('_engine.StartConfiguredSession(ref nativeConfig)') &&
   engineApi.includes('ml_engine_start_session_config(const ml_engine_session_config *config)') &&
@@ -242,7 +326,7 @@ assert.ok(messagesJs.includes("audioSyncEnabled: args[21] === true") &&
   hostProtocol.includes('audio sync policy: ') &&
   hostProtocol.includes('audio sync diagnostics: ') &&
   !hostProtocol.includes('enabled (observe-only)'),
-  'the saved audio-sync preference must enable native policy and keep diagnostics separately gated');
+  'WMP must parse the named audio-sync preference and apply native policy with diagnostics separately gated');
 
 assert.ok(settingsJs.includes("$('#audioSyncOption').show();") &&
   settingsJs.includes("$('#audioSyncNativeNote').show();") &&
@@ -524,6 +608,7 @@ vm.runInNewContext(source, {
     rtspUrl: 'rtsp://host/session',
     codecMode: 1,
     framePacing: true,
+    audioSyncEnabled: true,
     audioEnabled: false,
     disableWarnings: true,
     mouseEmulation: true,
@@ -546,6 +631,8 @@ vm.runInNewContext(source, {
   assert.strictEqual(startMessage.arg_framePacing, 'true',
     'the saved frame-pacing preference must reach the native WMP service');
   assert.strictEqual(startMessage.arg_audioEnabled, 'false');
+  assert.strictEqual(startMessage.arg_audioSyncEnabled, 'true',
+    'the saved audio-sync preference must reach the native WMP service by name');
   assert.strictEqual(startMessage.arg_disableWarnings, 'true',
     'the native service must receive the saved connection-warning preference');
   assert.strictEqual(startMessage.arg_debugMode, 'true',
@@ -977,64 +1064,69 @@ vm.runInNewContext(source, {
     'a failed launch handshake must terminate the half-started WMP process and supervisor');
 
 
-  // Stream startup parameters must come from the persisted snapshot, never
-  // from the live HTML controls.
+  // Verify only the JavaScript-to-WMP startup contract here. Audio preferences
+  // owned exclusively by EMSS (for example forceSoftwareOpus) do not belong in
+  // this transport test.
   const indexSource = require('fs').readFileSync('wasm/platform/index.js', 'utf8');
-  const navigationSource = require('fs').readFileSync('wasm/platform/navigation.js', 'utf8');
   const messagesSource = require('fs').readFileSync('wasm/platform/messages.js', 'utf8');
-  assert.ok(indexSource.includes('framePacing: boolValue(values.framePacing, true) ? 1 : 0'),
-    'the stream snapshot must normalize the persisted frame-pacing preference');
-  assert.ok(indexSource.includes('var framePacing = streamSettings.framePacing;'),
-    'stream startup must read frame pacing from the persisted settings snapshot');
-  assert.strictEqual(indexSource.split('framePacing, optimizeGames, rumbleFeedback').length - 1, 2,
-    'both resume and launch requests must use the snapshot frame-pacing value');
+  const styleSource = require('fs').readFileSync('wasm/static/css/style.css', 'utf8');
+  const backgroundWebglSource = require('fs').readFileSync('wasm/platform/background_webgl.js', 'utf8');
   const startRequestCalls = indexSource.split("sendMessage('startRequest', [").slice(1);
   assert.strictEqual(startRequestCalls.length, 2,
     'both resume and launch paths must issue exactly one startRequest');
   assert.ok(startRequestCalls.every(function(call) {
     var argumentsEnd = call.indexOf(']);');
-    if (argumentsEnd < 0) return false;
-    var argumentsSource = call.slice(0, argumentsEnd);
-    return argumentsSource.includes('streamSettings.streamingEngine,') &&
-      argumentsSource.includes('persistedPreferences.forceSoftwareOpus === true');
-  }), 'both resume and launch requests must append the persisted streaming engine and software audio decoding preference');
-  assert.ok(messagesSource.includes('if (args && args.length > 36 && args[36] != null)') &&
-    messagesSource.includes('window._streamStartupSettingsSnapshot') &&
-    messagesSource.includes('window.configSummarySnapshot'),
-    'engine checks must use protocol arguments or the persisted startup snapshot when called without arguments');
-  assert.ok(indexSource.includes('window._streamStartupSettingsSnapshot = streamSettings;'),
-    'the exact snapshot used for stream startup must be published to startup helpers');
-  assert.ok(indexSource.includes('var selectedEngine = window._streamStartupSettingsSnapshot'),
-    'WMP failure cleanup must use the current startup snapshot before any stale engine marker');
-  assert.ok(indexSource.includes('AudioContext creation must remain in the initiating user gesture') &&
-    indexSource.includes('startAudioScheduler();'),
-    'audio activation must remain in the initiating gesture without using a stale backend choice as stream configuration');
+    return argumentsEnd >= 0 &&
+      call.slice(0, argumentsEnd).includes('streamSettings.streamingEngine,');
+  }), 'both resume and launch requests must pass the selected engine so WMP can be selected');
+
+  const startRequestStart = messagesSource.indexOf("'startRequest': (...args) => {");
+  const stopRequestStart = messagesSource.indexOf("'stopRequest':", startRequestStart);
+  const startRequestHandler = messagesSource.slice(startRequestStart, stopRequestStart);
+  assert.ok(startRequestStart >= 0 && stopRequestStart > startRequestStart &&
+    startRequestHandler.includes('const activeStreamingEngine = getSelectedStreamingEngine(args);') &&
+    startRequestHandler.includes("if (activeStreamingEngine === 'ESPLUSPLAYER')") &&
+    startRequestHandler.includes('startESPlusPlayerSession(args);'),
+    'startRequest must route an ESPlusPlayer selection into the native WMP transport');
+
+  assert.ok(indexSource.includes('window._streamStartupSettingsSnapshot = streamSettings;') &&
+    indexSource.includes('var selectedEngine = window._streamStartupSettingsSnapshot'),
+    'WMP failure cleanup must identify the engine from the current startup snapshot');
   assert.ok(!messagesSource.includes("getElementById('selectStreamingEngine')"),
-    'stream startup must not read the streaming-engine HTML control');
-  assert.ok(messagesSource.includes('framePacing: args[12]'),
-    'the native WMP request must forward the persisted frame-pacing argument');
-  assert.ok(!indexSource.includes('function updateFramePacingAvailability()'),
-    'frame pacing must not be disabled or re-enabled according to the selected streaming engine');
-  const videoSettingsStart = navigationSource.indexOf('  VideoSettings: {');
-  const videoSettingsEnd = navigationSource.indexOf('  AdvancedSettings:', videoSettingsStart);
-  const videoSettingsNavigation = navigationSource.slice(videoSettingsStart, videoSettingsEnd);
-  assert.ok(videoSettingsStart >= 0 && videoSettingsEnd > videoSettingsStart &&
-    videoSettingsNavigation.includes("'framePacingBtn'") &&
-    videoSettingsNavigation.indexOf("'framePacingBtn'") < videoSettingsNavigation.indexOf("'hdrModeBtn'") &&
-    !navigationSource.slice(
-      navigationSource.indexOf('  BasicSettings: {'),
-      navigationSource.indexOf('  SelectStreamingEngineMenu:')
-    ).includes("'framePacingBtn'"),
-    'frame-pacing switch must remain in Video Settings arrow navigation before HDR');
-  const saveStreamingEngineStart = indexSource.indexOf('function saveStreamingEngine()');
-  const saveStreamingEngineEnd = indexSource.indexOf('\n}', saveStreamingEngineStart);
-  const saveStreamingEngineBody = indexSource.slice(saveStreamingEngineStart, saveStreamingEngineEnd);
-  assert.ok(saveStreamingEngineStart >= 0 && saveStreamingEngineEnd > saveStreamingEngineStart &&
-    !saveStreamingEngineBody.includes('framePacing'),
-    'changing the streaming engine must not alter the saved frame-pacing preference');
-  assert.ok(indexSource.includes("$('#framePacingSwitch').on('click', saveFramePacing);") &&
-    indexSource.includes("storeData('framePacing', chosenFramePacing, null);"),
-    'the frame-pacing switch must remain interactive and persist the user selection for every engine');
+    'WMP startup must not depend on reading the streaming-engine HTML control');
+  assert.ok(/\bframePacing\s*:/.test(messagesSource),
+    'the native WMP request must provide frame pacing by its contract property name');
+
+
+  const showStreamModeStart = indexSource.indexOf('function showStreamMode(');
+  const showHostsModeStart = indexSource.indexOf('function showHostsMode(');
+  assert.ok(showStreamModeStart >= 0 && showHostsModeStart >= 0 &&
+    indexSource.slice(showStreamModeStart, showStreamModeStart + 650)
+      .includes("backgroundLayer.classList.add('stream-background-black')") &&
+    indexSource.slice(showHostsModeStart, showHostsModeStart + 500)
+      .includes("backgroundLayer.classList.remove('stream-background-black')"),
+    'the interface background must turn black before stream transition and restore its theme only on return to Hosts');
+  assert.ok(styleSource.includes('#background-layer.stream-background-black') &&
+    /#background-layer\.stream-background-black\s*\{\s*background:\s*#000\s*!important;/s.test(styleSource),
+    'the stream background class must override theme and CSS fallback backgrounds with black');
+
+  assert.ok(backgroundWebglSource.includes('function init()') &&
+    backgroundWebglSource.includes('function destroy()') &&
+    backgroundWebglSource.includes('canvas.width=0;') &&
+    backgroundWebglSource.includes('canvas.height=0;') &&
+    backgroundWebglSource.includes("getExtension('WEBGL_lose_context')"),
+    'the theme WebGL gradient must expose a full destroy/recreate lifecycle and release its drawing buffer/context');
+  const transitionEntryStart = indexSource.indexOf('function showStreamTransitionBackground(');
+  const transitionHideStart = indexSource.indexOf('function hideStreamTransitionBackground(');
+  const transitionHideEnd = indexSource.indexOf('// Restore focus only for a confirmed EMSS', transitionHideStart);
+  const transitionEntry = indexSource.slice(transitionEntryStart, transitionHideStart);
+  const transitionHide = indexSource.slice(transitionHideStart, transitionHideEnd);
+  assert.ok(transitionEntry.includes('window.ThemeBackgroundWebGL.destroy()') &&
+    transitionEntry.indexOf('showUiLayer(\'stream-transition-layer\'') < transitionEntry.indexOf('window.ThemeBackgroundWebGL.destroy()'),
+    'the theme gradient must be destroyed only after the startup transition entrance');
+  assert.ok(transitionHide.includes('window.ThemeBackgroundWebGL.init()') &&
+    transitionHide.indexOf('window.ThemeBackgroundWebGL.init()') < transitionHide.indexOf('hideUiLayer(\'stream-transition-layer\''),
+    'the theme gradient must be recreated before the transition reveals the interface');
 
   console.log('ESPlusPlayer trusted MessagePort bridge tests passed.');
 })().catch(error => {

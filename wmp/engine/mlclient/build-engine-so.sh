@@ -46,6 +46,9 @@ for src in cert_init engine_api engine_avoc engine_ui engine_pad video_esplus au
   "$GCC" $FLAGS $INC -c "$HERE/$src.c" -o "$OUT/$src.o"
 done
 
+"$GXX" --sysroot=$DEPS/sysroot $ARCH $OPT -std=gnu++14 -Wall -Wextra -fPIC -fno-exceptions -fno-rtti -fno-unwind-tables -fno-asynchronous-unwind-tables $INC $FFMPEG_INC \
+  -c "$HERE/dolby_pcm_decoder.cpp" -o "$OUT/dolby_pcm_decoder.o"
+
 # Compile the native FFmpeg OPUS -> E-AC-3 transcoder.
 "$GXX" --sysroot=$DEPS/sysroot $ARCH $OPT -std=gnu++14 -Wall -Wextra -fPIC -fno-exceptions -fno-rtti -fno-unwind-tables -fno-asynchronous-unwind-tables $INC $FFMPEG_INC \
   -c "$HERE/opus_eac3_transcoder.cpp" -o "$OUT/opus_eac3_transcoder.o"
@@ -83,6 +86,7 @@ fi
   "$OUT"/esplus_player.o "$OUT"/gs_client.o "$OUT"/mldiag.o "$OUT"/ctlcrypto.o \
   "$OUT"/wmp_esplus_abi.o "$OUT"/wmp_esplus_adapter.o \
   "$OUT"/libopus.a \
+  "$OUT"/dolby_pcm_decoder.o \
   "$OUT"/opus_eac3_transcoder.o \
   "$DEPSBUILD"/obj/*.o "$DEPSBUILD"/gs/*.o \
   -Wl,--allow-shlib-undefined -Wl,--unresolved-symbols=ignore-in-shared-libs \

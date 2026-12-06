@@ -118,6 +118,8 @@ constexpr const char* kCanvasName = "#wasm_module";
 // The TV explicitly rejected the selected H.264 video-track configuration.
 #define ERROR_H264_TRACK_REJECTED -201
 
+class VideoTextureRenderer;
+
 class MoonlightInstance {
   public:
   explicit MoonlightInstance();
@@ -127,8 +129,8 @@ class MoonlightInstance {
     bool framePacing, bool optimizeGames, bool rumbleFeedback, bool mouseEmulation, bool flipABfaceButtons, bool flipXYfaceButtons,
     std::string audioBackend, std::string audioConfig, bool opticalOutputEnabled, bool audioSync, int audioJitterMs, bool playHostAudio, bool decryptHostAudio,
     std::string videoCodec, bool hdrMode, bool fullRange, bool gameMode, bool disableWarnings, bool performanceStats,
-    std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick, bool forceSoftwareOpus);
-  void SetDolbyAudioOptions(const std::string& channelLayout, const std::string& decodingMode);
+    std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick, std::string audioPlaybackMode, bool forceVideoTexture);
+  void SetDolbyChannelLayout(const std::string& channelLayout);
   std::string GetNegotiatedAudioInfo() const;
   MessageResult StopStream();
 
@@ -188,6 +190,7 @@ class MoonlightInstance {
 
   void DidChangeFocus(bool got_focus);
   bool InitializeRenderingSurface(int width, int height);
+  void StartVideoTextureIfReady();
 
   static int VidDecSetup(int videoFormat, int width, int height, int redrawRate, void* context, int drFlags);
   static int StartupVidDecSetup(int videoFormat, int width, int height, int redrawRate, void* context, int drFlags);
@@ -255,6 +258,7 @@ class MoonlightInstance {
   public:
     MediaElementListener(MoonlightInstance* instance);
     void OnError(samsung::html::MediaError error_code, const char* error_msg) override;
+    void OnCanPlay() override;
   private:
     MoonlightInstance* m_Instance;
   };
@@ -289,10 +293,9 @@ class MoonlightInstance {
   bool m_FlipXYfaceButtonsEnabled;
   AudioBackend m_AudioBackend;
   bool m_OpticalOutputEnabled {false};
-  bool m_ForceSoftwareOpus {false};
+  std::string m_AudioPlaybackMode {"EMSS_OPUS_HARDWARE"};
   int m_AudioConfig;
   std::string m_DolbyChannelLayout {"Back"};
-  std::string m_DolbyDecodingMode {"Hardware"};
   std::atomic<uint64_t> m_AudioBytesReceived {0};
   std::atomic<uint64_t> m_AudioBytesOutput {0};
   bool m_AudioSyncEnabled;
@@ -328,8 +331,9 @@ class MoonlightInstance {
   STREAM_CONFIGURATION m_StreamConfig;
   bool m_Running;
 
-  pthread_t m_ConnectionThread;
-  pthread_t m_InputThread;
+  // A startup failure can request teardown before the connection worker exists.
+  pthread_t m_ConnectionThread{0};
+  pthread_t m_InputThread{0};
 
   OpusMSDecoder* m_OpusDecoder;
 
@@ -352,23 +356,18 @@ class MoonlightInstance {
   std::condition_variable m_EmssVideoStateChanged;
   EmssReadyState m_EmssReadyState;
   std::atomic<bool> m_AudioStarted;
-  std::atomic<bool> m_OpusProbeAttempted{false};
-  std::atomic<bool> m_OpusTrackAddCompleted{false};
-  std::atomic<bool> m_OpusTrackAddSucceeded{false};
   std::atomic<bool> m_OpusPassthrough{false};
-  // Learned per-device preference: request longer host Opus packets on future EMSS sessions.
-  std::atomic<bool> m_SlowOpusDecoderRequired{false};
-  // True only when this session actually advertises CAPABILITY_SLOW_OPUS_DECODER.
-  std::atomic<bool> m_SlowOpusDecoderActive{false};
   std::atomic<bool> m_OpusHardwareActive{false};
   std::atomic<bool> m_DolbyHardwareActive{false};
   std::atomic<bool> m_DolbySoftwareDecode{false};
   std::atomic<bool> m_OpusToDolbyTranscode{false};
   std::atomic<double> m_OpusDolbyTranscodeLatencyMs{0.0};
-  std::condition_variable m_OpusTrackAddChanged;
   std::atomic<bool> m_VideoStarted;
+  std::atomic<bool> m_MediaCanPlay{false};
+  std::atomic<bool> m_VideoTextureStartRequested{false};
   std::atomic<bool> m_ConnectionCancelled;
   pthread_t m_StopThread;
+  int m_TerminationError{0};
   std::atomic<samsung::wasm::SessionId> m_AudioSessionId;
   std::atomic<samsung::wasm::SessionId> m_VideoSessionId;
   MediaElementListener m_MediaElementListener;
@@ -380,8 +379,11 @@ class MoonlightInstance {
   samsung::wasm::ElementaryMediaTrack m_AudioTrack;
   samsung::wasm::ElementaryMediaTrack m_VideoTrack;
   std::atomic<bool> m_SourceClosed;
+  std::atomic<bool> m_SourceCloseCallbackCompleted{false};
   std::condition_variable m_SourceClosedCV;
   std::atomic<bool> m_SourceAttached;
+  std::unique_ptr<VideoTextureRenderer> m_VideoTextureRenderer;
+  bool m_UseVideoTexture{false};
 };
 
 extern MoonlightInstance* g_Instance;
@@ -401,7 +403,7 @@ MessageResult startStream(std::string host, int httpPort, std::string width, std
   bool framePacing, bool optimizeGames, bool rumbleFeedback, bool mouseEmulation, bool flipABfaceButtons, bool flipXYfaceButtons,
   std::string audioBackend, std::string audioConfig, bool opticalOutputEnabled, bool audioSync, int audioJitterMs, bool playHostAudio, bool decryptHostAudio,
   std::string videoCodec, bool hdrMode, bool fullRange, bool gameMode, bool disableWarnings, bool performanceStats,
-  std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick, bool forceSoftwareOpus);
+  std::string h264Level, bool selectHoldStreamMenu, std::string mouseEmulationStick, std::string audioPlaybackMode, bool forceVideoTexture);
 MessageResult stopStream();
 
 MessageResult cancelRequest();

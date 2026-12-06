@@ -13,6 +13,12 @@
 extern "C" {
 #endif
 
+typedef enum ml_engine_audio_playback_mode {
+  ML_ENGINE_AUDIO_PLAYBACK_DIRECT = 0,
+  ML_ENGINE_AUDIO_PLAYBACK_MOONLIGHT_PCM = 1,
+  ML_ENGINE_AUDIO_PLAYBACK_DISABLED = 2
+} ml_engine_audio_playback_mode;
+
 /* Start a GameStream session. Non-blocking: does cert init, GameStream
  * orchestration (serverinfo->pair->launch->RTSP), LiStartConnection and input,
  * then returns 0 with streaming running on background threads; non-zero on
@@ -137,7 +143,8 @@ int ml_engine_get_capture_timing_info(ml_engine_capture_timing_info *out);
 
 /* 1 once ESPlus has started and accepted video output; used for displayVideo. */
 int ml_engine_video_ready(void);
-/* 0 until accepted; 1=OPUS, 2=AC-3, 3=E-AC-3 passthrough, 4=OPUS/libopus PCM, 5=OPUS/FFmpeg E-AC-3. */
+/* 0 until accepted; 1=OPUS, 2=AC-3, 3=E-AC-3, 4=OPUS/libopus PCM,
+ * 5=OPUS/FFmpeg E-AC-3, 6=AC-3/FFmpeg PCM, 7=E-AC-3/FFmpeg PCM. */
 int ml_engine_get_active_audio_codec(void);
 /* Requested quality: 0=normal, 1=HQ. Host-reported quality: 0=normal, 1=HQ, -1=unknown. */
 int ml_engine_get_requested_audio_quality(void);
@@ -171,6 +178,8 @@ typedef struct ml_engine_session_config {
   int32_t dolby_passthrough_enabled;
   int32_t performance_stats_enabled;
   int32_t connection_warnings_enabled;
+  /* Appended for ABI compatibility: older callers default to direct mode. */
+  int32_t audio_playback_mode;
 } ml_engine_session_config;
 int ml_engine_start_session_config(const ml_engine_session_config *config);
 

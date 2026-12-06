@@ -1,4 +1,5 @@
 #include "moonlight_wasm.hpp"
+#include "video_texture_renderer.hpp"
 
 #include <cmath>
 
@@ -572,6 +573,8 @@ void MoonlightInstance::SourceListener::OnSourceClosed() {
   ClLogMessage("EMSS::OnClosed\n");
   std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
   m_Instance->m_EmssReadyState = EmssReadyState::kClosed;
+  m_Instance->m_SourceClosed.store(true, std::memory_order_release);
+  m_Instance->m_SourceClosedCV.notify_all();
   m_Instance->m_EmssStateChanged.notify_all();
 }
 
@@ -585,7 +588,9 @@ void MoonlightInstance::AudioTrackListener::OnTrackOpen() {
   const bool emssHardwareActive = activeMode &&
     *activeMode == samsung::wasm::ElementaryMediaTrack::ActiveDecodingMode::kHardware;
   if (m_Instance->m_OpusToDolbyTranscode.load()) {
-    m_Instance->m_DolbyHardwareActive.store(emssHardwareActive);
+    // FFmpeg has already transformed the host Opus stream into Dolby.
+    // The path is software-processed regardless of EMSS's output decoder mode.
+    m_Instance->m_DolbyHardwareActive.store(false);
     ClLogMessage("Opus-to-Dolby fallback: %s output track opened; active decoder mode=%s\n",
       kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3",
       emssHardwareActive ? "Hardware" : "Software/unknown");
@@ -630,9 +635,13 @@ MoonlightInstance::VideoTrackListener::VideoTrackListener(
 
 void MoonlightInstance::VideoTrackListener::OnTrackOpen() {
   ClLogMessage("VIDEO ElementaryMediaTrack::OnTrackOpen\n");
-  std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
-  m_Instance->m_VideoStarted = true;
-  m_Instance->m_EmssVideoStateChanged.notify_all();
+  {
+    std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
+    m_Instance->m_VideoStarted = true;
+    m_Instance->m_EmssVideoStateChanged.notify_all();
+  }
+
+  m_Instance->StartVideoTextureIfReady();
   LiRequestIdrFrame();
 }
 
@@ -654,6 +663,10 @@ void MoonlightInstance::VideoTrackListener::OnTrackClosed(EmssTrackCloseReason r
     std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
     m_Instance->m_VideoStarted = false;
   }
+  m_Instance->m_VideoTextureStartRequested.store(false, std::memory_order_release);
+  if (m_Instance->m_VideoTextureRenderer) {
+    m_Instance->m_VideoTextureRenderer->Stop();
+  }
   if (reason == EmssTrackCloseReason::kSourceError) {
     PostToJs("VideoTrackCloseErrorMsg: The media source closed because of an error.");
   }
@@ -662,6 +675,12 @@ void MoonlightInstance::VideoTrackListener::OnTrackClosed(EmssTrackCloseReason r
 MoonlightInstance::MediaElementListener::MediaElementListener(
   MoonlightInstance* instance
 ) : m_Instance(instance) {}
+
+void MoonlightInstance::MediaElementListener::OnCanPlay() {
+  ClLogMessage("HTMLMediaElement::OnCanPlay\n");
+  m_Instance->m_MediaCanPlay.store(true, std::memory_order_release);
+  m_Instance->StartVideoTextureIfReady();
+}
 
 void MoonlightInstance::MediaElementListener::OnError(
   samsung::html::MediaError errorCode, const char* errorMessage
@@ -697,8 +716,44 @@ void MoonlightInstance::DidChangeFocus(bool got_focus) {
   }
 }
 
+void MoonlightInstance::StartVideoTextureIfReady() {
+  if (!m_UseVideoTexture || !m_VideoTextureRenderer ||
+      !m_VideoStarted.load(std::memory_order_acquire) ||
+      !m_MediaCanPlay.load(std::memory_order_acquire)) {
+    return;
+  }
+
+  bool expected = false;
+  if (!m_VideoTextureStartRequested.compare_exchange_strong(
+        expected, true, std::memory_order_acq_rel)) {
+    return;
+  }
+
+  m_VideoTextureRenderer->Start(&m_VideoTrack, &m_MediaElement);
+}
+
 bool MoonlightInstance::InitializeRenderingSurface(int width, int height) {
-  return true;
+  if (!m_UseVideoTexture) {
+    return true;
+  }
+
+  if (!m_VideoTextureRenderer) {
+    m_VideoTextureRenderer = std::make_unique<VideoTextureRenderer>();
+  }
+
+  if (m_VideoTextureRenderer->InitializeSurface(width, height)) {
+    ClLogMessage("VideoTexture rendering surface initialized; selecting WebGL rendering\n");
+    PostToJs("VideoTexture renderer: WebGL");
+    return true;
+  }
+
+  // A graphics-context or external-texture failure must not prevent streaming.
+  // Keep the existing HTMLMediaElement path as the per-session fallback.
+  m_VideoTextureRenderer.reset();
+  m_UseVideoTexture = false;
+  ClLogMessage("VideoTexture initialization failed; falling back to MediaElement rendering\n");
+  PostToJs("VideoTexture unavailable; falling back to MediaElement");
+  return false;
 }
 
 int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height, int redrawRate, void* context, int drFlags) {
@@ -716,16 +771,53 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
   }
   ClLogMessage("Closed\n");
 
-  // Web Audio renders decoded PCM in platform/audio.js. EMSS can submit the negotiated
-  // AC-3/E-AC-3 bitstream directly to Tizen's native audio renderer.
+  // Apply the explicitly selected audio route before registering any EMSS audio track.
   if (g_Instance->m_AudioBackend == AudioBackend::Emss) {
+    const auto emssVersion = samsung::wasm::EmssVersionInfo::Create();
+    const bool useHardwareFallback =
+      g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE_FALLBACK" ||
+      g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE_FALLBACK";
+    const bool useSoftwareDecoding =
+      g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_TV" ||
+      g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_TV";
+    if ((useHardwareFallback || useSoftwareDecoding) && !emssVersion.has_decoding_mode) {
+      ClLogMessage("Selected EMSS audio processing mode is unavailable on this EMSS version\n");
+      return -1;
+    }
+    const auto compressedDecodingMode = useHardwareFallback
+      ? samsung::wasm::DecodingMode::kHardwareWithFallback
+      : (useSoftwareDecoding ? samsung::wasm::DecodingMode::kSoftware
+                             : samsung::wasm::DecodingMode::kHardware);
+    const char* compressedDecodingModeName = useHardwareFallback
+      ? "HardwareWithFallback" : (useSoftwareDecoding ? "Software" : "Hardware");
+    const auto pcmDecodingMode = samsung::wasm::DecodingMode::kHardware;
+
+    auto addPcmTrack = [&](const samsung::wasm::ChannelLayout& channelLayout) {
+      auto result = g_Instance->m_Source->AddTrack(
+        samsung::wasm::ElementaryAudioTrackConfig {
+          "audio/webm; codecs=\"pcm\"",
+          {},
+          pcmDecodingMode,
+          samsung::wasm::SampleFormat::kS16,
+          channelLayout,
+          kSampleRate,
+        }
+      );
+      if (!result) {
+        ClLogMessage("The TV rejected the PCM audio track; audio cannot be initialized\n");
+        return false;
+      }
+      g_Instance->m_AudioTrack = std::move(*result);
+      g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
+      return true;
+    };
+
     if (LiIsAc3AudioNegotiated() || LiIsEac3AudioNegotiated()) {
       const bool isEac3 = LiIsEac3AudioNegotiated();
+      const char* codecName = isEac3 ? "E-AC-3" : "AC-3";
       auto effectiveAudioConfig = g_Instance->m_AudioConfig;
       auto channelCount = CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(effectiveAudioConfig);
 
-      // AC-3 cannot carry 7.1. If it is negotiated while 7.1 is selected, configure
-      // an effective 5.1 track for this stream without overwriting the saved preference.
       if (!isEac3 && channelCount == 8) {
         effectiveAudioConfig = AUDIO_CONFIGURATION_51_SURROUND;
         g_Instance->m_AudioConfig = effectiveAudioConfig;
@@ -751,50 +843,45 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           return -1;
       }
 
-      const bool useSoftwareDecoder = g_Instance->m_DolbyDecodingMode == "Software";
-      const char* mimeType = useSoftwareDecoder
-        ? "audio/webm; codecs=\"pcm\""
-        : (isEac3 ? "audio/mp4; codecs=\"ec-3\"" : "audio/mp4; codecs=\"ac-3\"");
-      const auto sampleFormat = useSoftwareDecoder
-        ? samsung::wasm::SampleFormat::kS16
-        : (isEac3
+      if (g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_SOFTWARE") {
+        ClLogMessage("Using FFmpeg Dolby decode to PCM for Moonlight processing\n");
+        g_Instance->m_DolbySoftwareDecode.store(true);
+        if (!addPcmTrack(channelLayout)) return -1;
+      } else if (g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE" ||
+                 g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE_FALLBACK" ||
+                 g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_TV") {
+        const char* mimeType = isEac3
+          ? "audio/mp4; codecs=\"ec-3\"" : "audio/mp4; codecs=\"ac-3\"";
+        const auto sampleFormat = isEac3
           ? samsung::wasm::SampleFormat::kEac3
-          : samsung::wasm::SampleFormat::kAc3);
-      auto decodingMode = samsung::wasm::DecodingMode::kHardware;
-      const bool hasDecodingMode = samsung::wasm::EmssVersionInfo::Create().has_decoding_mode;
-      g_Instance->m_DolbySoftwareDecode.store(useSoftwareDecoder);
-      if (!useSoftwareDecoder && hasDecodingMode &&
-          g_Instance->m_DolbyDecodingMode == "HardwareWithFallback") {
-        decodingMode = samsung::wasm::DecodingMode::kHardwareWithFallback;
-      }
-      ClLogMessage("Configuring the EMSS track for %s (%d channels, layout=%s, decoding=%s)\n",
-        isEac3 ? "E-AC-3" : "AC-3", channelCount,
-        g_Instance->m_DolbyChannelLayout.c_str(),
-        useSoftwareDecoder ? "Software (FFmpeg)" :
-          (hasDecodingMode ? g_Instance->m_DolbyDecodingMode.c_str() : "Hardware"));
-
-      auto add_track_result = g_Instance->m_Source->AddTrack(
-        samsung::wasm::ElementaryAudioTrackConfig {
-          mimeType, // Compressed Dolby bitstream or decoded PCM
-          {}, // Extradata: Empty
-          decodingMode, // Dolby decoding mode selected by the user when supported
-          sampleFormat, // Compressed Dolby or signed 16-bit PCM
-          channelLayout,
-          kSampleRate, // Sample Rate: 48 kHz (48000 Hz)
+          : samsung::wasm::SampleFormat::kAc3;
+        ClLogMessage("Attempting compressed EMSS %s passthrough (%d channels, decoding=%s)\n",
+          codecName, channelCount,
+          compressedDecodingModeName);
+        auto result = g_Instance->m_Source->AddTrack(
+          samsung::wasm::ElementaryAudioTrackConfig {
+            mimeType,
+            {},
+            compressedDecodingMode,
+            sampleFormat,
+            channelLayout,
+            kSampleRate,
+          }
+        );
+        if (!result) {
+          ClLogMessage("Failed to create the selected %s audio track\n", codecName);
+          return -1;
         }
-      );
-      if (add_track_result) {
-        g_Instance->m_AudioTrack = std::move(*add_track_result);
+        g_Instance->m_AudioTrack = std::move(*result);
         g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
-      }
-      else {
-        ClLogMessage("Failed to create %s audio track; aborting negotiated Dolby session\n",
-          isEac3 ? "E-AC-3" : "AC-3");
+        g_Instance->m_DolbySoftwareDecode.store(false);
+      } else {
+        ClLogMessage("Selected audio playback mode '%s' cannot handle negotiated %s input\n",
+          g_Instance->m_AudioPlaybackMode.c_str(), codecName);
         return -1;
       }
-    }
-    else if (g_Instance->m_AudioBackend == AudioBackend::Emss &&
-             g_Instance->m_OpticalOutputEnabled) {
+    } else {
+      g_Instance->m_DolbySoftwareDecode.store(false);
       const int outputChannels = CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(g_Instance->m_AudioConfig);
       samsung::wasm::ChannelLayout channelLayout;
       switch (outputChannels) {
@@ -806,158 +893,77 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
             ? samsung::wasm::ChannelLayout::k5_1
             : samsung::wasm::ChannelLayout::k5_1Back;
           break;
-        default:
-          ClLogMessage("Unsupported channel layout for Opus-to-Dolby fallback: %d\n", outputChannels);
-          return -1;
-      }
-
-      // Native Dolby negotiation above always wins. This track is used only when
-      // the host fell back to Opus while the user still requires a Dolby bitstream.
-      g_Instance->m_OpusToDolbyTranscode.store(true);
-      const bool useEac3Fallback = kOpusDolbyTranscodeEac3;
-      const char* fallbackCodecName = useEac3Fallback ? "E-AC-3" : "AC-3";
-      const char* fallbackMimeType = useEac3Fallback
-        ? "audio/mp4; codecs=\"ec-3\""
-        : "audio/mp4; codecs=\"ac-3\"";
-      const auto fallbackSampleFormat = useEac3Fallback
-        ? samsung::wasm::SampleFormat::kEac3
-        : samsung::wasm::SampleFormat::kAc3;
-      ClLogMessage("Configuring the EMSS fallback track for FFmpeg Opus-to-%s transcoding (%d channels)\n",
-        fallbackCodecName, outputChannels);
-      auto add_track_result = g_Instance->m_Source->AddTrack(
-        samsung::wasm::ElementaryAudioTrackConfig {
-          fallbackMimeType,
-          {},
-          samsung::wasm::DecodingMode::kHardware,
-          fallbackSampleFormat,
-          channelLayout,
-          kSampleRate,
-        }
-      );
-      if (add_track_result) {
-        g_Instance->m_AudioTrack = std::move(*add_track_result);
-        g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
-      } else {
-        g_Instance->m_OpusToDolbyTranscode.store(false);
-        ClLogMessage("The TV rejected the %s fallback track; audio cannot be initialized\n", fallbackCodecName);
-        return -1;
-      }
-    }
-    else {
-      samsung::wasm::ChannelLayout channelLayout; // Selected PCM channel layout
-      switch (CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(g_Instance->m_AudioConfig)) {
-        case 2:
-          channelLayout = samsung::wasm::ChannelLayout::kStereo;
-          ClLogMessage("Selected channel layout for Stereo audio\n");
-          break;
-        case 6:
-          channelLayout = samsung::wasm::ChannelLayout::k5_1;
-          ClLogMessage("Selected channel layout for 5.1 Surround audio\n");
-          break;
         case 8:
           channelLayout = samsung::wasm::ChannelLayout::k7_1;
-          ClLogMessage("Selected channel layout for 7.1 Surround audio\n");
           break;
         default:
-          ClLogMessage("Unable to select channel layout from audio configuration\n");
+          ClLogMessage("Unsupported channel layout for Opus audio: %d\n", outputChannels);
           return -1;
       }
 
-      // Probe native Opus hardware support once per streaming session. The asynchronous
-      // AddTrack overload reports hardware-decoder unavailability; the legacy synchronous
-      // overload cannot report that failure.
-      const bool forceSoftwareOpus = g_Instance->m_ForceSoftwareOpus;
-      const bool firstProbe = !g_Instance->m_OpusProbeAttempted.exchange(true);
-      bool supportsHardwareOpusProbe = false;
-      if (!forceSoftwareOpus) {
-        const auto emssVersion = samsung::wasm::EmssVersionInfo::Create();
-        // Legacy EMSS lacks the AddTrack overload that reports unavailable hardware decoders.
-        // On that API generation, retain the known-good libopus 1.6.1 software path.
-        supportsHardwareOpusProbe = !emssVersion.has_legacy_emss;
-      }
-      const bool shouldConfigureOpus = !forceSoftwareOpus && supportsHardwareOpusProbe &&
-        (firstProbe || g_Instance->m_OpusPassthrough.load());
-      bool useOpusPassthrough = false;
-      if (forceSoftwareOpus) {
-        ClLogMessage("Software Opus decoding forced by user preference; skipping native Opus track probe\n");
-      }
-
-      if (shouldConfigureOpus) {
-        g_Instance->m_OpusTrackAddCompleted.store(false);
-        g_Instance->m_OpusTrackAddSucceeded.store(false);
-        g_Instance->m_OpusHardwareActive.store(false);
-
-        auto addTrackRequest = g_Instance->m_Source->AddTrack(
+      if (g_Instance->m_OpticalOutputEnabled &&
+          (g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE" ||
+           g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE_FALLBACK" ||
+           g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_TV")) {
+        const char* targetCodecName = kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3";
+        {
+          const char* targetMimeType = kOpusDolbyTranscodeEac3
+            ? "audio/mp4; codecs=\"ec-3\"" : "audio/mp4; codecs=\"ac-3\"";
+          const auto targetSampleFormat = kOpusDolbyTranscodeEac3
+            ? samsung::wasm::SampleFormat::kEac3
+            : samsung::wasm::SampleFormat::kAc3;
+          ClLogMessage("Adapting Opus to %s for the selected Dolby playback route (%d channels)\n",
+            targetCodecName, outputChannels);
+          auto result = g_Instance->m_Source->AddTrack(
+            samsung::wasm::ElementaryAudioTrackConfig {
+              targetMimeType,
+              {},
+              compressedDecodingMode,
+              targetSampleFormat,
+              channelLayout,
+              kSampleRate,
+            }
+          );
+          if (!result) {
+            ClLogMessage("Failed to create the selected %s transcoding track\n", targetCodecName);
+            return -1;
+          }
+          g_Instance->m_AudioTrack = std::move(*result);
+          g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
+          g_Instance->m_OpusToDolbyTranscode.store(true);
+        }
+      } else if (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE" ||
+                 g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE_FALLBACK" ||
+                 g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_TV") {
+        ClLogMessage("Attempting compressed Opus passthrough (decoding=%s)\n",
+          compressedDecodingModeName);
+        auto result = g_Instance->m_Source->AddTrack(
           samsung::wasm::ElementaryAudioTrackConfig {
             "audio/webm; codecs=\"opus\"",
             {},
-            samsung::wasm::DecodingMode::kHardware,
+            compressedDecodingMode,
             samsung::wasm::SampleFormat::kPlanarF32,
             channelLayout,
             kSampleRate,
-          },
-          [](samsung::wasm::OperationResult result, samsung::wasm::ElementaryMediaTrack track) {
-            const bool succeeded = result == samsung::wasm::OperationResult::kSuccess && track.IsValid();
-            if (succeeded) {
-              g_Instance->m_AudioTrack = std::move(track);
-              g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
-            }
-            g_Instance->m_OpusTrackAddSucceeded.store(succeeded);
-            g_Instance->m_OpusTrackAddCompleted.store(true);
-            g_Instance->m_OpusTrackAddChanged.notify_all();
           }
         );
-
-        if (!addTrackRequest) {
-          useOpusPassthrough = false;
-        } else if (!g_Instance->WaitFor(&g_Instance->m_OpusTrackAddChanged, [] {
-          return g_Instance->m_OpusTrackAddCompleted.load();
-        }, kMediaSetupTimeout)) {
-          // Do not race a still-pending EMSS AddTrack operation by adding a second
-          // audio track. A real hardware-unavailable result is handled by the fallback below.
-          return g_Instance->m_ConnectionCancelled
-            ? -1
-            : MediaSetupWaitFailed("Opus hardware track negotiation");
-        } else {
-          useOpusPassthrough = g_Instance->m_OpusTrackAddSucceeded.load();
-        }
-
-        g_Instance->m_OpusPassthrough.store(useOpusPassthrough);
-        if (useOpusPassthrough) {
-          ClLogMessage("Opus passthrough probe: EMSS accepted hardware Opus track configuration\n");
-        } else {
-          ClLogMessage("Opus passthrough probe: EMSS hardware Opus unavailable; using libopus 1.6.1 + PCM\n");
-        }
-
-        // Learn only from an actual hardware-Opus probe result. Legacy EMSS has no
-        // result-bearing overload, so its software fallback is not evidence of rejection.
-        if (firstProbe && supportsHardwareOpusProbe) {
-          PostToJs(useOpusPassthrough
-            ? "SlowOpusDecoderLearned: 0"
-            : "SlowOpusDecoderLearned: 1");
-        }
-      }
-
-      if (!useOpusPassthrough) {
-        g_Instance->m_OpusPassthrough.store(false);
-        g_Instance->m_OpusHardwareActive.store(false);
-        auto add_track_result = g_Instance->m_Source->AddTrack(
-          samsung::wasm::ElementaryAudioTrackConfig {
-            "audio/webm; codecs=\"pcm\"", // PCM produced by libopus 1.6.1
-            {},
-            samsung::wasm::DecodingMode::kHardware,
-            samsung::wasm::SampleFormat::kS16,
-            channelLayout,
-            kSampleRate,
-          }
-        );
-        if (add_track_result) {
-          g_Instance->m_AudioTrack = std::move(*add_track_result);
-          g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
-        } else {
-          ClLogMessage("The TV rejected the PCM fallback track; audio cannot be initialized\n");
+        if (!result) {
+          ClLogMessage("Failed to create the Samsung-supported Opus audio track\n");
           return -1;
         }
+        g_Instance->m_AudioTrack = std::move(*result);
+        g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
+        g_Instance->m_OpusPassthrough.store(true);
+      } else if (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_SOFTWARE" ||
+                 g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_SOFTWARE") {
+        ClLogMessage("Using the libopus + PCM route for Moonlight processing\n");
+        g_Instance->m_OpusPassthrough.store(false);
+        g_Instance->m_OpusHardwareActive.store(false);
+        if (!addPcmTrack(channelLayout)) return -1;
+      } else {
+        ClLogMessage("Selected audio playback mode '%s' is incompatible with negotiated Opus input\n",
+          g_Instance->m_AudioPlaybackMode.c_str());
+        return -1;
       }
     }
   }
@@ -1640,11 +1646,10 @@ void MoonlightInstance::FormatVideoSessionInfo(char* output, int length) {
   const int channels = CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(g_Instance->m_AudioConfig);
   const char* layout = channels == 2 ? "Stereo" :
     channels == 6 ? "5.1" : channels == 8 ? "7.1" : "-";
-  const bool hardwareDecoderActive = (ac3Negotiated || eac3Negotiated)
+  const bool hardwareDecoderActive = (opusToDolbyFallback || ac3Negotiated || eac3Negotiated)
     ? g_Instance->m_DolbyHardwareActive.load()
     : g_Instance->m_OpusHardwareActive.load();
-  const char* decodingMode = opusToDolbyFallback
-    ? "Software" : (hardwareDecoderActive ? "Hardware" : "Software");
+  const char* decodingMode = hardwareDecoderActive ? "Hardware" : "Software";
   const bool highQualityRequested = LiGetRequestedAudioQuality() == 1;
   const int hostReportedQuality = LiGetHostReportedAudioQuality();
   const char* qualityMarker = highQualityRequested
@@ -1844,20 +1849,9 @@ void* MoonlightInstance::PerformanceStatsThreadFunc(void* context) {
       CAPTURE_TIMING_INFO captureTimingInfo = {};
       const bool captureTimingSupported =
         LiGetCaptureTimingInfo(&captureTimingInfo) && captureTimingInfo.supported;
-      // This state is only needed by the overlay. Resolve it on the first
-      // requested snapshot rather than doing overlay-only work during setup.
-      const bool slowOpusDecoderActive =
-        instance->m_AudioBackend == AudioBackend::Emss &&
-        !LiIsAc3AudioNegotiated() &&
-        !LiIsEac3AudioNegotiated() &&
-        !instance->m_OpusToDolbyTranscode.load() &&
-        !instance->m_OpusPassthrough.load();
-      instance->m_SlowOpusDecoderActive.store(
-        slowOpusDecoderActive, std::memory_order_relaxed);
       const std::string sessionInfoMessage =
         std::string("StatsSessionInfoMsg: ") +
-        (captureTimingSupported ? "1" : "0") + "|" +
-        (slowOpusDecoderActive ? "1\n" : "0\n") +
+        (captureTimingSupported ? "1\n" : "0\n") +
         sessionInfo;
       if (!postIfCurrent(sessionInfoMessage)) continue;
       instance->m_PerformanceStatsSessionInfoSent.store(true, std::memory_order_relaxed);

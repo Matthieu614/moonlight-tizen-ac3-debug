@@ -180,7 +180,6 @@
   "Discover navigation controls for all input devices": "Scopri i comandi di navigazione per tutti i dispositivi di input",
   "Display real-time stream performance information while streaming": "Mostra in tempo reale le informazioni sulle prestazioni dello streaming",
   "Dolby": "Dolby",
-  "Dolby Digital decoding mode": "Modalità di decodifica Dolby Digital",
   "Dolby Digital speaker layout": "Disposizione degli altoparlanti Dolby Digital",
   "Dolby audio output": "Uscita audio Dolby Digital",
   "Download errors: %1$s": "Errori di download: %1$s",
@@ -711,5 +710,15 @@
   "Decoder mode": "Modalità decoder",
   "When enabled, Moonlight will force software decoding of the audio stream before passing it to the TV.": "Se attivata, Moonlight forza la decodifica software del flusso audio prima di inviarlo al televisore.",
   "Speakers setup": "Configurazione degli altoparlanti",
-  "Force software": "Forza software"
+  "Force software": "Forza software",
+  "Audio processing mode": "Modalità di elaborazione audio",
+  "Select how audio received from the host is processed before it is played through the speakers. Direct mode is preferred because it introduces the least latency. However, the best setting for the desired result depends on your TV model and the capabilities of the connected hardware.": "Selezionare la modalità con cui l’audio ricevuto dall’host viene elaborato prima di essere riprodotto dagli altoparlanti. La modalità diretta è preferibile perché introduce la latenza minore. Tuttavia, l’impostazione migliore per ottenere il risultato desiderato dipende dal modello del televisore e dalle caratteristiche dell’hardware collegato.",
+  "Direct mode": "Modalità diretta",
+  "Compatibility mode": "Modalità compatibilità",
+  "Process on the TV": "Elabora sul televisore",
+  "Process in Moonlight": "Elabora in Moonlight",
+  "Play using WebAudio": "Riproduci con WebAudio",
+  "Force WebGL video renderer": "Forza il renderer video WebGL",
+  "Forces the use of the experimental renderer for live stream video via WebGL on TV models with limited capabilities.": "Forza l’utilizzo del renderer sperimentale per i video in streaming in diretta tramite WebGL sui modelli di TV con capacità limitate.",
+  "Force experimental WebGL VideoTexture rendering": "Forza il rendering sperimentale WebGL VideoTexture"
 }

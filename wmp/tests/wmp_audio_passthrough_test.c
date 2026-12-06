@@ -28,6 +28,9 @@ static int g_fallback_ready, g_fallback_blocked, g_decode_samples, g_decode_chan
 
 static int g_transcoder_init_result, g_transcoder_init_calls, g_transcoder_init_channels;
 static int g_transcoder_cleanup_calls;
+static int g_dolby_decoder_init_calls, g_dolby_decoder_process_calls;
+static int g_dolby_decoder_eac3, g_dolby_decoder_channels;
+static int16_t g_fake_dolby_pcm[1536 * 8];
 static unsigned char g_fake_eac3_packet[] = { 0x0b, 0x77, 0x01, 0x02, 0x03, 0x04 };
 
 int opus_eac3_transcoder_init(const void *configuration, int channels)
@@ -52,6 +55,25 @@ int opus_eac3_transcoder_process(const uint8_t *data, int size, int collect_stat
 int opus_eac3_transcoder_frame_samples(void) { return 1536; }
 uint32_t opus_eac3_transcoder_average_latency_us(void) { return 2300; }
 void opus_eac3_transcoder_cleanup(void) { ++g_transcoder_cleanup_calls; }
+
+int dolby_pcm_decoder_init(int eac3, int channels)
+{
+    ++g_dolby_decoder_init_calls;
+    g_dolby_decoder_eac3 = eac3;
+    g_dolby_decoder_channels = channels;
+    return 0;
+}
+int dolby_pcm_decoder_process(const uint8_t *data, int size, int collect_stats,
+    const int16_t **pcm, int *samples_per_channel)
+{
+    (void)data; (void)size; (void)collect_stats;
+    ++g_dolby_decoder_process_calls;
+    *pcm = g_fake_dolby_pcm;
+    *samples_per_channel = 1536;
+    return 0;
+}
+uint32_t dolby_pcm_decoder_average_latency_us(void) { return 1700; }
+void dolby_pcm_decoder_cleanup(void) {}
 
 
 int esplus_opus_fallback_ready(void) { return g_fallback_ready; }
@@ -165,6 +187,10 @@ static void reset_capture(void)
     g_transcoder_init_calls = 0;
     g_transcoder_init_channels = 0;
     g_transcoder_cleanup_calls = 0;
+    g_dolby_decoder_init_calls = 0;
+    g_dolby_decoder_process_calls = 0;
+    g_dolby_decoder_eac3 = 0;
+    g_dolby_decoder_channels = 0;
 }
 
 typedef struct {
@@ -234,6 +260,44 @@ static void test_dolby_passthrough(int eac3, const audio_test_layout_t *layout)
     assert(g_last_packet.duration_ns == 32000000ull);
     assert(AudEsplus_GetActiveAudioCodec() == (eac3 ? 3 : 2));
     callbacks.cleanup();
+}
+
+static void test_dolby_to_pcm_when_moonlight_processing_is_selected(int eac3,
+    const audio_test_layout_t *layout)
+{
+    AUDIO_RENDERER_CALLBACKS callbacks;
+    OPUS_MULTISTREAM_CONFIGURATION opus;
+    unsigned char frame[] = { 0x0b, 0x77, 0x01, 0x02, 0x03, 0x04 };
+
+    reset_capture();
+    make_opus_config(&opus, layout->channels);
+    g_ac3 = !eac3;
+    g_eac3 = eac3;
+    AudEsplus_SetAudioPlaybackMode(ML_ENGINE_AUDIO_PLAYBACK_MOONLIGHT_PCM);
+    AudEsplus_SetDolbyPassthroughEnabled(1);
+    AudEsplus_FillCallbacks(&callbacks);
+    assert((callbacks.capabilities & CAPABILITY_SUPPORTS_AC3_PASSTHROUGH) != 0);
+    assert(callbacks.init(layout->audio_configuration, &opus, NULL, 0) == 0);
+
+    assert(g_dolby_decoder_init_calls == 1);
+    assert(g_dolby_decoder_eac3 == eac3);
+    assert(g_dolby_decoder_channels == layout->channels);
+    assert(g_audio_info.mime_type == WMP_ESPLUS_AUDIO_MIME_PCM_S16LE);
+    assert(g_audio_info.channels == (uint32_t)layout->channels);
+    assert(g_audio_info.sample_rate == 48000);
+
+    g_clock_pts_ns = 400000000ull;
+    submit_audio_sample(&callbacks, (char *)frame, sizeof(frame));
+    assert(g_dolby_decoder_process_calls == 1);
+    assert(g_submit_count == 1);
+    assert(g_last_packet.data == g_fake_dolby_pcm);
+    assert(g_last_packet.data != frame);
+    assert(g_last_packet.size == 1536u * (uint32_t)layout->channels * sizeof(int16_t));
+    assert(g_last_packet.duration_ns == 32000000ull);
+    assert(g_last_packet.pts_ns == 400000000ull);
+    assert(AudEsplus_GetActiveAudioCodec() == (eac3 ? 7 : 6));
+    callbacks.cleanup();
+    AudEsplus_SetAudioPlaybackMode(ML_ENGINE_AUDIO_PLAYBACK_DIRECT);
 }
 
 static void test_transient_audio_submit_retry_queue(const audio_test_layout_t *layout)
@@ -435,7 +499,7 @@ static void test_opus_software_fallback(const audio_test_layout_t *layout)
     callbacks.cleanup();
 }
 
-static void test_opus_to_eac3_unsupported_layout_keeps_native_opus(void)
+static void test_opus_to_eac3_unsupported_layout_rejects_audio(void)
 {
     AUDIO_RENDERER_CALLBACKS callbacks;
     OPUS_MULTISTREAM_CONFIGURATION opus;
@@ -445,15 +509,18 @@ static void test_opus_to_eac3_unsupported_layout_keeps_native_opus(void)
     make_opus_config(&opus, layout->channels);
     g_ac3 = 0;
     g_eac3 = 0;
+    /* The production transcoder rejects layouts other than stereo and 5.1. */
+    g_transcoder_init_result = -1;
     AudEsplus_SetDolbyPassthroughEnabled(1);
     AudEsplus_FillCallbacks(&callbacks);
-    assert(callbacks.init(layout->audio_configuration, &opus, NULL, 0) == 0);
-    /* The production transcoder intentionally supports only stereo and 5.1. */
-    assert(g_transcoder_init_calls == 0);
-    assert(g_transcoder_init_channels == 0);
-    assert(g_audio_info.mime_type == WMP_ESPLUS_AUDIO_MIME_OPUS);
-    assert(g_audio_info.channels == 8);
-    callbacks.cleanup();
+    assert(callbacks.init(layout->audio_configuration, &opus, NULL, 0) == -1);
+    assert(g_transcoder_init_calls == 1);
+    assert(g_transcoder_init_channels == 8);
+    /* Dolby was requested: never register native Opus as an implicit fallback. */
+    assert(!g_audio_registered);
+    assert(g_audio_info.mime_type == 0);
+    assert(g_submit_count == 0);
+    assert(AudEsplus_GetActiveAudioCodec() == 0);
 }
 
 int main(void)
@@ -479,6 +546,10 @@ int main(void)
         const audio_test_layout_t *layout = &g_audio_layouts[i];
         test_dolby_passthrough(0, layout);
         test_dolby_passthrough(1, layout);
+        if (layout->channels == 2 || layout->channels == 6) {
+            test_dolby_to_pcm_when_moonlight_processing_is_selected(0, layout);
+            test_dolby_to_pcm_when_moonlight_processing_is_selected(1, layout);
+        }
         test_transient_audio_submit_retry_queue(layout);
         test_opus_passthrough(layout);
         test_opus_to_eac3_is_not_selected_when_dd_is_off(layout);
@@ -486,7 +557,7 @@ int main(void)
         if (layout->channels == 2 || layout->channels == 6)
             test_opus_to_eac3_when_dd_is_requested(layout);
     }
-    test_opus_to_eac3_unsupported_layout_keeps_native_opus();
+    test_opus_to_eac3_unsupported_layout_rejects_audio();
     puts("WMP audio passthrough tests passed (stereo, 5.1, 7.1).");
     return 0;
 }
