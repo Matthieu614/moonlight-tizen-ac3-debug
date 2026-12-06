@@ -1572,23 +1572,23 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
     var activeCodecLabel = activeCodec === 'AC3' ? 'AC-3' :
       (activeCodec === 'EAC3' ? 'E-AC-3' : activeCodec);
     if (/^(OPUS|AC-3|E-AC-3|PCM)$/.test(activeCodecLabel)) {
-      var currentSourceLines = String(sourceText || '').split('\\n');
-      var currentTextLines = String(text || '').split('\\n');
+      var currentSourceLines = String(sourceText || '').split('\n');
+      var currentTextLines = String(text || '').split('\n');
       for (var audioLineIndex = 0; audioLineIndex < currentSourceLines.length; audioLineIndex++) {
         if (currentSourceLines[audioLineIndex].indexOf('Audio stream:') !== 0) continue;
         currentSourceLines[audioLineIndex] = currentSourceLines[audioLineIndex]
-          .replace(/^(Audio stream:\\s*)\\S+/, '$1' + activeCodecLabel);
+          .replace(/^(Audio stream:\s*)\S+/, '$1' + activeCodecLabel);
         if (currentTextLines[audioLineIndex]) {
           currentTextLines[audioLineIndex] = currentTextLines[audioLineIndex]
-            .replace(/^([^:]+:\\s*)\\S+/, '$1' + activeCodecLabel);
+            .replace(/^([^:]+:\s*)\S+/, '$1' + activeCodecLabel);
         }
         break;
       }
-      sourceText = currentSourceLines.join('\\n');
-      text = currentTextLines.join('\\n');
+      sourceText = currentSourceLines.join('\n');
+      text = currentTextLines.join('\n');
       if (typeof performanceStatsSessionInfoText === 'string') {
         performanceStatsSessionInfoText = performanceStatsSessionInfoText.replace(
-          /(^Audio stream:\\s*)\\S+/m,
+          /(^Audio stream:\s*)\S+/m,
           function(match, prefix) { return prefix + activeCodecLabel; }
         );
       }
@@ -1596,7 +1596,7 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
   }
 
   var initializeLayout = !performanceStatsPresentationInitialized;
-  var sourceLines = String(sourceText || '').split('\\n');
+  var sourceLines = String(sourceText || '').split('\n');
 
   if (initializeLayout) {
     var videoLine = sourceLines.filter(function(line) { return line.indexOf('Video stream:') === 0; })[0] || '';
