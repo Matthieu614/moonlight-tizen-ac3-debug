@@ -788,7 +788,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
   // Resolve legacy WMP labels to the equivalent EMSS route. The selector's
   // Direct / Process in Moonlight choices are shared by both streaming engines,
   // while EMSS needs the codec-specific route identifier.
-      // The callback AddTrack overload is available from ElementaryMediaStreamSource
+  // The callback AddTrack overload is available from ElementaryMediaStreamSource
     // API level 3. Detect that API level directly; has_decoding_mode is a separate
     // capability flag and must not be used as a proxy for API version.
     const auto availableApis = samsung::wasm::GetAvailableApis();
@@ -809,7 +809,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       ClLogMessage("ElementaryMediaStreamSource API version unavailable; using synchronous AddTrack\n");
     }
 
-    if (g_Instance->m_AudioBackend == AudioBackend::Emss) {
+  if (g_Instance->m_AudioBackend == AudioBackend::Emss) {
     if (g_Instance->m_AudioPlaybackMode == "WMP_DIRECT") {
       g_Instance->m_AudioPlaybackMode = g_Instance->m_OpticalOutputEnabled
         ? "EMSS_DOLBY_HARDWARE" : "EMSS_OPUS_HARDWARE";
