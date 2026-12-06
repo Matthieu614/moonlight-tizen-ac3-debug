@@ -199,13 +199,13 @@ void MoonlightInstance::OnConnectionStopped(uint32_t error) {
 
   // The teardown worker owns the terminal notification. The UI must not
   // leave the streaming view until LiStopConnection and EMSS destruction finish.
+  m_TerminationError = static_cast<int>(error);
   const int stopThreadResult = pthread_create(&m_StopThread, NULL,
     MoonlightInstance::StopThreadFunc, NULL);
   if (stopThreadResult != 0) {
     ClLogMessage("FATAL: could not start stream teardown worker (pthread_create=%d); "
       "keeping the session in closing state\n", stopThreadResult);
   }
-  m_TerminationError = static_cast<int>(error);
 }
 
 void MoonlightInstance::StopConnection() {
