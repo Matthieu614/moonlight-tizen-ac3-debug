@@ -730,5 +730,12 @@
   "Failed to create the audio track.": "No se pudo crear la pista de audio.",
   "Failed to create the video track.": "No se pudo crear la pista de vídeo.",
   "The TV does not support the requested video-track configuration (codec: %1$s; MIME/profile: %2$s; resolution: %3$s×%4$s; frame rate: %5$s FPS; decoding mode: Hardware; EMSS: kNotSupported, %6$s). The result does not identify which configuration parameter is unsupported.": "El televisor no admite la configuración solicitada para la pista de vídeo (códec: %1$s; MIME/perfil: %2$s; resolución: %3$s×%4$s; frecuencia de imagen: %5$s FPS; modo de decodificación: Hardware; EMSS: kNotSupported, %6$s). El resultado no identifica qué parámetro de la configuración no es compatible.",
-  "Failed to create the video track in the player (EMSS: kNotSupported).": "No se pudo crear la pista de vídeo en el reproductor (EMSS: kNotSupported)."
+  "Failed to create the video track in the player (EMSS: kNotSupported).": "No se pudo crear la pista de vídeo en el reproductor (EMSS: kNotSupported).",
+  "Requested video-track configuration: codec %1$s; MIME/profile %2$s; resolution %3$s×%4$s; frame rate %5$s FPS; decoding mode Hardware; OperationResult %6$s.": "Configuración solicitada de la pista de vídeo: códec %1$s; MIME/perfil %2$s; resolución %3$s×%4$s; frecuencia de imagen %5$s FPS; modo de decodificación Hardware; OperationResult %6$s.",
+  "EMSS reports that the requested video codec configuration is invalid. %1$s": "EMSS indica que la configuración del códec de vídeo solicitado no es válida. %1$s",
+  "EMSS reports that the requested video frame rate is invalid. %1$s": "EMSS indica que la frecuencia de imagen de vídeo solicitada no es válida. %1$s",
+  "EMSS reports that the requested video resolution is invalid. %1$s": "EMSS indica que la resolución de vídeo solicitada no es válida. %1$s",
+  "EMSS reports that the requested video MIME type is invalid. %1$s": "EMSS indica que el tipo MIME de vídeo solicitado no es válido. %1$s",
+  "EMSS reports that the requested video-track configuration is invalid, but does not identify the parameter. %1$s": "EMSS indica que la configuración solicitada de la pista de vídeo no es válida, pero no identifica el parámetro. %1$s",
+  "Failed to create the video track in the player.": "No se pudo crear la pista de vídeo en el reproductor."
 }
