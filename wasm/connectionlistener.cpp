@@ -28,6 +28,14 @@ void MoonlightInstance::ClConnectionStarted(void) {
 }
 
 void MoonlightInstance::ClConnectionTerminated(int errorCode) {
+  // A graceful host termination is the same user action as selecting Stop Stream
+  // or pressing the stop shortcut. Reuse that exact path so teardown ordering,
+  // media cleanup, and the UI notification are identical.
+  if (errorCode == ML_ERROR_GRACEFUL_TERMINATION) {
+    emscripten_sync_run_in_main_runtime_thread(EM_FUNC_SIG_V, onUserRequestedStop);
+    return;
+  }
+
   // A host can terminate during startup while the TV is still waiting for the media
   // pipeline. Wake those waits so LiStartConnection returns before the stop thread joins it.
   g_Instance->CancelPendingSetup();
@@ -58,6 +66,10 @@ void onConnectionStarted() {
 
 void onConnectionStopped(int errorCode) {
   g_Instance->OnConnectionStopped(errorCode);
+}
+
+void onUserRequestedStop() {
+  g_Instance->StopConnection();
 }
 
 void MoonlightInstance::ClLogMessage(const char* format, ...) {
