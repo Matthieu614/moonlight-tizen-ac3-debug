@@ -17,12 +17,18 @@ const engineApi = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/e
 const esplusPlayer = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/esplus_player.c'), 'utf8');
 const videoEsplus = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/video_esplus.c'), 'utf8');
 const messagesJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/messages.js'), 'utf8');
+const commonJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/common.js'), 'utf8');
 const audioOpus = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/audio_opus.c'), 'utf8');
 const settingsJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
 const wmpTransport = fs.readFileSync(path.join(__dirname, '../wasm/platform/wmp_transport.js'), 'utf8');
 const emssMain = fs.readFileSync(path.join(__dirname, '../wasm/main.cpp'), 'utf8');
 const emssPlayer = fs.readFileSync(path.join(__dirname, '../wasm/wasmplayer.cpp'), 'utf8');
 const supervisor = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/WmpSupervisor.cs'), 'utf8');
+
+assert.ok(commonJs.includes("const canvas = document.getElementById('canvas')") &&
+  commonJs.includes("typeof canvas.getContext !== 'function'") &&
+  commonJs.includes('canvas: canvas,'),
+  'Emscripten SDL/WebGL must receive the existing HTML canvas explicitly through Module.canvas');
 const avocInvestigation = fs.readFileSync(path.join(__dirname, '../wmp/AVOC-TIZEN60-INVESTIGATION.md'), 'utf8');
 // EMSS terminal notification is a teardown-complete signal, not a stop request.
 const emssStopHandler = emssMain.slice(
