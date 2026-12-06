@@ -781,12 +781,74 @@ function updatePerformanceStatsNetworkPills(onComplete) {
     finish();
   }
 }
+function updatePerformanceStatsAudioInputLabel(inputCodec, outputCodec) {
+  var inputLabel = inputCodec === 'AC3' ? 'AC-3' :
+    (inputCodec === 'EAC3' ? 'E-AC-3' : inputCodec);
+  var outputLabel = outputCodec === 'AC3' ? 'AC-3' :
+    (outputCodec === 'EAC3' ? 'E-AC-3' : outputCodec);
+  if (!/^(OPUS|AC-3|E-AC-3)$/.test(inputLabel) ||
+      !/^(OPUS|AC-3|E-AC-3|PCM)$/.test(outputLabel)) return;
+
+  var showInput = inputLabel !== outputLabel;
+  if (typeof performanceStatsSessionInfoText === 'string') {
+    var cachedLines = performanceStatsSessionInfoText.split('\n')
+      .filter(function(line) { return line.indexOf('Audio input:') !== 0; });
+    if (showInput) {
+      var audioIndex = cachedLines.findIndex(function(line) {
+        return line.indexOf('Audio stream:') === 0;
+      });
+      if (audioIndex >= 0) cachedLines.splice(audioIndex + 1, 0, 'Audio input: ' + inputLabel);
+    }
+    performanceStatsSessionInfoText = cachedLines.join('\n');
+  }
+
+  var elements = performanceStatsOverlayElements;
+  if (!elements || !elements.textRows) return;
+  var slot = null;
+  for (var i = 0; i < elements.textRows.length; i++) {
+    if (elements.textRows[i].kind === 'audioInput') {
+      slot = elements.textRows[i];
+      break;
+    }
+  }
+  if (!slot && showInput) {
+    for (var j = 0; j < elements.textRows.length; j++) {
+      if (elements.textRows[j].kind === 'empty') {
+        slot = elements.textRows[j];
+        break;
+      }
+    }
+  }
+  if (!slot) return;
+
+  if (!showInput) {
+    slot.kind = 'empty';
+    slot.hasLabel = false;
+    setPerformanceStatsElementDisplay(slot.separator, 'none');
+    setPerformanceStatsElementDisplay(slot.row, 'none');
+    return;
+  }
+
+  slot.kind = 'audioInput';
+  slot.hasLabel = true;
+  slot.valueStart = 0;
+  slot.row.className = 'performance-stats-row';
+  setPerformanceStatsElementDisplay(slot.separator, 'none');
+  setPerformanceStatsElementDisplay(slot.row, '');
+  setPerformanceStatsElementDisplay(slot.label, '');
+  setPerformanceStatsElementDisplay(slot.hq, 'none');
+  setPerformanceStatsElementDisplay(slot.hdr, 'none');
+  setPerformanceStatsElementDisplay(slot.modeGroup, 'none');
+  setPerformanceStatsTextNode(slot.labelText, t('Audio input:'));
+  setPerformanceStatsTextNode(slot.prefixText, inputLabel);
+  setPerformanceStatsTextNode(slot.middleText, '');
+  setPerformanceStatsTextNode(slot.suffixText, '');
+}
 function updatePerformanceStatsAudioCodecLabel(codec) {
   var displayCodec = codec === 'AC3' ? 'AC-3' :
     (codec === 'EAC3' ? 'E-AC-3' : codec);
   if (!displayCodec || !/^(OPUS|AC-3|E-AC-3|PCM)$/.test(displayCodec)) return;
 
-  // Keep the cached session metadata authoritative for subsequent overlay reveals.
   if (typeof performanceStatsSessionInfoText === 'string') {
     performanceStatsSessionInfoText = performanceStatsSessionInfoText.replace(
       /(^Audio stream:\s*)\S+/m,
@@ -794,19 +856,23 @@ function updatePerformanceStatsAudioCodecLabel(codec) {
     );
   }
 
-  // The WMP codec can change after startup (for example, OPUS fallback to PCM).
-  // Update the existing audio row without rebuilding or changing the overlay layout.
   var elements = performanceStatsOverlayElements;
-  if (!elements || !elements.textRows) return;
-  for (var i = 0; i < elements.textRows.length; i++) {
-    var slot = elements.textRows[i];
-    if (slot.kind !== 'audio' || !slot.prefixText) continue;
-    var currentPrefix = slot.prefixText.nodeValue || '';
-    setPerformanceStatsTextNode(
-      slot.prefixText,
-      currentPrefix.replace(/^\S+/, displayCodec)
-    );
-    break;
+  if (elements && elements.textRows) {
+    for (var i = 0; i < elements.textRows.length; i++) {
+      var slot = elements.textRows[i];
+      if (slot.kind !== 'audio' || !slot.prefixText) continue;
+      var currentPrefix = slot.prefixText.nodeValue || '';
+      setPerformanceStatsTextNode(
+        slot.prefixText,
+        currentPrefix.replace(/^\S+/, displayCodec)
+      );
+      break;
+    }
+  }
+
+  if (window._activeStreamingEngine === 'ESPLUSPLAYER' &&
+      window._esplusActiveAudioInputCodec) {
+    updatePerformanceStatsAudioInputLabel(window._esplusActiveAudioInputCodec, displayCodec);
   }
 }
 function updatePerformanceStatsPillsFromNegotiatedAudio(message) {
@@ -1595,6 +1661,28 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
     }
   }
 
+  if (window._activeStreamingEngine === 'ESPLUSPLAYER' &&
+      window._esplusActiveAudioCodec && window._esplusActiveAudioInputCodec) {
+    var activeOutputLabel = window._esplusActiveAudioCodec;
+    var activeInputLabel = window._esplusActiveAudioInputCodec;
+    var sourceRows = String(sourceText || '').split('\n')
+      .filter(function(line) { return line.indexOf('Audio input:') !== 0; });
+    var renderedRows = String(text || '').split('\n')
+      .filter(function(line) { return line.indexOf(t('Audio input:')) !== 0; });
+    if (activeInputLabel !== activeOutputLabel) {
+      var audioRowIndex = sourceRows.findIndex(function(line) {
+        return line.indexOf('Audio stream:') === 0;
+      });
+      if (audioRowIndex >= 0) {
+        sourceRows.splice(audioRowIndex + 1, 0, 'Audio input: ' + activeInputLabel);
+        renderedRows.splice(audioRowIndex + 1, 0, t('Audio input:') + ' ' + activeInputLabel);
+      }
+    }
+    sourceText = sourceRows.join('\n');
+    text = renderedRows.join('\n');
+    performanceStatsSessionInfoText = sourceText;
+  }
+
   var initializeLayout = !performanceStatsPresentationInitialized;
   var sourceLines = String(sourceText || '').split('\n');
 
@@ -1651,7 +1739,8 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
       slot.valueStart = initialColon + 1;
       slot.kind = sourceLine.indexOf('Audio FEC:') === 0 ? 'fec' :
         (sourceLine.indexOf('Audio stream:') === 0 ? 'audio' :
-          (sourceLine.indexOf('Video stream:') === 0 ? 'video' : 'other'));
+          (sourceLine.indexOf('Audio input:') === 0 ? 'audioInput' :
+            (sourceLine.indexOf('Video stream:') === 0 ? 'video' : 'other')));
       var initialClass = slot.hasLabel ? 'performance-stats-row' : 'performance-stats-message';
       setPerformanceStatsElementDisplay(slot.label, slot.hasLabel ? '' : 'none');
       slot.row.className = initialClass;
