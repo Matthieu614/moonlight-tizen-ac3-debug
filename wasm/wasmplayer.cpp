@@ -1699,7 +1699,7 @@ void MoonlightInstance::FormatVideoSessionInfo(char* output, int length) {
     inputIsAc3 ? registeredAudioCodec != kAudioTrackCodecAc3 :
     registeredAudioCodec != kAudioTrackCodecOpus;
   if (registeredAudioCodec != kAudioTrackCodecUnknown && audioInputDiffersFromTrack)
-    append("Audio input: %s\\n", audioInputCodec);
+    append("Audio input: %s\n", audioInputCodec);
 }
 
 void MoonlightInstance::FormatVideoStats(VIDEO_STATS& stats, char* output, int length) {
