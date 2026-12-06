@@ -84,6 +84,7 @@ namespace MoonlightWmpHost
             public uint VideoFpsTotal;
             public int EncryptionStatus;
             public uint VideoHdrActive;
+            public uint AudioInputCodec;
         }
 
         // Layout mirrors wmp/service/src/wmp_esplus_abi.h. Function pointers are
