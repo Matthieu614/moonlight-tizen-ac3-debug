@@ -1081,32 +1081,101 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
     }
 
     ClLogMessage("Using mimeType %s\n", mimetype);
-    auto add_track_result = g_Instance->m_Source->AddTrack(
-      samsung::wasm::ElementaryVideoTrackConfig {
-        mimetype, // MIME-type: Selected Video Format
-        {}, // Extradata: Empty
-        samsung::wasm::DecodingMode::kHardware, // Decoding mode: Hardware
-        static_cast<uint32_t>(width), // Video resolution: Width
-        static_cast<uint32_t>(height), // Video resolution: Height
-        static_cast<uint32_t>(redrawRate), // Framerate: Numerator
-        1, // Framerate: Denominator
+    const samsung::wasm::ElementaryVideoTrackConfig videoTrackConfig {
+      mimetype, // MIME-type: Selected Video Format
+      {}, // Extradata: Empty
+      samsung::wasm::DecodingMode::kHardware, // Decoding mode: Hardware
+      static_cast<uint32_t>(width), // Video resolution: Width
+      static_cast<uint32_t>(height), // Video resolution: Height
+      static_cast<uint32_t>(redrawRate), // Framerate: Numerator
+      1, // Framerate: Denominator
+    };
+
+    // The callback overload was introduced with WASM Player API level 3. On
+    // older EMSS implementations, retain the synchronous overload for compatibility.
+    const auto videoEmssVersion = samsung::wasm::EmssVersionInfo::Create();
+    if (videoEmssVersion.has_decoding_mode) {
+      {
+        std::lock_guard<std::mutex> lock(g_Instance->m_Mutex);
+        g_Instance->m_VideoTrackAddCompleted = false;
+        g_Instance->m_VideoTrackAddResult = -1;
       }
-    );
-    if (add_track_result) {
-      g_Instance->m_VideoTrack = std::move(*add_track_result);
-      g_Instance->m_VideoTrack.SetListener(&g_Instance->m_VideoTrackListener);
-      if (videoFormat & VIDEO_FORMAT_H264) {
+
+      auto add_track_request = g_Instance->m_Source->AddTrack(
+        videoTrackConfig,
+        [instance = g_Instance](
+          EmssOperationResult result,
+          samsung::wasm::ElementaryMediaTrack track
+        ) {
+          {
+            std::lock_guard<std::mutex> lock(instance->m_Mutex);
+            instance->m_VideoTrackAddResult = static_cast<int>(result);
+            if (result == EmssOperationResult::kSuccess) {
+              instance->m_VideoTrack = std::move(track);
+              instance->m_VideoTrack.SetListener(&instance->m_VideoTrackListener);
+            }
+            instance->m_VideoTrackAddCompleted = true;
+          }
+          instance->m_EmssVideoTrackAdded.notify_all();
+        }
+      );
+
+      if (!add_track_request) {
+        ClLogMessage(
+          "EMSS rejected the asynchronous video track registration request "
+          "(OperationResult=%d; %s, %dx%d at %d FPS)\n",
+          static_cast<int>(add_track_request.operation_result),
+          mimetype, width, height, redrawRate);
+        if (videoFormat & VIDEO_FORMAT_H264) {
+          PostToJs(std::string("H264TrackRejectedMsg: ") + h264LevelName + "," +
+            std::to_string(width) + "," + std::to_string(height) + "," + std::to_string(redrawRate));
+          return ERROR_H264_TRACK_REJECTED;
+        }
+        return ERROR_VIDEO_SETUP_FAILED;
+      }
+
+      if (!g_Instance->WaitFor(&g_Instance->m_EmssVideoTrackAdded, [] {
+        return g_Instance->m_VideoTrackAddCompleted;
+      }, kMediaSetupTimeout)) {
+        return MediaSetupWaitFailed("video track registration");
+      }
+
+      int operationResult;
+      {
+        std::lock_guard<std::mutex> lock(g_Instance->m_Mutex);
+        operationResult = g_Instance->m_VideoTrackAddResult;
+      }
+      if (operationResult != static_cast<int>(EmssOperationResult::kSuccess)) {
+        ClLogMessage(
+          "EMSS rejected the video track (OperationResult=%d; %s, %dx%d at %d FPS)\n",
+          operationResult, mimetype, width, height, redrawRate);
+        if (videoFormat & VIDEO_FORMAT_H264) {
+          PostToJs(std::string("H264TrackRejectedMsg: ") + h264LevelName + "," +
+            std::to_string(width) + "," + std::to_string(height) + "," + std::to_string(redrawRate));
+          return ERROR_H264_TRACK_REJECTED;
+        }
+        return ERROR_VIDEO_SETUP_FAILED;
       }
     } else {
-      if (videoFormat & VIDEO_FORMAT_H264) {
+      ClLogMessage(
+        "WASM Player API level below 3; using synchronous video track registration "
+        "(hardware-decoder availability errors may not be reported)\n");
+      auto add_track_result = g_Instance->m_Source->AddTrack(videoTrackConfig);
+      if (add_track_result) {
+        g_Instance->m_VideoTrack = std::move(*add_track_result);
+        g_Instance->m_VideoTrack.SetListener(&g_Instance->m_VideoTrackListener);
+      } else {
+        ClLogMessage(
+          "EMSS rejected the video track synchronously (OperationResult=%d; %s, %dx%d at %d FPS)\n",
+          static_cast<int>(add_track_result.operation_result),
+          mimetype, width, height, redrawRate);
+        if (videoFormat & VIDEO_FORMAT_H264) {
+          PostToJs(std::string("H264TrackRejectedMsg: ") + h264LevelName + "," +
+            std::to_string(width) + "," + std::to_string(height) + "," + std::to_string(redrawRate));
+          return ERROR_H264_TRACK_REJECTED;
+        }
+        return ERROR_VIDEO_SETUP_FAILED;
       }
-      ClLogMessage("The TV rejected the video track (%s, %dx%d at %d FPS)\n", mimetype, width, height, redrawRate);
-      if (videoFormat & VIDEO_FORMAT_H264) {
-        PostToJs(std::string("H264TrackRejectedMsg: ") + h264LevelName + "," +
-          std::to_string(width) + "," + std::to_string(height) + "," + std::to_string(redrawRate));
-        return ERROR_H264_TRACK_REJECTED;
-      }
-      return ERROR_VIDEO_SETUP_FAILED;
     }
   }
 
