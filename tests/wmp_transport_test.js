@@ -61,6 +61,15 @@ const emssSourceClosed = emssPlayer.slice(
 assert.ok(emssSourceClosed.includes('m_SourceClosed.store(true') &&
   emssSourceClosed.includes('m_SourceClosedCV.notify_all()'),
   'only the actual EMSS OnSourceClosed state callback may release the teardown barrier');
+const emssStartupFailure = emssMain.slice(
+  emssMain.indexOf('if (err != 0) {'),
+  emssMain.indexOf('// Set running state before starting connection-specific threads')
+);
+assert.ok(emssStartupFailure.includes('if (!me->m_ConnectionCancelled)') &&
+  emssStartupFailure.indexOf('me->CloseMediaSource()') <
+    emssStartupFailure.indexOf('MSG_STREAM_TERMINATED') &&
+  !emssStartupFailure.includes('std::to_string(me->m_ConnectionCancelled ? 0 : err)'),
+  'failed setup must close EMSS before notification, while cancellation leaves teardown to the stop worker');
 
 assert.ok(/typedef int \(\*avoc_set_cloud_game_mode_fn\)\(int onoff\)/.test(engineAvoc) &&
   engineAvoc.includes('s_set_cloud_game_mode(enabled)') &&
