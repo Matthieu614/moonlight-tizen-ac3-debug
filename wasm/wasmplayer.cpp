@@ -1694,7 +1694,11 @@ void MoonlightInstance::FormatVideoSessionInfo(char* output, int length) {
     : "";
   append("Audio stream: %s%s [%s] (%s, %d channels)\n",
     audioCodec, qualityMarker, decodingMode, layout, channels);
-  if (registeredAudioCodec != kAudioTrackCodecUnknown && strcmp(audioInputCodec, audioCodec) != 0)
+  const bool audioInputDiffersFromTrack =
+    inputIsEac3 ? registeredAudioCodec != kAudioTrackCodecEac3 :
+    inputIsAc3 ? registeredAudioCodec != kAudioTrackCodecAc3 :
+    registeredAudioCodec != kAudioTrackCodecOpus;
+  if (registeredAudioCodec != kAudioTrackCodecUnknown && audioInputDiffersFromTrack)
     append("Audio input: %s\\n", audioInputCodec);
 }
 
