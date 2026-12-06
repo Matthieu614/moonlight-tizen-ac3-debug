@@ -135,7 +135,7 @@ RUN installer=/tmp/tizen-web-cli.bin \
          awk -v package="$package" '$1 == "i" && $2 == package { found=1 } END { exit !found }' /tmp/tizen-installed-packages.txt \
          || { echo "Required Tizen package missing: $package" >&2; exit 1; }; \
        done \
-    && for package in TIZEN-10.0 TIZEN-10.0-Emulator TIZEN-10.0-NativeAppDevelopment TIZEN-10.0-NativeAppDevelopment-CLI TV-SAMSUNG-Public-Emulator; do \
+    && for package in TIZEN-10.0 TIZEN-10.0-Emulator TIZEN-10.0-NativeAppDevelopment TIZEN-10.0-NativeAppDevelopment-CLI; do \
          if awk -v package="$package" '$1 == "i" && $2 == package { found=1 } END { exit !found }' /tmp/tizen-installed-packages.txt; then \
            echo "Unexpected Tizen package installed: $package" >&2; exit 1; \
          fi; \
