@@ -592,8 +592,10 @@ MoonlightInstance::AudioTrackListener::AudioTrackListener(
 void MoonlightInstance::AudioTrackListener::OnTrackOpen() {
   ClLogMessage("AUDIO ElementaryMediaTrack::OnTrackOpen\n");
   const auto activeMode = m_Instance->m_AudioTrack.GetActiveDecodingMode();
-  const bool emssHardwareActive = activeMode &&
-    *activeMode == samsung::wasm::ElementaryMediaTrack::ActiveDecodingMode::kHardware;
+  const int activeDecodingMode = !activeMode ? 0 :
+    (*activeMode == samsung::wasm::ElementaryMediaTrack::ActiveDecodingMode::kHardware ? 1 : 2);
+  m_Instance->m_AudioTrackDecodingMode.store(activeDecodingMode);
+  const bool emssHardwareActive = activeDecodingMode == 1;
   if (m_Instance->m_OpusToDolbyTranscode.load()) {
     // FFmpeg has already transformed the host Opus stream into Dolby.
     // The path is software-processed regardless of EMSS's output decoder mode.
@@ -629,6 +631,8 @@ void MoonlightInstance::AudioTrackListener::OnTrackClosed(samsung::wasm::Element
   m_Instance->m_DolbyHardwareActive.store(false);
   m_Instance->m_DolbySoftwareDecode.store(false);
   m_Instance->m_AudioTrackCodec.store(kAudioTrackCodecUnknown);
+  m_Instance->m_AudioTrackChannels.store(0);
+  m_Instance->m_AudioTrackDecodingMode.store(0);
 }
 
 void MoonlightInstance::AudioTrackListener::OnSessionIdChanged(samsung::wasm::SessionId new_session_id) {
@@ -813,7 +817,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       ? "HardwareWithFallback" : (useSoftwareDecoding ? "Software" : "Hardware");
     const auto pcmDecodingMode = samsung::wasm::DecodingMode::kHardware;
 
-    auto addPcmTrack = [&](const samsung::wasm::ChannelLayout& channelLayout) {
+    auto addPcmTrack = [&](const samsung::wasm::ChannelLayout& channelLayout, int channelCount) {
       auto result = g_Instance->m_Source->AddTrack(
         samsung::wasm::ElementaryAudioTrackConfig {
           "audio/webm; codecs=\"pcm\"",
@@ -831,10 +835,13 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       g_Instance->m_AudioTrack = std::move(*result);
       g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
       g_Instance->m_AudioTrackCodec.store(kAudioTrackCodecPcm);
+      g_Instance->m_AudioTrackChannels.store(channelCount);
       return true;
     };
 
     g_Instance->m_AudioTrackCodec.store(kAudioTrackCodecUnknown);
+    g_Instance->m_AudioTrackChannels.store(0);
+    g_Instance->m_AudioTrackDecodingMode.store(0);
     if (LiIsAc3AudioNegotiated() || LiIsEac3AudioNegotiated()) {
       const bool isEac3 = LiIsEac3AudioNegotiated();
       const char* codecName = isEac3 ? "E-AC-3" : "AC-3";
@@ -869,7 +876,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       if (g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_SOFTWARE") {
         ClLogMessage("Using FFmpeg Dolby decode to PCM for Moonlight processing\n");
         g_Instance->m_DolbySoftwareDecode.store(true);
-        if (!addPcmTrack(channelLayout)) return -1;
+        if (!addPcmTrack(channelLayout, channelCount)) return -1;
       } else if (g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE" ||
                  g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_HARDWARE_FALLBACK" ||
                  g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_TV") {
@@ -898,6 +905,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         g_Instance->m_AudioTrack = std::move(*result);
         g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
         g_Instance->m_AudioTrackCodec.store(isEac3 ? kAudioTrackCodecEac3 : kAudioTrackCodecAc3);
+        g_Instance->m_AudioTrackChannels.store(channelCount);
         g_Instance->m_DolbySoftwareDecode.store(false);
       } else {
         ClLogMessage("Selected audio playback mode '%s' cannot handle negotiated %s input\n",
@@ -960,6 +968,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
           g_Instance->m_AudioTrackCodec.store(kOpusDolbyTranscodeEac3
             ? kAudioTrackCodecEac3 : kAudioTrackCodecAc3);
+          g_Instance->m_AudioTrackChannels.store(outputChannels);
           g_Instance->m_OpusToDolbyTranscode.store(true);
         }
       } else if (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE" ||
@@ -984,13 +993,14 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         g_Instance->m_AudioTrack = std::move(*result);
         g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
         g_Instance->m_AudioTrackCodec.store(kAudioTrackCodecOpus);
+        g_Instance->m_AudioTrackChannels.store(outputChannels);
         g_Instance->m_OpusPassthrough.store(true);
       } else if (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_SOFTWARE" ||
                  g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_SOFTWARE") {
         ClLogMessage("Using the libopus + PCM route for Moonlight processing\n");
         g_Instance->m_OpusPassthrough.store(false);
         g_Instance->m_OpusHardwareActive.store(false);
-        if (!addPcmTrack(channelLayout)) return -1;
+        if (!addPcmTrack(channelLayout, outputChannels)) return -1;
       } else {
         ClLogMessage("Selected audio playback mode '%s' is incompatible with negotiated Opus input\n",
           g_Instance->m_AudioPlaybackMode.c_str());
@@ -1669,24 +1679,16 @@ void MoonlightInstance::FormatVideoSessionInfo(char* output, int length) {
   }
 
   const int registeredAudioCodec = g_Instance->m_AudioTrackCodec.load();
-  const bool inputIsAc3 = LiIsAc3AudioNegotiated();
-  const bool inputIsEac3 = LiIsEac3AudioNegotiated();
+  const int channels = g_Instance->m_AudioTrackChannels.load();
   const char* audioCodec = registeredAudioCodec == kAudioTrackCodecPcm ? "PCM" :
     registeredAudioCodec == kAudioTrackCodecOpus ? "OPUS" :
     registeredAudioCodec == kAudioTrackCodecAc3 ? "AC-3" :
     registeredAudioCodec == kAudioTrackCodecEac3 ? "E-AC-3" : "UNKNOWN";
-  const char* audioInputCodec = inputIsEac3 ? "E-AC-3" :
-    inputIsAc3 ? "AC-3" : "OPUS";
-  const int channels = CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(g_Instance->m_AudioConfig);
   const char* layout = channels == 2 ? "Stereo" :
     channels == 6 ? "5.1" : channels == 8 ? "7.1" : "-";
-  const bool hardwareDecoderActive = registeredAudioCodec == kAudioTrackCodecPcm
-    ? false
-    : ((registeredAudioCodec == kAudioTrackCodecAc3 ||
-        registeredAudioCodec == kAudioTrackCodecEac3)
-      ? g_Instance->m_DolbyHardwareActive.load()
-      : g_Instance->m_OpusHardwareActive.load());
-  const char* decodingMode = hardwareDecoderActive ? "Hardware" : "Software";
+  const int activeDecodingMode = g_Instance->m_AudioTrackDecodingMode.load();
+  const char* decodingMode = activeDecodingMode == 1 ? "Hardware" :
+    activeDecodingMode == 2 ? "Software" : "Unknown";
   const bool highQualityRequested = LiGetRequestedAudioQuality() == 1;
   const int hostReportedQuality = LiGetHostReportedAudioQuality();
   const char* qualityMarker = highQualityRequested
@@ -1694,12 +1696,16 @@ void MoonlightInstance::FormatVideoSessionInfo(char* output, int length) {
     : "";
   append("Audio stream: %s%s [%s] (%s, %d channels)\n",
     audioCodec, qualityMarker, decodingMode, layout, channels);
-  const bool audioInputDiffersFromTrack =
-    inputIsEac3 ? registeredAudioCodec != kAudioTrackCodecEac3 :
-    inputIsAc3 ? registeredAudioCodec != kAudioTrackCodecAc3 :
-    registeredAudioCodec != kAudioTrackCodecOpus;
-  if (registeredAudioCodec != kAudioTrackCodecUnknown && audioInputDiffersFromTrack)
+  const bool inputIsAc3 = LiIsAc3AudioNegotiated();
+  const bool inputIsEac3 = LiIsEac3AudioNegotiated();
+  const int inputCodec = inputIsEac3 ? kAudioTrackCodecEac3 :
+    inputIsAc3 ? kAudioTrackCodecAc3 : kAudioTrackCodecOpus;
+  if (registeredAudioCodec != kAudioTrackCodecUnknown &&
+      inputCodec != registeredAudioCodec) {
+    const char* audioInputCodec = inputIsEac3 ? "E-AC-3" :
+      inputIsAc3 ? "AC-3" : "OPUS";
     append("Audio input: %s\n", audioInputCodec);
+  }
 }
 
 void MoonlightInstance::FormatVideoStats(VIDEO_STATS& stats, char* output, int length) {
