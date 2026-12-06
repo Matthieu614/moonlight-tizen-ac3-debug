@@ -268,6 +268,15 @@ assert.ok(messagesJs.includes("function requestPerformanceStatsOverlay()") &&
 const inputCpp = fs.readFileSync(path.join(__dirname, '../wasm/input.cpp'), 'utf8');
 const wasmMain = fs.readFileSync(path.join(__dirname, '../wasm/main.cpp'), 'utf8');
 const streamUi = fs.readFileSync(path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
+const webglControlState = streamUi.slice(
+  streamUi.indexOf('function updateForceVideoTextureControlState()'),
+  streamUi.indexOf('function saveAudioSync()', streamUi.indexOf('function updateForceVideoTextureControlState()'))
+);
+assert.ok(webglControlState.includes("engineKnown && engineValue === 'EMSS'") &&
+  webglControlState.includes('gameModeEnabled || !emssSelected') &&
+  webglControlState.includes('input.disabled = controlDisabled') &&
+  streamUi.includes('updateForceVideoTextureControlState();\n      updateAudioPlaybackModeMenuAvailability();'),
+  'the forced WebGL renderer control must remain disabled unless EMSS is selected and Game Mode is off, including after engine changes');
 const statMessageHandler = messagesJs.slice(
   messagesJs.indexOf("} else if (msg.indexOf('StatMsg: ') === 0) {"),
   messagesJs.indexOf("} else if (msg.indexOf('HostLatencyMsg: ') === 0) {")
