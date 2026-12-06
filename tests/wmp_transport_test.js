@@ -49,6 +49,8 @@ assert.ok(emssCloseSource.includes('m_SourceClosedCV.wait(') &&
   !emssCloseSource.includes('wait_for(') &&
   emssCloseSource.includes('m_MediaElement.SetSrc(nullptr)') &&
   emssCloseSource.includes('m_Source.reset()') &&
+  emssCloseSource.includes('m_SourceCloseCallbackCompleted.load') &&
+  emssCloseSource.includes('m_SourceClosed.load') &&
   !emssCloseSource.includes('m_SourceClosed = true'),
   'EMSS teardown must wait for close completion, detach the source, and destroy it without timeout success');
 const emssSourceClosed = emssPlayer.slice(
