@@ -2045,7 +2045,7 @@ function handleMessage(msg) {
   // Native callbacks may already be queued when the stream stops. They must not
   // overwrite the new closing title/status once termination has begun.
   if (streamTerminationTransitionActive &&
-      /^(?:ProgressMsg: |TransientMsg: |DialogMsg: |MediaPipelineErrorMsg: |VideoTrackCloseErrorMsg: |H264TrackRejectedMsg: |VideoTrackNotSupportedMsg: |AudioTrackNotSupportedMsg: )/.test(String(msg))) {
+      /^(?:ProgressMsg: |TransientMsg: |DialogMsg: |MediaPipelineErrorMsg: |VideoTrackCloseErrorMsg: |H264TrackRejectedMsg: |VideoTrackNotSupportedMsg: |VideoTrackConfigInvalidMsg: |AudioTrackNotSupportedMsg: )/.test(String(msg))) {
     return;
   }
 
@@ -2179,7 +2179,7 @@ function handleMessage(msg) {
           directClosingMessage = t('Failed to create the audio track.');
           break;
         case -204:
-          directClosingMessage = t('Failed to create the video track.');
+          directClosingMessage = streamVideoTrackNotSupportedMessage || t('Failed to create the video track.');
           break;
         case -300:
           directClosingMessage = t('The TV media player reported an error.');
@@ -2378,7 +2378,7 @@ function handleMessage(msg) {
           transitionStatusMessage = t('Failed to create the audio track.');
           break;
         case -204:
-          transitionStatusMessage = t('Failed to create the video track.');
+          transitionStatusMessage = streamVideoTrackNotSupportedMessage || t('Failed to create the video track.');
           break;
         case -300:
           transitionStatusMessage = t('The TV media player reported an error.');
