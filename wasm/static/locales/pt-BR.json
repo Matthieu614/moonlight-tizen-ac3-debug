@@ -728,5 +728,12 @@
   "Failed to create the audio track.": "Falha ao criar a faixa de áudio.",
   "Failed to create the video track.": "Falha ao criar a faixa de vídeo.",
   "The TV does not support the requested video-track configuration (codec: %1$s; MIME/profile: %2$s; resolution: %3$s×%4$s; frame rate: %5$s FPS; decoding mode: Hardware; EMSS: kNotSupported, %6$s). The result does not identify which configuration parameter is unsupported.": "A TV não oferece suporte à configuração solicitada para a faixa de vídeo (codec: %1$s; MIME/perfil: %2$s; resolução: %3$s×%4$s; taxa de quadros: %5$s FPS; modo de decodificação: Hardware; EMSS: kNotSupported, %6$s). O resultado não identifica qual parâmetro da configuração não é suportado.",
-  "Failed to create the video track in the player (EMSS: kNotSupported).": "Falha ao criar a faixa de vídeo no reprodutor (EMSS: kNotSupported)."
+  "Failed to create the video track in the player (EMSS: kNotSupported).": "Falha ao criar a faixa de vídeo no reprodutor (EMSS: kNotSupported).",
+  "Requested video-track configuration: codec %1$s; MIME/profile %2$s; resolution %3$s×%4$s; frame rate %5$s FPS; decoding mode Hardware; OperationResult %6$s.": "Configuração solicitada da faixa de vídeo: codec %1$s; MIME/perfil %2$s; resolução %3$s×%4$s; taxa de quadros %5$s FPS; modo de decodificação Hardware; OperationResult %6$s.",
+  "EMSS reports that the requested video codec configuration is invalid. %1$s": "O EMSS informa que a configuração do codec de vídeo solicitado é inválida. %1$s",
+  "EMSS reports that the requested video frame rate is invalid. %1$s": "O EMSS informa que a taxa de quadros de vídeo solicitada é inválida. %1$s",
+  "EMSS reports that the requested video resolution is invalid. %1$s": "O EMSS informa que a resolução de vídeo solicitada é inválida. %1$s",
+  "EMSS reports that the requested video MIME type is invalid. %1$s": "O EMSS informa que o tipo MIME de vídeo solicitado é inválido. %1$s",
+  "EMSS reports that the requested video-track configuration is invalid, but does not identify the parameter. %1$s": "O EMSS informa que a configuração solicitada da faixa de vídeo é inválida, mas não identifica o parâmetro. %1$s",
+  "Failed to create the video track in the player.": "Falha ao criar a faixa de vídeo no reprodutor."
 }
