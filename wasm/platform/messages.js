@@ -2176,16 +2176,16 @@ function handleMessage(msg) {
           directClosingMessage = t('The local device could not start the video stream.');
           break;
         case -201:
-          directClosingMessage = streamVideoTrackNotSupportedMessage || t('EMSS does not support the selected video format.');
+          directClosingMessage = streamVideoTrackNotSupportedMessage || t('An error occurred while creating the video track for streaming.');
           break;
         case -202:
-          directClosingMessage = streamAudioTrackNotSupportedMessage || t('EMSS rejected the selected audio-track configuration.');
+          directClosingMessage = streamAudioTrackNotSupportedMessage || t('An error occurred while creating the audio track for streaming.');
           break;
         case -203:
-          directClosingMessage = t('Failed to create the audio track.');
+          directClosingMessage = t('An error occurred while creating the audio track for streaming.');
           break;
         case -204:
-          directClosingMessage = streamVideoTrackNotSupportedMessage || t('Failed to create the video track.');
+          directClosingMessage = streamVideoTrackNotSupportedMessage || t('An error occurred while creating the video track for streaming.');
           break;
         case -300:
           directClosingMessage = t('The TV media player reported an error.');
@@ -2375,16 +2375,16 @@ function handleMessage(msg) {
           transitionStatusMessage = t('The local device could not start the video stream.');
           break;
         case -201:
-          transitionStatusMessage = streamVideoTrackNotSupportedMessage || t('EMSS does not support the selected video format.');
+          transitionStatusMessage = streamVideoTrackNotSupportedMessage || t('An error occurred while creating the video track for streaming.');
           break;
         case -202:
-          transitionStatusMessage = streamAudioTrackNotSupportedMessage || t('EMSS rejected the selected audio-track configuration.');
+          transitionStatusMessage = streamAudioTrackNotSupportedMessage || t('An error occurred while creating the audio track for streaming.');
           break;
         case -203:
-          transitionStatusMessage = t('Failed to create the audio track.');
+          transitionStatusMessage = t('An error occurred while creating the audio track for streaming.');
           break;
         case -204:
-          transitionStatusMessage = streamVideoTrackNotSupportedMessage || t('Failed to create the video track.');
+          transitionStatusMessage = streamVideoTrackNotSupportedMessage || t('An error occurred while creating the video track for streaming.');
           break;
         case -300:
           transitionStatusMessage = t('The TV media player reported an error.');
