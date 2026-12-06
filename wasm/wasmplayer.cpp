@@ -43,6 +43,13 @@ static constexpr TimeStamp kPacingSpinTime = 1ms;
 static constexpr TimeStamp kTimeWindow = 1s;
 static constexpr uint32_t kSampleRate = 48000;
 
+// Codec identifiers describe the ElementaryAudioTrack successfully registered with EMSS.
+static constexpr int kAudioTrackCodecUnknown = 0;
+static constexpr int kAudioTrackCodecPcm = 1;
+static constexpr int kAudioTrackCodecOpus = 2;
+static constexpr int kAudioTrackCodecAc3 = 3;
+static constexpr int kAudioTrackCodecEac3 = 4;
+
 // Maximum time to wait for a stage of media pipeline setup.
 static constexpr std::chrono::milliseconds kMediaSetupTimeout{5000};
 
@@ -621,7 +628,7 @@ void MoonlightInstance::AudioTrackListener::OnTrackClosed(samsung::wasm::Element
   m_Instance->m_OpusHardwareActive.store(false);
   m_Instance->m_DolbyHardwareActive.store(false);
   m_Instance->m_DolbySoftwareDecode.store(false);
-  m_Instance->m_AudioPcmOutput.store(false);
+  m_Instance->m_AudioTrackCodec.store(kAudioTrackCodecUnknown);
 }
 
 void MoonlightInstance::AudioTrackListener::OnSessionIdChanged(samsung::wasm::SessionId new_session_id) {
@@ -823,11 +830,11 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       }
       g_Instance->m_AudioTrack = std::move(*result);
       g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
-      g_Instance->m_AudioPcmOutput.store(true);
+      g_Instance->m_AudioTrackCodec.store(kAudioTrackCodecPcm);
       return true;
     };
 
-    g_Instance->m_AudioPcmOutput.store(false);
+    g_Instance->m_AudioTrackCodec.store(kAudioTrackCodecUnknown);
     if (LiIsAc3AudioNegotiated() || LiIsEac3AudioNegotiated()) {
       const bool isEac3 = LiIsEac3AudioNegotiated();
       const char* codecName = isEac3 ? "E-AC-3" : "AC-3";
@@ -890,6 +897,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         }
         g_Instance->m_AudioTrack = std::move(*result);
         g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
+        g_Instance->m_AudioTrackCodec.store(isEac3 ? kAudioTrackCodecEac3 : kAudioTrackCodecAc3);
         g_Instance->m_DolbySoftwareDecode.store(false);
       } else {
         ClLogMessage("Selected audio playback mode '%s' cannot handle negotiated %s input\n",
@@ -950,6 +958,8 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           }
           g_Instance->m_AudioTrack = std::move(*result);
           g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
+          g_Instance->m_AudioTrackCodec.store(kOpusDolbyTranscodeEac3
+            ? kAudioTrackCodecEac3 : kAudioTrackCodecAc3);
           g_Instance->m_OpusToDolbyTranscode.store(true);
         }
       } else if (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE" ||
@@ -973,6 +983,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         }
         g_Instance->m_AudioTrack = std::move(*result);
         g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
+        g_Instance->m_AudioTrackCodec.store(kAudioTrackCodecOpus);
         g_Instance->m_OpusPassthrough.store(true);
       } else if (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_SOFTWARE" ||
                  g_Instance->m_AudioPlaybackMode == "EMSS_DOLBY_SOFTWARE") {
@@ -1657,20 +1668,19 @@ void MoonlightInstance::FormatVideoSessionInfo(char* output, int length) {
     return;
   }
 
-  const bool ac3Negotiated = LiIsAc3AudioNegotiated();
-  const bool eac3Negotiated = LiIsEac3AudioNegotiated();
+  const int registeredAudioCodec = g_Instance->m_AudioTrackCodec.load();
   const bool opusToDolbyFallback = g_Instance->m_OpusToDolbyTranscode.load();
-  const bool pcmOutput = g_Instance->m_AudioPcmOutput.load();
-  const char* audioCodec = pcmOutput ? "PCM" :
-    (opusToDolbyFallback
-      ? (kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3")
-      : (eac3Negotiated ? "E-AC-3" : (ac3Negotiated ? "AC-3" : "OPUS")));
+  const char* audioCodec = registeredAudioCodec == kAudioTrackCodecPcm ? "PCM" :
+    registeredAudioCodec == kAudioTrackCodecOpus ? "OPUS" :
+    registeredAudioCodec == kAudioTrackCodecAc3 ? "AC-3" :
+    registeredAudioCodec == kAudioTrackCodecEac3 ? "E-AC-3" : "UNKNOWN";
   const int channels = CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(g_Instance->m_AudioConfig);
   const char* layout = channels == 2 ? "Stereo" :
     channels == 6 ? "5.1" : channels == 8 ? "7.1" : "-";
-  const bool hardwareDecoderActive = pcmOutput
+  const bool hardwareDecoderActive = registeredAudioCodec == kAudioTrackCodecPcm
     ? false
-    : ((opusToDolbyFallback || ac3Negotiated || eac3Negotiated)
+    : ((registeredAudioCodec == kAudioTrackCodecAc3 ||
+        registeredAudioCodec == kAudioTrackCodecEac3)
       ? g_Instance->m_DolbyHardwareActive.load()
       : g_Instance->m_OpusHardwareActive.load());
   const char* decodingMode = hardwareDecoderActive ? "Hardware" : "Software";
