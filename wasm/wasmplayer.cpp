@@ -23,7 +23,6 @@
 
 #include "samsung/wasm/elementary_audio_track_config.h"
 #include "samsung/wasm/emss_version_info.h"
-#include <samsung/wasm/tizen_tv_api_info.h>
 #include "samsung/wasm/elementary_media_packet.h"
 #include "samsung/wasm/elementary_video_track_config.h"
 #include "samsung/html/html_media_element_listener.h"
@@ -785,27 +784,17 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
   }
   ClLogMessage("Closed\n");
 
-  // AddTrack(callback) was introduced in WASM Player API level 3.
-  // Query the runtime API information instead of inferring this from Tizen or
-  // from unrelated EmssVersionInfo feature flags.
-  const auto availableApis = samsung::wasm::GetAvailableApis();
-  const auto emssApi = std::find_if(
-    availableApis.begin(), availableApis.end(),
-    [](const samsung::wasm::TizenTVApiInfo& api) {
-      return api.name == "ElementaryMediaStreamSource";
-    });
-  const bool supportsAsyncAddTrack = emssApi != availableApis.end() &&
-    std::any_of(emssApi->api_levels.begin(), emssApi->api_levels.end(),
-      [](uint32_t apiLevel) { return apiLevel >= 3; });
+  // has_decoding_mode reports the API level 3 capability. It does not
+  // describe AddTrack(callback) directly, but both features were introduced
+  // at API level 3, so this is the available runtime proxy for that overload.
+  const auto emssVersionInfo =
+    samsung::wasm::EmssVersionInfo::Create();
+  const bool supportsAsyncAddTrack = emssVersionInfo.has_decoding_mode;
 
-  if (emssApi != availableApis.end()) {
-    ClLogMessage(
-      "WASM Player runtime version: %s; asynchronous AddTrack %s (API level 3)\n",
-      emssApi->version.c_str(), supportsAsyncAddTrack ? "available" : "unavailable");
-  } else {
-    ClLogMessage(
-      "WASM Player runtime version information unavailable; using synchronous AddTrack\n");
-  }
+  ClLogMessage(
+    "WASM Player API level 3 capability (decoding_mode): %s; asynchronous AddTrack %s\n",
+    emssVersionInfo.has_decoding_mode ? "available" : "unavailable",
+    supportsAsyncAddTrack ? "selected" : "unavailable; using synchronous AddTrack");
 
   if (g_Instance->m_AudioBackend == AudioBackend::Emss) {
     if (g_Instance->m_AudioPlaybackMode == "WMP_DIRECT") {
