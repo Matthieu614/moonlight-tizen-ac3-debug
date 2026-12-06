@@ -800,11 +800,11 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
 
   if (emssApi != availableApis.end()) {
     ClLogMessage(
-      "WASM Player runtime version: %s; asynchronous AddTrack %s (API level 3)\\n",
+      "WASM Player runtime version: %s; asynchronous AddTrack %s (API level 3)\n",
       emssApi->version.c_str(), supportsAsyncAddTrack ? "available" : "unavailable");
   } else {
     ClLogMessage(
-      "WASM Player runtime version information unavailable; using synchronous AddTrack\\n");
+      "WASM Player runtime version information unavailable; using synchronous AddTrack\n");
   }
 
   if (g_Instance->m_AudioBackend == AudioBackend::Emss) {
@@ -1298,7 +1298,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       }
     } else {
       ClLogMessage(
-        "WASM Player API level below 3; using synchronous video track registration "
+        "WASM Player asynchronous AddTrack unavailable; using synchronous video track registration "
         "(failure reason cannot be identified; reporting generic track-creation failure)\n");
       auto add_track_result = g_Instance->m_Source->AddTrack(videoTrackConfig);
       if (add_track_result) {
