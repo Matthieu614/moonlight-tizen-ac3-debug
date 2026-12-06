@@ -1353,8 +1353,6 @@ namespace MoonlightWmpHost
                                                 int requestedAudioQuality, int hostReportedAudioQuality)
         {
             var text = new System.Text.StringBuilder(256);
-            uint width = stream.VideoWidth != 0 ? stream.VideoWidth : (uint)request.Width;
-            uint height = stream.VideoHeight != 0 ? stream.VideoHeight : (uint)request.Height;
             string codec;
             if ((stream.VideoFormat & 0x000Fu) != 0)
             {
@@ -1363,8 +1361,7 @@ namespace MoonlightWmpHost
                     codec += " L" + (stream.H264LevelIdc / 10).ToString(CultureInfo.InvariantCulture) + "." +
                         (stream.H264LevelIdc % 10).ToString(CultureInfo.InvariantCulture);
             }
-            else if ((stream.VideoFormat & 0x0F00u) != 0 ||
-                     String.Equals(request.VideoCodec, "HEVC", StringComparison.Ordinal))
+            else if ((stream.VideoFormat & 0x0F00u) != 0)
                 codec = stream.VideoHdrActive != 0
                     ? "HEVC 10-bit HDR"
                     : ((stream.VideoFormat & 0xAA00u) != 0 ? "HEVC 10-bit SDR" : "HEVC");
@@ -1372,11 +1369,16 @@ namespace MoonlightWmpHost
                 codec = (stream.VideoFormat & 0xAA00u) != 0
                     ? "AV1 10-bit SDR" : "AV1";
             else
-                codec = String.IsNullOrEmpty(request.VideoCodec) ? "UNKNOWN" : request.VideoCodec;
+                codec = "UNKNOWN";
 
-            text.Append("Video stream: ").Append(width.ToString(CultureInfo.InvariantCulture)).Append('x')
-                .Append(height.ToString(CultureInfo.InvariantCulture)).Append(" (Codec: ")
-                .Append(codec).Append(")\n");
+            text.Append("Video stream: ")
+                .Append(stream.VideoWidth.ToString(CultureInfo.InvariantCulture)).Append('x')
+                .Append(stream.VideoHeight.ToString(CultureInfo.InvariantCulture));
+            if (stream.VideoFps != 0)
+                text.Append(" (").Append(stream.VideoFps.ToString(CultureInfo.InvariantCulture)).Append(" FPS");
+            else
+                text.Append(" (");
+            text.Append(", Codec: ").Append(codec).Append(")\n");
 
             if (request.AudioEnabled == 0 || stream.AudioCodec == 0)
             {
@@ -1397,7 +1399,10 @@ namespace MoonlightWmpHost
                 ? (hostReportedAudioQuality == 1 ? "|HQG" :
                    (hostReportedAudioQuality < 0 ? "|HQ" : String.Empty))
                 : String.Empty;
-            text.Append("Audio stream: ").Append(audioCodec).Append(audioQualityMarker)
+            text.Append("Audio stream: ").Append(audioCodec);
+            if (stream.AudioSampleRate != 0)
+                text.Append(" ").Append(stream.AudioSampleRate.ToString(CultureInfo.InvariantCulture)).Append(" Hz");
+            text.Append(audioQualityMarker)
                 .Append(" (").Append(layout)
                 .Append(", ").Append(stream.AudioChannels.ToString(CultureInfo.InvariantCulture))
                 .Append(" channels)\n");
@@ -1773,7 +1778,7 @@ namespace MoonlightWmpHost
         {
             DateTime nextStatsMessage = DateTime.UtcNow;
             uint lastReportedPlayerErrors = 0;
-            bool sessionInfoSent = false;
+            string lastSessionInfoMessage = null;
             WaitHandle[] waitHandles = new WaitHandle[] { stop, StatsStateChanged };
             while (true)
             {
@@ -1841,15 +1846,19 @@ namespace MoonlightWmpHost
                     if (_engine.GetCaptureTimingInfo(ref captureTiming) != 0)
                         captureTiming = new EngineApi.CaptureTimingInfo();
 
-                    if (!sessionInfoSent &&
+                    // Only publish a session snapshot after the registered video
+                    // stream is known. Audio absence is definitive only when audio
+                    // was explicitly disabled; otherwise wait for accepted audio metadata.
+                    if (streamInfo.VideoFormat != 0 &&
                         (request.AudioEnabled == 0 || streamInfo.AudioCodec != 0))
                     {
                         string sessionInfo = "StatsSessionInfoMsg: " +
                             (captureTiming.Supported != 0 ? "1|0\n" : "0|0\n") +
                             FormatSessionInfo(request, streamInfo,
                                 _engine.GetRequestedAudioQuality(), _engine.GetHostReportedAudioQuality());
-                        if (SendStatsEventIfEnabled(appId, remotePort, sessionInfo, null))
-                            sessionInfoSent = true;
+                        if (sessionInfo != lastSessionInfoMessage &&
+                            SendStatsEventIfEnabled(appId, remotePort, sessionInfo, null))
+                            lastSessionInfoMessage = sessionInfo;
                     }
 
                     lock (Gate) collectStats = _statsEnabled;
