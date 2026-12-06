@@ -1931,6 +1931,7 @@ namespace MoonlightWmpHost
             bool startupTimedOut = false;
             DateTime startupDeadline = DateTime.MaxValue;
             int lastAudioCodec = -1;
+            int lastAudioInputCodec = -1;
             string diagnostic = null;
             int terminationCode = 0;
             DateTime nextDiagnosticLog = DateTime.UtcNow.AddSeconds(1);
@@ -2074,6 +2075,20 @@ namespace MoonlightWmpHost
                             audioCodec == 4 || audioCodec == 6 || audioCodec == 7 ? "PCM" : "PENDING";
                         Event(appId, remotePort, "wmpAudioCodec: " + codec, null);
                         lastAudioCodec = audioCodec;
+                    }
+
+                    var audioStreamInfo = new EngineApi.StreamInfo();
+                    audioStreamInfo.StructSize = Marshal.SizeOf(typeof(EngineApi.StreamInfo));
+                    if (_engine.GetStreamInfo(ref audioStreamInfo) == 0 &&
+                        (int)audioStreamInfo.AudioInputCodec != lastAudioInputCodec)
+                    {
+                        uint inputCodec = audioStreamInfo.AudioInputCodec;
+                        string inputCodecName = inputCodec == 1 ? "OPUS" :
+                            inputCodec == 2 ? "AC-3" :
+                            inputCodec == 3 ? "E-AC-3" : null;
+                        if (inputCodecName != null)
+                            Event(appId, remotePort, "wmpAudioInputCodec: " + inputCodecName, null);
+                        lastAudioInputCodec = (int)inputCodec;
                     }
 
                     int nativeVideoReady = _engine.VideoReady();
