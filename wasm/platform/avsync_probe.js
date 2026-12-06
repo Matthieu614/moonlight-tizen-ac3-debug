@@ -65,6 +65,9 @@
       /AV probe: ([+-]?\d+(?:\.\d+)?) ms \(start ([+-]?\d+(?:\.\d+)?) ms, n=(\d+)\/(\d+)\)/);
     var queue = String(statsText || '').match(
       /AV queue: (\d+) ms \(max (\d+) ms, drops (\d+), audio inits (\d+)\)/);
+    var arrival = String(statsText || '').match(
+      /AV arrival: ([+-]?\d+(?:\.\d+)?) ms \[([+-]?\d+) ; ([+-]?\d+)\] \(pairs (\d+), flashes (\d+), beeps (\d+)\)/);
+    var arrivalWait = String(statsText || '').match(/AV arrival: waiting \(flashes (\d+), beeps (\d+)\)/);
     var now = Date.now();
     if (!firstUpdateMs) firstUpdateMs = now;
     var payload = 'MLAV1|t=' + ((now - firstUpdateMs) / 1000).toFixed(1) +
@@ -76,6 +79,13 @@
       '|qmax=' + (queue ? queue[2] : '') +
       '|dr=' + (queue ? queue[3] : '') +
       '|ai=' + (queue ? queue[4] : '') +
+      '|arr=' + (arrival ? arrival[1] : '') +
+      '|arrmin=' + (arrival ? arrival[2] : '') +
+      '|arrmax=' + (arrival ? arrival[3] : '') +
+      '|np=' + (arrival ? arrival[4] : '0') +
+      '|nf=' + (arrival ? arrival[5] : (arrivalWait ? arrivalWait[1] : '')) +
+      '|nb=' + (arrival ? arrival[6] : (arrivalWait ? arrivalWait[2] : '')) +
+      '|gm=' + (window._confirmedGameMode === true ? 1 : (window._confirmedGameMode === false ? 0 : '')) +
       '|eng=' + (window._activeStreamingEngine || '') +
       '|pills=' + activePills() +
       '|' + settingsPart();

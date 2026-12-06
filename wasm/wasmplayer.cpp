@@ -1363,6 +1363,7 @@ int MoonlightInstance::VidDecSetup(int videoFormat, int width, int height, int r
   // Initialize packet timestamp to zero
   s_pktPts = 0s;
   avprobe::Reset(avprobe::VideoTrack());
+  avprobe::ResetArrival();
 
   // Flag indicating whether this is the first frame of video to be decoded
   s_hasFirstFrame = false;
@@ -1767,6 +1768,9 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     beforeRender = LiGetMillis();
   }
 
+  avprobe::VideoFrame(static_cast<uint32_t>(decodeUnit->fullLength),
+    decodeUnit->frameType == FRAME_TYPE_IDR,
+    decodeUnit->receiveTimeUs != 0 ? decodeUnit->receiveTimeUs : LiGetMicroseconds());
   if (g_Instance->m_VideoTrack.AppendPacket(pkt)) {
     avprobe::RecordVideo(s_pktPts.count(),
       decodeUnit->receiveTimeUs != 0 ? decodeUnit->receiveTimeUs : LiGetMicroseconds());

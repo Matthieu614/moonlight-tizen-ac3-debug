@@ -144,6 +144,8 @@ static void DecodeAndAppendPacket(samsung::wasm::ElementaryMediaTrack* track, sa
     return;
   }
 
+  avprobe::AudioPcm(s_DecodeBuffer.data(), decodeLen, static_cast<int>(s_channelCount), s_sampleRate, LiGetMicroseconds());
+
   // Calculate desired buffer size in bytes for decoded audio data
   size_t s_desiredBufferSize = sizeof(opus_int16) * decodeLen * s_channelCount;
 
@@ -225,6 +227,8 @@ static void DecodeAndScheduleFrame(OpusMSDecoder* decoder, const unsigned char* 
     }
     return;
   }
+
+  avprobe::AudioPcm(s_AudioPcm, decodeLen, static_cast<int>(s_channelCount), s_sampleRate, LiGetMicroseconds());
 
   // Take the next slot of the pool so the scheduler still has time to read the previous ones
   float* slot = s_AudioSlots[s_AudioSlotIndex];
@@ -443,6 +447,7 @@ void MoonlightInstance::AudDecCleanup(void) {
 }
 
 void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLength) {
+  const uint64_t probeArrivalUs = LiGetMicroseconds();
   // Count compressed payload bytes for a measured incoming audio bitrate in the stats overlay.
   if (g_Instance != nullptr && sampleLength > 0 &&
       g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed) &&
@@ -501,6 +506,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
         return;
       }
 
+      avprobe::AudioPcm(s_DolbyPcm.data(), decodedSamples, static_cast<int>(s_channelCount), s_sampleRate, probeArrivalUs);
       const TimeStamp decodedDuration = FrameDuration(decodedSamples, s_sampleRate);
       samsung::wasm::ElementaryMediaPacket pcmPacket {
         packetPts,
