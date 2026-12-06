@@ -2163,6 +2163,7 @@ int esplus_set_video_info(const wmp_esplus_video_info_t *info)
 int esplus_set_audio_info(const wmp_esplus_audio_info_t *info)
 {
     wmp_esplus_call_result_t result;
+    uint32_t registered_codec = 0;
     if (info && info->mime_type == WMP_ESPLUS_AUDIO_MIME_OPUS) {
         pthread_mutex_lock(&s_lock);
         s_cached_opus_pcm_info = *info;
@@ -2173,8 +2174,24 @@ int esplus_set_audio_info(const wmp_esplus_audio_info_t *info)
         pthread_mutex_unlock(&s_lock);
     }
     result = wmp_esplus_adapter_set_audio_info(&s_adapter, info);
-    if (result.status != WMP_ESPLUS_CALL_SUCCESS)
+    if (result.status != WMP_ESPLUS_CALL_SUCCESS) {
         MLT("audio stream registration failed status=%d raw=%d", (int)result.status, result.raw_status);
+        return result_to_int(result);
+    }
+
+    /* The overlay reports only the format accepted by the active player.
+     * This function is also used by the OPUS-to-PCM recovery registration. */
+    if (info) {
+        switch (info->mime_type) {
+        case WMP_ESPLUS_AUDIO_MIME_OPUS: registered_codec = 1; break;
+        case WMP_ESPLUS_AUDIO_MIME_AC3: registered_codec = 2; break;
+        case WMP_ESPLUS_AUDIO_MIME_EAC3: registered_codec = 3; break;
+        case WMP_ESPLUS_AUDIO_MIME_PCM_S16LE: registered_codec = 4; break;
+        default: registered_codec = 0; break;
+        }
+        __atomic_store_n(&esplus_stats.audio_codec, registered_codec, __ATOMIC_RELAXED);
+        __atomic_store_n(&esplus_stats.audio_channels, info->channels, __ATOMIC_RELAXED);
+    }
     return result_to_int(result);
 }
 
