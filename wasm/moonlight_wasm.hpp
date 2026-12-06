@@ -354,6 +354,9 @@ class MoonlightInstance {
   std::condition_variable m_EmssStateChanged;
   std::condition_variable m_EmssAudioStateChanged;
   std::condition_variable m_EmssVideoStateChanged;
+  std::condition_variable m_EmssAudioTrackAdded;
+  bool m_AudioTrackAddCompleted{false};
+  int m_AudioTrackAddResult{-1};
   std::condition_variable m_EmssVideoTrackAdded;
   bool m_VideoTrackAddCompleted{false};
   int m_VideoTrackAddResult{-1};
