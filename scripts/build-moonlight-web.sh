@@ -14,6 +14,10 @@ FORCE_GAME_MODE="${FORCE_GAME_MODE:-false}"
 
 # Verify the shared image contains the patched Embind source before any build setup or compilation.
 command -v node >/dev/null || { echo "::error::Node.js is missing; the Tizen build image is incomplete." >&2; exit 1; }
+command -v npm >/dev/null || { echo "::error::npm is missing; cannot generate the pinned Three.js r163 browser bundle." >&2; exit 1; }
+
+# Generate a classic-script Three.js r163 bundle (WebGL 2 only) for the Vanta 0.5.24 effects.
+bash "$ROOT/tools/build-three-vendor.sh"
 embind_source="$EMSDK/fastcomp/emscripten/src/embind/embind.js"
 if [[ ! -s "$embind_source" ]]; then
   echo "::error::Emscripten Embind source is missing from the selected build image: $embind_source" >&2
