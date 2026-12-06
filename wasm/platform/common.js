@@ -27,9 +27,20 @@ var common = (function() {
       console.warn('[common.js, createWASMModule] WASM startup blocked: WebAssembly is unavailable or incomplete.');
       return;
     }
+    // SDL2's Emscripten backend obtains its WebGL target from Module.canvas.
+    // The HTML element exists before either normal or direct-launch startup can
+    // create the WASM module; pass it explicitly instead of relying on the
+    // generated runtime to discover it implicitly.
+    const canvas = document.getElementById('canvas');
+    if (!canvas || typeof canvas.getContext !== 'function') {
+      console.error('[common.js, createWASMModule] Cannot start WASM: the SDL/WebGL canvas is missing.');
+      return;
+    }
+
     wasmModuleStarted = true;
 
     Module = {
+      canvas: canvas,
       onRuntimeInitialized: () => {
         console.log('%c[common.js, createWASMModule]', 'color: gray;', 'WASM runtime initialized.');
         updateStatus('RUNNING');
