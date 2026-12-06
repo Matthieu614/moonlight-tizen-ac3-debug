@@ -2822,19 +2822,21 @@ function handleMessage(msg) {
   } else if (msg.indexOf('AudioTrackNotSupportedMsg: ') === 0) {
     if (window._streamStartupFailureHandled) return;
     var audioTrackDetails = msg.replace('AudioTrackNotSupportedMsg: ', '').split('|');
-    if (audioTrackDetails.length === 3 &&
+    if (audioTrackDetails.length === 5 &&
         audioTrackDetails.every(function(value) { return value.trim() !== ''; })) {
       var audioTrackCodec = audioTrackDetails[0].trim();
-      var audioTrackMode = audioTrackDetails[1].trim();
-      var audioTrackOperationResult = audioTrackDetails[2].trim();
-      if (audioTrackMode === 'Hardware') {
+      var audioTrackEmssMode = audioTrackDetails[1].trim();
+      var audioStreamCodec = audioTrackDetails[2].trim();
+      var audioSelectedMode = audioTrackDetails[3].trim();
+      var audioTrackOperationResult = audioTrackDetails[4].trim();
+      if (audioSelectedMode === 'Hardware') {
         audioTrackNotSupportedClosingMessage = t(
-          'EMSS rejected the %1$s audio track requested in %2$s mode (OperationResult: %3$s). The TV does not support the requested hardware decoding configuration. Change the audio decoding mode in Settings and try another option.',
-          audioTrackCodec, audioTrackMode, audioTrackOperationResult);
+          'EMSS rejected the %1$s track (EMSS decoding mode: %2$s) for the %3$s stream requested in %4$s mode (OperationResult: %5$s). The TV does not support the requested hardware decoding configuration. Change the audio decoding mode in Settings and try another option.',
+          audioTrackCodec, audioTrackEmssMode, audioStreamCodec, audioSelectedMode, audioTrackOperationResult);
       } else {
         audioTrackNotSupportedClosingMessage = t(
-          'EMSS rejected the %1$s audio track requested in %2$s mode (OperationResult: %3$s). This audio-track configuration is not supported by EMSS on this TV. Change the audio decoding mode in Settings and try another option.',
-          audioTrackCodec, audioTrackMode, audioTrackOperationResult);
+          'EMSS rejected the %1$s track (EMSS decoding mode: %2$s) for the %3$s stream requested in %4$s mode (OperationResult: %5$s). This audio-track configuration is not supported by EMSS on this TV. Change the audio decoding mode in Settings and try another option.',
+          audioTrackCodec, audioTrackEmssMode, audioStreamCodec, audioSelectedMode, audioTrackOperationResult);
       }
       $('#loadingSpinnerMessage').text(audioTrackNotSupportedClosingMessage);
     } else {
