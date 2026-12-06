@@ -734,7 +734,7 @@ function isPerformanceStatsOverlayVisible() {
 var PERFORMANCE_STATS_PILL_DEFINITIONS = [
   ['emss', 'EMSS'], ['wmp', 'WMP nat.'], ['h264', 'H264'], ['hevc', 'HEVC'],
   ['av1', 'AV1'], ['hdr', 'HDR'], ['opus', 'OPUS'], ['dd', 'DD'],
-  ['ddplus', 'DD+'], ['harddec', 'Hard dec.'], ['softdec', 'Soft dec.'],
+  ['ddplus', 'DD+'], ['pcm', 'PCM'], ['harddec', 'Hard dec.'], ['softdec', 'Soft dec.'],
   ['stereo', 'Stereo'], ['51', '5.1'], ['71', '7.1'], ['wifi', 'WiFi'],
   ['eth', 'Eth.'], ['game', 'Game']
 ];
@@ -788,6 +788,7 @@ function updatePerformanceStatsPillsFromNegotiatedAudio(message) {
   setPerformanceStatsPill('opus', codec === 'OPUS');
   setPerformanceStatsPill('dd', codec === 'AC3');
   setPerformanceStatsPill('ddplus', codec === 'EAC3');
+  setPerformanceStatsPill('pcm', codec === 'PCM');
   setPerformanceStatsPill('stereo', channels === 2);
   setPerformanceStatsPill('51', channels === 6);
   setPerformanceStatsPill('71', channels === 8);
@@ -1538,13 +1539,14 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
     setPerformanceStatsPill('hdr', /HDR/i.test(videoLine));
     setPerformanceStatsPill('harddec', /Decoding mode:\s*Hardware/i.test(decoderLine));
     setPerformanceStatsPill('softdec', /Decoding mode:\s*Software/i.test(decoderLine));
-    var audioCodec = audioLine.match(/Audio stream:\s*(OPUS|AC-3|E-AC-3)/i);
+    var audioCodec = audioLine.match(/Audio stream:\s*(OPUS|AC-3|E-AC-3|PCM)/i);
     var audioLayout = audioLine.match(/\((Stereo|5\.1|7\.1)(?:,\s*\d+\s*channels?)(?:,\s*[\d.]+\s*kbps)?\)/i);
     if (audioCodec) {
       var codec = audioCodec[1].toUpperCase();
       setPerformanceStatsPill('opus', codec === 'OPUS');
       setPerformanceStatsPill('dd', codec === 'AC-3');
       setPerformanceStatsPill('ddplus', codec === 'E-AC-3');
+      setPerformanceStatsPill('pcm', codec === 'PCM');
     }
     if (audioLayout) {
       setPerformanceStatsPill('stereo', audioLayout[1] === 'Stereo');
