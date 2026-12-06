@@ -2846,7 +2846,7 @@ function handleMessage(msg) {
   } else if (msg.indexOf('AudioTrackNotSupportedMsg: ') === 0) {
     if (window._streamStartupFailureHandled) return;
     var audioTrackDetails = msg.replace('AudioTrackNotSupportedMsg: ', '').split('|');
-    audioTrackNotSupportedClosingMessage = t('Failed to create the audio track for streaming.');
+    audioTrackNotSupportedClosingMessage = t('An error occurred while creating the audio track for streaming.');
     if (audioTrackDetails.length === 5 &&
         audioTrackDetails.every(function(value) { return value.trim() !== ''; })) {
       audioTrackAddApiMessage = 'EMSS AddTrack(audio) returned kNotSupported (' + audioTrackDetails[4].trim() +
@@ -2860,7 +2860,7 @@ function handleMessage(msg) {
   } else if (msg.indexOf('VideoTrackNotSupportedMsg: ') === 0) {
     if (window._streamStartupFailureHandled) return;
     var videoTrackDetails = msg.replace('VideoTrackNotSupportedMsg: ', '').split('|');
-    videoTrackNotSupportedClosingMessage = t('Failed to create the video track for streaming.');
+    videoTrackNotSupportedClosingMessage = t('An error occurred while creating the video track for streaming.');
     if (videoTrackDetails.length === 6 &&
         videoTrackDetails.every(function(value) { return value.trim() !== ''; })) {
       videoTrackAddApiMessage = 'EMSS AddTrack(video) returned kNotSupported (' + videoTrackDetails[5].trim() +
@@ -2904,7 +2904,7 @@ function handleMessage(msg) {
   } else if (msg.indexOf('VideoTrackConfigInvalidMsg: ') === 0) {
     if (window._streamStartupFailureHandled) return;
     var invalidVideoConfig = msg.replace('VideoTrackConfigInvalidMsg: ', '').split('|');
-    videoTrackNotSupportedClosingMessage = t('Failed to create the video track for streaming.');
+    videoTrackNotSupportedClosingMessage = t('An error occurred while creating the video track for streaming.');
     if (invalidVideoConfig.length === 7 &&
         invalidVideoConfig.every(function(value) { return value.trim() !== ''; })) {
       videoTrackAddApiMessage = 'EMSS AddTrack(video) returned ' + invalidVideoConfig[0].trim() +
