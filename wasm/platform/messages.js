@@ -784,6 +784,14 @@ function updatePerformanceStatsNetworkPills(onComplete) {
 function updatePerformanceStatsPillsFromNegotiatedAudio(message) {
   var values = String(message || '').split('|');
   var codec = values[0];
+  // WMP publishes the codec actually submitted to ESPlusPlayer. Prefer it
+  // over the negotiated host codec so software decode is shown as PCM.
+  if (window._activeStreamingEngine === 'ESPLUSPLAYER' &&
+      window._esplusActiveAudioCodec) {
+    codec = window._esplusActiveAudioCodec === 'AC-3' ? 'AC3' :
+      (window._esplusActiveAudioCodec === 'E-AC-3' ? 'EAC3' :
+        window._esplusActiveAudioCodec);
+  }
   var channels = Number(values[1]);
   setPerformanceStatsPill('opus', codec === 'OPUS');
   setPerformanceStatsPill('dd', codec === 'AC3');
