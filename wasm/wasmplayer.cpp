@@ -771,8 +771,21 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
   }
   ClLogMessage("Closed\n");
 
-  // Apply the explicitly selected audio route before registering any EMSS audio track.
+  // Resolve legacy WMP labels to the equivalent EMSS route. The selector's
+  // Direct / Process in Moonlight choices are shared by both streaming engines,
+  // while EMSS needs the codec-specific route identifier.
   if (g_Instance->m_AudioBackend == AudioBackend::Emss) {
+    if (g_Instance->m_AudioPlaybackMode == "WMP_DIRECT") {
+      g_Instance->m_AudioPlaybackMode = g_Instance->m_OpticalOutputEnabled
+        ? "EMSS_DOLBY_HARDWARE" : "EMSS_OPUS_HARDWARE";
+    } else if (g_Instance->m_AudioPlaybackMode == "WMP_MOONLIGHT_PCM") {
+      g_Instance->m_AudioPlaybackMode = g_Instance->m_OpticalOutputEnabled
+        ? "EMSS_DOLBY_SOFTWARE" : "EMSS_OPUS_SOFTWARE";
+    }
+    ClLogMessage("Resolved EMSS audio playback route: %s (Dolby requested=%s)\\n",
+      g_Instance->m_AudioPlaybackMode.c_str(),
+      g_Instance->m_OpticalOutputEnabled ? "yes" : "no");
+
     const auto emssVersion = samsung::wasm::EmssVersionInfo::Create();
     const bool useHardwareFallback =
       g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_HARDWARE_FALLBACK" ||
@@ -901,10 +914,12 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           return -1;
       }
 
-      // Optical output means Dolby is the requested output format. If the
-      // host negotiated Opus instead, adapt it to Dolby regardless of the
-      // selected compressed-audio handling mode (including WMP_DIRECT).
-      if (g_Instance->m_OpticalOutputEnabled) {
+      // If Dolby is requested but the host fell back to Opus, preserve the
+      // selected EMSS decoding mode while adapting the compressed input.
+      // Moonlight processing is the exception: libopus produces PCM directly,
+      // avoiding an unnecessary Opus -> Dolby -> PCM encode/decode cycle.
+      if (g_Instance->m_OpticalOutputEnabled &&
+          g_Instance->m_AudioPlaybackMode != "EMSS_DOLBY_SOFTWARE") {
         const char* targetCodecName = kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3";
         {
           const char* targetMimeType = kOpusDolbyTranscodeEac3
