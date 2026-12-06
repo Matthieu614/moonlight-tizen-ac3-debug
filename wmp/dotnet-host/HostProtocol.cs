@@ -1390,14 +1390,6 @@ namespace MoonlightWmpHost
                 stream.AudioCodec == 2 ? "AC-3" :
                 stream.AudioCodec == 1 ? "OPUS" :
                 stream.AudioCodec == 4 || stream.AudioCodec == 6 || stream.AudioCodec == 7 ? "PCM" : "UNKNOWN";
-            // The codec label above comes from the output format registered with ESPlusPlayer.
-            // Keep the decoding mode separate: a direct route may still register E-AC-3
-            // after software Opus transcoding, while a software decoder registers PCM.
-            bool audioWasSoftwareProcessed =
-                stream.AudioCodec == 4 || stream.AudioCodec == 5 ||
-                stream.AudioCodec == 6 || stream.AudioCodec == 7;
-            string audioMode = audioWasSoftwareProcessed ||
-                request.AudioPlaybackMode == 1 ? "[Software]" : "[Hardware]";
             string layout = stream.AudioChannels == 2 ? "Stereo" :
                 stream.AudioChannels == 6 ? "5.1" :
                 stream.AudioChannels == 8 ? "7.1" : "-";
@@ -1406,7 +1398,7 @@ namespace MoonlightWmpHost
                    (hostReportedAudioQuality < 0 ? "|HQ" : String.Empty))
                 : String.Empty;
             text.Append("Audio stream: ").Append(audioCodec).Append(audioQualityMarker)
-                .Append(' ').Append(audioMode).Append(" (").Append(layout)
+                .Append(" (").Append(layout)
                 .Append(", ").Append(stream.AudioChannels.ToString(CultureInfo.InvariantCulture))
                 .Append(" channels)\n");
 
