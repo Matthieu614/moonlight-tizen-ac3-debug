@@ -2873,11 +2873,11 @@ function handleMessage(msg) {
       var videoTrackFrameRate = videoTrackDetails[4].trim();
       var videoTrackOperationResult = videoTrackDetails[5].trim();
       videoTrackNotSupportedClosingMessage = t(
-        'EMSS does not support the selected %1$s video format (%2$s, %3$s×%4$s at %5$s FPS; OperationResult: %6$s). Select another video format in Settings and try again.',
+        'The TV does not support the requested video-track configuration (codec: %1$s; MIME/profile: %2$s; resolution: %3$s×%4$s; frame rate: %5$s FPS; decoding mode: Hardware; EMSS: kNotSupported, %6$s). The result does not identify which configuration parameter is unsupported.',
         videoTrackCodec, videoTrackMimeType, videoTrackWidth, videoTrackHeight,
         videoTrackFrameRate, videoTrackOperationResult);
     } else {
-      videoTrackNotSupportedClosingMessage = t('EMSS does not support the selected video format.');
+      videoTrackNotSupportedClosingMessage = t('Failed to create the video track in the player (EMSS: kNotSupported).');
     }
     $('#loadingSpinnerMessage').text(videoTrackNotSupportedClosingMessage);
   } else if (msg.indexOf('H264TrackRejectedMsg: ') === 0) {
