@@ -522,7 +522,11 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   LiInitializeStreamConfiguration(&m_StreamConfig);
   m_StreamConfig.width = stoi(width);
   m_StreamConfig.height = stoi(height);
-  m_StreamConfig.fps = stoi(fps);
+  // Keep the experimental WebGL VideoTexture path at 30 FPS.
+  m_StreamConfig.fps = forceVideoTexture ? 30 : stoi(fps);
+  if (forceVideoTexture) {
+    PostToJs("Forcing the video frame rate to: 30 FPS for WebGL VideoTexture");
+  }
   m_StreamConfig.bitrate = stoi(bitrate); // kilobits per second
   m_StreamConfig.packetSize = 1392;
   m_StreamConfig.streamingRemotely = STREAM_CFG_AUTO;
@@ -634,34 +638,32 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
     )));
   }
 
-  // Samsung recommends MediaElement for game streaming. VideoTexture is
-  // available only as an explicit experimental override for Low latency.
-  // UltraLow always remains paired with MediaElement.
+  // VideoTexture is being tested at 30 FPS with Normal latency. UltraLow
+  // remains paired with MediaElement and takes precedence if requested.
   const bool useUltraLowLatency = gameMode && emssVersionInfo.has_ultra_low_latency;
-  const bool hasSafeLowVideoTexture =
-    emssVersionInfo.has_video_texture &&
-    emssVersionInfo.has_low_latency_video_texture;
-  m_UseVideoTexture = forceVideoTexture && !useUltraLowLatency && hasSafeLowVideoTexture;
+  m_UseVideoTexture = forceVideoTexture && !useUltraLowLatency &&
+    emssVersionInfo.has_video_texture;
 
   const EmssLatencyMode selectedLatencyMode = useUltraLowLatency
     ? EmssLatencyMode::kUltraLow
-    : EmssLatencyMode::kLow;
+    : (m_UseVideoTexture ? EmssLatencyMode::kNormal : EmssLatencyMode::kLow);
   PostToJs(useUltraLowLatency
     ? "Selecting the latency mode to: LATENCY_MODE_ULTRA_LOW"
-    : "Selecting the latency mode to: LATENCY_MODE_LOW");
+    : (m_UseVideoTexture
+      ? "Selecting the latency mode to: LATENCY_MODE_NORMAL"
+      : "Selecting the latency mode to: LATENCY_MODE_LOW"));
 
-  // Both supported EMSS latency modes are considered game-optimized.
   const bool gameModeActive =
     selectedLatencyMode == EmssLatencyMode::kUltraLow ||
     selectedLatencyMode == EmssLatencyMode::kLow;
   PostToJs(std::string("GameModeStatus: ") + (gameModeActive ? "1" : "0"));
 
   if (forceVideoTexture && useUltraLowLatency) {
-    ClLogMessage("Forced WebGL VideoTexture ignored because UltraLow requires MediaElement\n");
+    ClLogMessage("Forced WebGL VideoTexture ignored because UltraLow requires MediaElement\\n");
     PostToJs("WebGL VideoTexture override is ignored in UltraLow mode; using MediaElement.");
-  } else if (forceVideoTexture && !hasSafeLowVideoTexture) {
-    ClLogMessage("Forced WebGL VideoTexture requested, but this TV does not support Low + VideoTexture; using MediaElement\n");
-    PostToJs("WebGL VideoTexture is not supported by this TV in Low latency mode. Using MediaElement.");
+  } else if (forceVideoTexture && !emssVersionInfo.has_video_texture) {
+    ClLogMessage("Forced WebGL VideoTexture requested, but this TV does not support VideoTexture; using MediaElement\\n");
+    PostToJs("WebGL VideoTexture is not supported by this TV. Using MediaElement.");
   }
 
   if (m_UseVideoTexture) {
