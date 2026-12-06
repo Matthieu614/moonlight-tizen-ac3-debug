@@ -197,11 +197,15 @@ void MoonlightInstance::OnConnectionStopped(uint32_t error) {
     m_VideoTextureRenderer->Stop();
   }
 
-  // Spawn teardown thread to cleanup EMSS pipeline
-  pthread_create(&m_StopThread, NULL, MoonlightInstance::StopThreadFunc, NULL);
-
-  // Notify the JS code that the stream has ended
-  PostToJs(std::string(MSG_STREAM_TERMINATED + std::to_string((int)error)));
+  // The teardown worker owns the terminal notification. The UI must not
+  // leave the streaming view until LiStopConnection and EMSS destruction finish.
+  const int stopThreadResult = pthread_create(&m_StopThread, NULL,
+    MoonlightInstance::StopThreadFunc, NULL);
+  if (stopThreadResult != 0) {
+    ClLogMessage("FATAL: could not start stream teardown worker (pthread_create=%d); "
+      "keeping the session in closing state\n", stopThreadResult);
+  }
+  m_TerminationError = static_cast<int>(error);
 }
 
 void MoonlightInstance::StopConnection() {
@@ -235,6 +239,10 @@ void* MoonlightInstance::StopThreadFunc(void* context) {
 
   LiStopConnection();
   g_Instance->CloseMediaSource();
+
+  // Both the connection pipeline and EMSS source are now fully torn down.
+  PostToJs(std::string(MSG_STREAM_TERMINATED) +
+    std::to_string(g_Instance->m_TerminationError));
   return NULL;
 }
 
@@ -255,6 +263,12 @@ void MoonlightInstance::CloseMediaSource() {
     m_VideoTextureRenderer->Stop();
   }
   if (!m_Source) {
+    m_EmssReadyState = EmssReadyState::kDetached;
+    m_AudioStarted = false;
+    m_VideoStarted = false;
+    m_AudioSessionId = 0;
+    m_VideoSessionId = 0;
+    m_SourceAttached = false;
     return;
   }
 
@@ -272,26 +286,19 @@ void MoonlightInstance::CloseMediaSource() {
     g_Instance->m_SourceClosedCV.notify_all();
   });
 
-  // Bound the wait: the next StartStream waits for teardown, so an unbounded wait
-  // here could freeze the UI if the media source never reports that it closed.
+  // The close callback is the completion barrier for this asynchronous API.
+  // Never turn a timeout into successful teardown: keep the worker (and UI) in
+  // the closing state until the callback confirms completion.
   std::unique_lock<std::mutex> lock(m_Mutex);
-  const bool sourceClosed = m_SourceClosedCV.wait_for(lock, std::chrono::seconds(5), [this] {
-    return m_SourceClosed.load();
+  m_SourceClosedCV.wait(lock, [this] {
+    return m_SourceClosed.load(std::memory_order_acquire);
   });
   lock.unlock();
 
-  if (!sourceClosed) {
-    ClLogMessage("Timed out waiting for the media source to close; retaining it to avoid destroying an active source\n");
-  } else {
-    // Detach the closed source from the persistent HTML media element so Tizen
-    // does not keep displaying its final decoded frame between streaming sessions.
-    m_MediaElement.SetSrc(nullptr);
-
-    // Close() only transitions the source to the closed state; it does not
-    // release the C++ object. Destroy it after detaching it from the media element.
-    m_Source.reset();
-    ClLogMessage("EMSS source object destroyed successfully\n");
-  }
+  // Detach before releasing the C++ source object.
+  m_MediaElement.SetSrc(nullptr);
+  m_Source.reset();
+  ClLogMessage("EMSS source object destroyed successfully\n");
 
   m_EmssReadyState = EmssReadyState::kDetached;
   m_AudioStarted = false;
@@ -401,19 +408,13 @@ void* MoonlightInstance::ConnectionThreadFunc(void* context) {
     LiSetPerformanceStatsEnabled(false);
     me->StopPerformanceStatsThread();
 
-    // A failed media setup may leave the source attached. Clean it up before
-    // telling JavaScript the stream ended, so the next session can start cleanly.
-    if (!me->m_ConnectionCancelled && me->m_SourceAttached) {
-      me->CloseMediaSource();
-    }
+    // Failed setup can still leave an allocated or attached EMSS source.
+    // Always complete its teardown before publishing the terminal event.
+    me->CloseMediaSource();
 
-    // Notify the JS code that the stream has ended!
-    // NB: We pass error code 0 here to avoid triggering a "Connection terminated" warning message.
-    if (me->m_ConnectionCancelled) {
-      PostToJs(MSG_STREAM_TERMINATED + std::to_string(0));
-    } else {
-      PostToJs(MSG_STREAM_TERMINATED + std::to_string(err));
-    }
+    // Cancellation is an intentional stop; preserve real startup errors.
+    PostToJs(std::string(MSG_STREAM_TERMINATED) +
+      std::to_string(me->m_ConnectionCancelled ? 0 : err));
     return NULL;
   }
 
