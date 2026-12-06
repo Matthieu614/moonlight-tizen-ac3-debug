@@ -1779,11 +1779,9 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
       var hasHq = !!marker;
       var confirmed = !!(marker && marker[1] === 'G');
       if (hasHq) valueText = token[1].replace(/\|HQG?$/, '') + token[2];
+      // WMP/ESPlusPlayer does not expose an effective decoder-mode property.
+      // Leave the mode absent rather than inferring Hardware from the lack of a label.
       var modeMatch = valueText.match(/\[(Hardware|Software)\]/);
-      if (window._activeStreamingEngine === 'ESPLUSPLAYER' && !modeMatch && valueText !== '-') {
-        valueText = valueText.replace(/^(\S+)(?=\s|\(|$)/, '$1 [Hardware]');
-        modeMatch = valueText.match(/\[(Hardware|Software)\]/);
-      }
       var modeStart = modeMatch ? modeMatch.index : -1;
       var prefix = modeStart >= 0 ? valueText.slice(0, modeStart) : valueText;
       var suffix = modeStart >= 0 ? valueText.slice(modeStart + modeMatch[0].length) : '';
