@@ -322,6 +322,7 @@ var performanceStatsStreamTerminated = false;
 // True when this session advertised CAPABILITY_SLOW_OPUS_DECODER to the host.
 window._slowOpusDecoderActive = false;
 var h264TrackRejectionClosingMessage = null;
+var videoTrackNotSupportedClosingMessage = null;
 var audioTrackNotSupportedClosingMessage = null;
 var pendingStreamDialogMessage = null;
 var pendingStreamApiMessage = null;
@@ -1900,6 +1901,7 @@ var sendMessage = function(method, params) {
       window._streamTransitionHiddenForSession = false;
       streamTerminationTransitionActive = false;
       h264TrackRejectionClosingMessage = null;
+      videoTrackNotSupportedClosingMessage = null;
       audioTrackNotSupportedClosingMessage = null;
       pendingStreamDialogMessage = null;
       pendingStreamApiMessage = null;
@@ -2095,6 +2097,7 @@ function handleMessage(msg) {
     $('#listener').removeClass('fullscreen');
     $('body').css('backgroundColor', '#282C38');
     var streamH264TrackRejectionMessage = h264TrackRejectionClosingMessage;
+    var streamVideoTrackNotSupportedMessage = videoTrackNotSupportedClosingMessage;
     var streamAudioTrackNotSupportedMessage = audioTrackNotSupportedClosingMessage;
     var streamDialogMessage = pendingStreamDialogMessage;
     var streamApiMessage = pendingStreamApiMessage;
@@ -2104,6 +2107,7 @@ function handleMessage(msg) {
     var streamVideoTrackCloseApiMessage = pendingVideoTrackCloseApiMessage;
     var hasESPlusPlayerStartupDiagnostic = typeof streamApiMessage === 'string' && /^ML-ERROR\b/.test(streamApiMessage);
     h264TrackRejectionClosingMessage = null;
+    videoTrackNotSupportedClosingMessage = null;
     audioTrackNotSupportedClosingMessage = null;
     pendingStreamDialogMessage = null;
     pendingStreamApiMessage = null;
@@ -2122,6 +2126,7 @@ function handleMessage(msg) {
         mediaPipelineApiMessage: streamMediaPipelineApiMessage,
         videoTrackCloseApiMessage: streamVideoTrackCloseApiMessage,
         h264TrackRejection: streamH264TrackRejectionMessage,
+        videoTrackNotSupported: streamVideoTrackNotSupportedMessage,
         audioTrackNotSupported: streamAudioTrackNotSupportedMessage
       });
     }
@@ -2165,10 +2170,16 @@ function handleMessage(msg) {
           directClosingMessage = t('The local device could not start the video stream.');
           break;
         case -201:
-          directClosingMessage = t('The TV rejected the H.264 video configuration.');
+          directClosingMessage = streamVideoTrackNotSupportedMessage || t('EMSS does not support the selected video format.');
           break;
         case -202:
           directClosingMessage = streamAudioTrackNotSupportedMessage || t('EMSS rejected the selected audio-track configuration.');
+          break;
+        case -203:
+          directClosingMessage = t('Failed to create the audio track.');
+          break;
+        case -204:
+          directClosingMessage = t('Failed to create the video track.');
           break;
         case -300:
           directClosingMessage = t('The TV media player reported an error.');
@@ -2183,14 +2194,15 @@ function handleMessage(msg) {
       if (closingMessage) closingMessage.textContent = directClosingMessage;
       var directStreamHasError = errorCode !== 0 || !!streamMediaPipelineErrorMessage ||
         !!streamDialogMessage || !!streamH264TrackRejectionMessage ||
-        !!streamAudioTrackNotSupportedMessage || !!streamVideoTrackCloseErrorMessage;
+        !!streamVideoTrackNotSupportedMessage || !!streamAudioTrackNotSupportedMessage ||
+        !!streamVideoTrackCloseErrorMessage;
       console.info('[stream]', 'Stream ended. Error code: ' + errorCode +
         (directStreamHasError ? ' — ' + directClosingMessage : ''));
       if (directStreamHasError) {
         // Smart Hub has no diagnostic dialog: keep every failure status concise.
         directClosingMessage = streamMediaPipelineErrorMessage
           ? t('The TV media player reported an error.')
-          : (streamAudioTrackNotSupportedMessage || (streamH264TrackRejectionMessage
+          : (streamVideoTrackNotSupportedMessage || streamAudioTrackNotSupportedMessage || (streamH264TrackRejectionMessage
             ? t('The TV rejected the H.264 video configuration.')
             : ((streamDialogMessage || streamVideoTrackCloseErrorMessage)
               ? t('Unable to launch the selected app.')
@@ -2357,10 +2369,16 @@ function handleMessage(msg) {
           transitionStatusMessage = t('The local device could not start the video stream.');
           break;
         case -201:
-          transitionStatusMessage = t('The TV rejected the H.264 video configuration.');
+          transitionStatusMessage = streamVideoTrackNotSupportedMessage || t('EMSS does not support the selected video format.');
           break;
         case -202:
           transitionStatusMessage = streamAudioTrackNotSupportedMessage || t('EMSS rejected the selected audio-track configuration.');
+          break;
+        case -203:
+          transitionStatusMessage = t('Failed to create the audio track.');
+          break;
+        case -204:
+          transitionStatusMessage = t('Failed to create the video track.');
           break;
         case -300:
           transitionStatusMessage = t('The TV media player reported an error.');
@@ -2376,13 +2394,13 @@ function handleMessage(msg) {
     if (hasStreamError && errorCode === 0) {
       transitionStatusMessage = streamMediaPipelineErrorMessage
         ? t('The TV media player reported an error.')
-        : (streamAudioTrackNotSupportedMessage || streamDialogMessage ||
-          streamH264TrackRejectionMessage || streamVideoTrackCloseErrorMessage ||
+        : (streamVideoTrackNotSupportedMessage || streamAudioTrackNotSupportedMessage ||
+          streamDialogMessage || streamH264TrackRejectionMessage || streamVideoTrackCloseErrorMessage ||
           t('Connection to %1$s lost.', activeStreamHostName));
     }
 
     var streamErrorDialogMessage = streamMediaPipelineErrorMessage ||
-      streamAudioTrackNotSupportedMessage || streamDialogMessage ||
+      streamVideoTrackNotSupportedMessage || streamAudioTrackNotSupportedMessage || streamDialogMessage ||
       streamH264TrackRejectionMessage || streamVideoTrackCloseErrorMessage ||
       (errorCode === -100
         ? t('The connection was interrupted because no video packets were received from the host during startup.')
@@ -2843,6 +2861,25 @@ function handleMessage(msg) {
       audioTrackNotSupportedClosingMessage = t('EMSS rejected the selected audio-track configuration.');
       $('#loadingSpinnerMessage').text(audioTrackNotSupportedClosingMessage);
     }
+  } else if (msg.indexOf('VideoTrackNotSupportedMsg: ') === 0) {
+    if (window._streamStartupFailureHandled) return;
+    var videoTrackDetails = msg.replace('VideoTrackNotSupportedMsg: ', '').split('|');
+    if (videoTrackDetails.length === 6 &&
+        videoTrackDetails.every(function(value) { return value.trim() !== ''; })) {
+      var videoTrackCodec = videoTrackDetails[0].trim();
+      var videoTrackMimeType = videoTrackDetails[1].trim();
+      var videoTrackWidth = videoTrackDetails[2].trim();
+      var videoTrackHeight = videoTrackDetails[3].trim();
+      var videoTrackFrameRate = videoTrackDetails[4].trim();
+      var videoTrackOperationResult = videoTrackDetails[5].trim();
+      videoTrackNotSupportedClosingMessage = t(
+        'EMSS does not support the selected %1$s video format (%2$s, %3$s×%4$s at %5$s FPS; OperationResult: %6$s). Select another video format in Settings and try again.',
+        videoTrackCodec, videoTrackMimeType, videoTrackWidth, videoTrackHeight,
+        videoTrackFrameRate, videoTrackOperationResult);
+    } else {
+      videoTrackNotSupportedClosingMessage = t('EMSS does not support the selected video format.');
+    }
+    $('#loadingSpinnerMessage').text(videoTrackNotSupportedClosingMessage);
   } else if (msg.indexOf('H264TrackRejectedMsg: ') === 0) {
     if (window._streamStartupFailureHandled) return;
     var h264TrackDetails = msg.replace('H264TrackRejectedMsg: ', '').split(',');
