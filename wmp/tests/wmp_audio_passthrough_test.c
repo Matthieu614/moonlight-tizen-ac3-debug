@@ -124,7 +124,23 @@ void LiInitializeAudioCallbacks(PAUDIO_RENDERER_CALLBACKS callbacks)
 { memset(callbacks, 0, sizeof(*callbacks)); }
 int esplus_create_open(void) { return 1; }
 int esplus_set_audio_info(const wmp_esplus_audio_info_t *info)
-{ g_audio_info = *info; g_audio_registered = 1; return g_registration_result; }
+{
+    uint32_t codec = 0;
+    g_audio_info = *info;
+    g_audio_registered = 1;
+    if (g_registration_result == 0) {
+        switch (info->mime_type) {
+        case WMP_ESPLUS_AUDIO_MIME_OPUS: codec = 1; break;
+        case WMP_ESPLUS_AUDIO_MIME_AC3: codec = 2; break;
+        case WMP_ESPLUS_AUDIO_MIME_EAC3: codec = 3; break;
+        case WMP_ESPLUS_AUDIO_MIME_PCM_S16LE: codec = 4; break;
+        default: codec = 0; break;
+        }
+        __atomic_store_n(&esplus_stats.audio_codec, codec, __ATOMIC_RELAXED);
+        __atomic_store_n(&esplus_stats.audio_channels, info->channels, __ATOMIC_RELAXED);
+    }
+    return g_registration_result;
+}
 void esplus_audio_registration_complete(int success)
 { if (success) assert(g_audio_registered); }
 uint64_t esplus_stream_clock_pts_ns(void) { return g_clock_pts_ns; }
