@@ -720,11 +720,13 @@
   "Play using WebAudio": "Reproduzir usando WebAudio",
   "Force WebGL video renderer": "Forçar o renderizador de vídeo WebGL",
   "Forces the use of the experimental renderer for live stream video via WebGL on TV models with limited capabilities.": "Força o uso do renderizador experimental para vídeo em transmissão ao vivo via WebGL em modelos de TV com recursos limitados.",
-  "Force experimental WebGL VideoTexture rendering": "Forçar a renderização experimental WebGL VideoTexture" ,
+  "Force experimental WebGL VideoTexture rendering": "Forçar a renderização experimental WebGL VideoTexture",
   "EMSS rejected the %1$s track (EMSS decoding mode: %2$s) for the %3$s stream requested in %4$s mode (OperationResult: %5$s). The TV does not support the requested hardware decoding configuration. Change the audio decoding mode in Settings and try another option.": "O EMSS rejeitou a faixa %1$s (modo de decodificação do EMSS: %2$s) para o fluxo %3$s solicitado no modo %4$s (OperationResult: %5$s). A TV não oferece suporte à configuração de decodificação por hardware solicitada. Altere o modo de decodificação de áudio em Configurações e tente outra opção.",
   "EMSS rejected the %1$s track (EMSS decoding mode: %2$s) for the %3$s stream requested in %4$s mode (OperationResult: %5$s). This audio-track configuration is not supported by EMSS on this TV. Change the audio decoding mode in Settings and try another option.": "O EMSS rejeitou a faixa %1$s (modo de decodificação do EMSS: %2$s) para o fluxo %3$s solicitado no modo %4$s (OperationResult: %5$s). O EMSS não oferece suporte a essa configuração de faixa de áudio nesta TV. Altere o modo de decodificação de áudio em Configurações e tente outra opção.",
   "EMSS does not support the selected %1$s video format (%2$s, %3$s×%4$s at %5$s FPS; OperationResult: %6$s). Select another video format in Settings and try again.": "O EMSS não oferece suporte ao formato de vídeo %1$s selecionado (%2$s, %3$s×%4$s a %5$s FPS; OperationResult: %6$s). Selecione outro formato de vídeo em Configurações e tente novamente.",
   "EMSS does not support the selected video format.": "O EMSS não oferece suporte ao formato de vídeo selecionado.",
   "Failed to create the audio track.": "Falha ao criar a faixa de áudio.",
-  "Failed to create the video track.": "Falha ao criar a faixa de vídeo."
+  "Failed to create the video track.": "Falha ao criar a faixa de vídeo.",
+  "The TV does not support the requested video-track configuration (codec: %1$s; MIME/profile: %2$s; resolution: %3$s×%4$s; frame rate: %5$s FPS; decoding mode: Hardware; EMSS: kNotSupported, %6$s). The result does not identify which configuration parameter is unsupported.": "A TV não oferece suporte à configuração solicitada para a faixa de vídeo (codec: %1$s; MIME/perfil: %2$s; resolução: %3$s×%4$s; taxa de quadros: %5$s FPS; modo de decodificação: Hardware; EMSS: kNotSupported, %6$s). O resultado não identifica qual parâmetro da configuração não é suportado.",
+  "Failed to create the video track in the player (EMSS: kNotSupported).": "Falha ao criar a faixa de vídeo no reprodutor (EMSS: kNotSupported)."
 }
