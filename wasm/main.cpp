@@ -281,8 +281,9 @@ void MoonlightInstance::CloseMediaSource() {
     g_Instance->m_AudioTrack = samsung::wasm::ElementaryMediaTrack();
     g_Instance->m_VideoTrack = samsung::wasm::ElementaryMediaTrack();
 
+    // The operation callback alone is not proof that the source reached
+    // ReadyState::kClosed. SourceListener::OnSourceClosed owns that barrier.
     std::unique_lock<std::mutex> lock(g_Instance->m_Mutex);
-    g_Instance->m_SourceClosed = true;
     g_Instance->m_SourceClosedCV.notify_all();
   });
 
