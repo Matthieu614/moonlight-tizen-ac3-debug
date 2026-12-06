@@ -499,6 +499,16 @@ void VideoTextureRenderer::OnDrawCompleted(uint32_t generation) {
 }
 
 void VideoTextureRenderer::CancelPendingFrameCallback() {
+  if (m_PendingFrameCallback) {
+    auto* track = m_Track.load(std::memory_order_acquire);
+    if (track) {
+      const auto recycleResult = track->RecycleTexture(m_Texture);
+      if (!recycleResult) {
+        emscripten_log(EM_LOG_WARN, "[VideoTexture] RecycleTexture during stop returned (%d)",
+          static_cast<int>(recycleResult.operation_result));
+      }
+    }
+  }
   if (m_AnimationFrameId >= 0) {
     emscripten_cancel_animation_frame(static_cast<int>(m_AnimationFrameId));
     m_AnimationFrameId = -1;
@@ -512,14 +522,13 @@ void VideoTextureRenderer::CancelPendingFrameCallback() {
 void VideoTextureRenderer::Stop() {
   m_Active.store(false, std::memory_order_release);
   const uint32_t generation = m_Generation.fetch_add(1, std::memory_order_acq_rel) + 1;
-  m_Track.store(nullptr, std::memory_order_release);
-  m_MediaElement.store(nullptr, std::memory_order_release);
-
   if (emscripten_is_main_runtime_thread()) {
     CancelPendingFrameCallback();
+    m_Track.store(nullptr, std::memory_order_release);
+    m_MediaElement.store(nullptr, std::memory_order_release);
     SetCanvasVisible(false);
   } else {
-    emscripten_async_run_in_main_runtime_thread(
+    emscripten_sync_run_in_main_runtime_thread(
       EM_FUNC_SIG_VII,
       HideCanvasOnMainThread,
       static_cast<int>(reinterpret_cast<intptr_t>(this)),
@@ -534,6 +543,9 @@ void VideoTextureRenderer::HideCanvasOnMainThread(int rendererPointer, int gener
       !renderer->m_Active.load(std::memory_order_acquire) &&
       renderer->m_Generation.load(std::memory_order_acquire) ==
         static_cast<uint32_t>(generationValue)) {
+    renderer->CancelPendingFrameCallback();
+    renderer->m_Track.store(nullptr, std::memory_order_release);
+    renderer->m_MediaElement.store(nullptr, std::memory_order_release);
     renderer->SetCanvasVisible(false);
   }
 }
