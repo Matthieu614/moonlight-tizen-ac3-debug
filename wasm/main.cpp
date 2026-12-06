@@ -218,8 +218,12 @@ void MoonlightInstance::StopConnection() {
 
 void* MoonlightInstance::StopThreadFunc(void* context) {
   // We must join the connection thread first, because LiStopConnection must
-  // not be invoked during LiStartConnection.
-  pthread_join(g_Instance->m_ConnectionThread, NULL);
+  // not be invoked during LiStartConnection. Startup can fail before that
+  // worker is created, so never pass a null pthread handle to pthread_join.
+  if (g_Instance->m_ConnectionThread != 0) {
+    pthread_join(g_Instance->m_ConnectionThread, NULL);
+    g_Instance->m_ConnectionThread = 0;
+  }
 
   // Force raise all modifier keys to avoid leaving them down after disconnecting
   LiSendKeyboardEvent(0xA0, KEY_ACTION_UP, 0);
