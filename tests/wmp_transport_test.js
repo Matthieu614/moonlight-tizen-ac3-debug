@@ -1069,6 +1069,7 @@ vm.runInNewContext(source, {
   const indexSource = require('fs').readFileSync('wasm/platform/index.js', 'utf8');
   const messagesSource = require('fs').readFileSync('wasm/platform/messages.js', 'utf8');
   const styleSource = require('fs').readFileSync('wasm/static/css/style.css', 'utf8');
+  const backgroundWebglSource = require('fs').readFileSync('wasm/platform/background_webgl.js', 'utf8');
   const startRequestCalls = indexSource.split("sendMessage('startRequest', [").slice(1);
   assert.strictEqual(startRequestCalls.length, 2,
     'both resume and launch paths must issue exactly one startRequest');
@@ -1107,6 +1108,24 @@ vm.runInNewContext(source, {
   assert.ok(styleSource.includes('#background-layer.stream-background-black') &&
     /#background-layer\.stream-background-black\s*\{\s*background:\s*#000\s*!important;/s.test(styleSource),
     'the stream background class must override theme and CSS fallback backgrounds with black');
+
+  assert.ok(backgroundWebglSource.includes('function init()') &&
+    backgroundWebglSource.includes('function destroy()') &&
+    backgroundWebglSource.includes('canvas.width=0;') &&
+    backgroundWebglSource.includes('canvas.height=0;') &&
+    backgroundWebglSource.includes("getExtension('WEBGL_lose_context')"),
+    'the theme WebGL gradient must expose a full destroy/recreate lifecycle and release its drawing buffer/context');
+  const transitionEntryStart = indexSource.indexOf('function showStreamTransitionBackground(');
+  const transitionHideStart = indexSource.indexOf('function hideStreamTransitionBackground(');
+  const transitionHideEnd = indexSource.indexOf('// Restore focus only for a confirmed EMSS', transitionHideStart);
+  const transitionEntry = indexSource.slice(transitionEntryStart, transitionHideStart);
+  const transitionHide = indexSource.slice(transitionHideStart, transitionHideEnd);
+  assert.ok(transitionEntry.includes('window.ThemeBackgroundWebGL.destroy()') &&
+    transitionEntry.indexOf('showUiLayer(\'stream-transition-layer\'') < transitionEntry.indexOf('window.ThemeBackgroundWebGL.destroy()'),
+    'the theme gradient must be destroyed only after the startup transition entrance');
+  assert.ok(transitionHide.includes('window.ThemeBackgroundWebGL.init()') &&
+    transitionHide.indexOf('window.ThemeBackgroundWebGL.init()') < transitionHide.indexOf('hideUiLayer(\'stream-transition-layer\''),
+    'the theme gradient must be recreated before the transition reveals the interface');
 
   console.log('ESPlusPlayer trusted MessagePort bridge tests passed.');
 })().catch(error => {
