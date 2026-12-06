@@ -720,5 +720,7 @@
   "Play using WebAudio": "Воспроизводить через WebAudio",
   "Force WebGL video renderer": "Принудительно использовать видеорендерер WebGL",
   "Forces the use of the experimental renderer for live stream video via WebGL on TV models with limited capabilities.": "Принудительно использует экспериментальный рендерер для видео в прямом эфире через WebGL на моделях телевизоров с ограниченными возможностями.",
-  "Force experimental WebGL VideoTexture rendering": "Принудительно использовать экспериментальный рендеринг WebGL VideoTexture"
+  "Force experimental WebGL VideoTexture rendering": "Принудительно использовать экспериментальный рендеринг WebGL VideoTexture" ,
+  "EMSS rejected the %1$s audio track requested in %2$s mode (OperationResult: %3$s). The TV does not support the requested hardware decoding configuration. Change the audio decoding mode in Settings and try another option.": "EMSS отклонил звуковую дорожку %1$s, запрошенную в режиме %2$s (OperationResult: %3$s). Телевизор не поддерживает запрошенную конфигурацию аппаратного декодирования. Измените режим декодирования звука в настройках и попробуйте другой вариант.",
+  "EMSS rejected the %1$s audio track requested in %2$s mode (OperationResult: %3$s). This audio-track configuration is not supported by EMSS on this TV. Change the audio decoding mode in Settings and try another option.": "EMSS отклонил звуковую дорожку %1$s, запрошенную в режиме %2$s (OperationResult: %3$s). EMSS не поддерживает эту конфигурацию звуковой дорожки на данном телевизоре. Измените режим декодирования звука в настройках и попробуйте другой вариант."
 }
