@@ -3,7 +3,7 @@
 #include <atomic>
 #include <cstdint>
 
-#include <GLES2/gl2.h>
+#include <GLES3/gl3.h>
 #include <SDL.h>
 
 #include "samsung/wasm/elementary_media_track.h"
@@ -17,7 +17,7 @@ class VideoTextureRenderer {
   VideoTextureRenderer(const VideoTextureRenderer&) = delete;
   VideoTextureRenderer& operator=(const VideoTextureRenderer&) = delete;
 
-  // Creates the SDL2/WebGL 1 surface and all GL objects. Must be called on
+  // Creates the SDL2/WebGL 2 (GLES 3) surface and all GL objects. Must be called on
   // Emscripten's main runtime thread, before the EMSS source is constructed.
   bool InitializeSurface(int width, int height);
 
@@ -43,6 +43,7 @@ class VideoTextureRenderer {
   static void StartOnMainThread(int rendererPointer, int generation);
   static void HideCanvasOnMainThread(int rendererPointer, int generation);
   static int OnDrawTextureCompleted(double time, void* context);
+  void CancelPendingFrameCallback();
 
   bool CreateProgram();
   void DestroyGlResources();
@@ -67,4 +68,6 @@ class VideoTextureRenderer {
   GLuint m_VertexBuffer{0};
   GLuint m_Program{0};
   GLint m_TexcoordScaleLocation{-1};
+  long m_AnimationFrameId{0};
+  FrameCallbackContext* m_PendingFrameCallback{nullptr};
 };
