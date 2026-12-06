@@ -730,5 +730,12 @@
   "Failed to create the audio track.": "Failed to create the audio track.",
   "Failed to create the video track.": "Failed to create the video track.",
   "The TV does not support the requested video-track configuration (codec: %1$s; MIME/profile: %2$s; resolution: %3$s×%4$s; frame rate: %5$s FPS; decoding mode: Hardware; EMSS: kNotSupported, %6$s). The result does not identify which configuration parameter is unsupported.": "The TV does not support the requested video-track configuration (codec: %1$s; MIME/profile: %2$s; resolution: %3$s×%4$s; frame rate: %5$s FPS; decoding mode: Hardware; EMSS: kNotSupported, %6$s). The result does not identify which configuration parameter is unsupported.",
-  "Failed to create the video track in the player (EMSS: kNotSupported).": "Failed to create the video track in the player (EMSS: kNotSupported)."
+  "Failed to create the video track in the player (EMSS: kNotSupported).": "Failed to create the video track in the player (EMSS: kNotSupported).",
+  "Requested video-track configuration: codec %1$s; MIME/profile %2$s; resolution %3$s×%4$s; frame rate %5$s FPS; decoding mode Hardware; OperationResult %6$s.": "Requested video-track configuration: codec %1$s; MIME/profile %2$s; resolution %3$s×%4$s; frame rate %5$s FPS; decoding mode Hardware; OperationResult %6$s.",
+  "EMSS reports that the requested video codec configuration is invalid. %1$s": "EMSS reports that the requested video codec configuration is invalid. %1$s",
+  "EMSS reports that the requested video frame rate is invalid. %1$s": "EMSS reports that the requested video frame rate is invalid. %1$s",
+  "EMSS reports that the requested video resolution is invalid. %1$s": "EMSS reports that the requested video resolution is invalid. %1$s",
+  "EMSS reports that the requested video MIME type is invalid. %1$s": "EMSS reports that the requested video MIME type is invalid. %1$s",
+  "EMSS reports that the requested video-track configuration is invalid, but does not identify the parameter. %1$s": "EMSS reports that the requested video-track configuration is invalid, but does not identify the parameter. %1$s",
+  "Failed to create the video track in the player.": "Failed to create the video track in the player."
 }
